@@ -30,6 +30,8 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: true
+    clean-disabled: false
+    clean-on-validation-error: true
     schemas: ai_practice
     locations: classpath:db/migration
 

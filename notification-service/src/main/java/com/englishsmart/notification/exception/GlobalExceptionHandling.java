@@ -2,7 +2,7 @@ package com.englishsmart.notification.exception;
 
 
 
-import com.smartenglish.auth.exception.ResourceNotFoundException;
+import com.englishsmart.notification.exception.ResourceNotFoundException;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;

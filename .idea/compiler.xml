@@ -14,7 +14,6 @@
         <module name="social-service" />
         <module name="learning-service" />
         <module name="notification-service" />
-        <module name="smartenglish-ai-backend" />
         <module name="ai-practice-service" />
       </profile>
     </annotationProcessing>
@@ -27,7 +26,7 @@
       <module name="learning-service" options="-parameters" />
       <module name="notification-service" options="-parameters" />
       <module name="payment-service" options="-parameters" />
-      <module name="smartenglish-ai-backend" options="-parameters" />
+      <module name="smartenglish-ai-backend" options="" />
       <module name="social-service" options="-parameters" />
       <module name="teacher-service" options="-parameters" />
     </option>
