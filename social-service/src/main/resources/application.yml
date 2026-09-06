@@ -1,0 +1,47 @@
+server:
+  port: 8087
+
+spring:
+  application:
+    name: teacher-service
+  profiles:
+    active: dev
+
+  datasource:
+    url: jdbc:postgresql://ep-rapid-waterfall-ayjeild4-pooler.c-5.us-east-2.aws.neon.tech/teacher_db?sslmode=require&channel_binding=require
+    username: neondb_owner
+    password: npg_srqvEuja3lH6
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: true
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        default_schema: teacher
+
+  # Cấu hình Flyway Migration tự động chạy khi khởi động teacher-service
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    schemas: teacher
+    locations: classpath:db/migration
+
+openapi:
+  service:
+    title: Teacher Service API
+    version: 1.0.0
+
+logging:
+  level:
+    root: INFO
+    web: INFO
+    org.flywaydb: INFO
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
