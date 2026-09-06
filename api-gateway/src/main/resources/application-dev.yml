@@ -2,12 +2,7 @@ spring:
   config:
     activate:
       on-profile: dev
-  devtools:
-    add-properties: true
-  data:
-    redis:
-      host: ${SPRING_DATA_REDIS_HOST:localhost}
-      port: ${SPRING_DATA_REDIS_PORT:6379}
+
   cloud:
     discovery:
       client:
@@ -15,14 +10,21 @@ spring:
           instances:
             auth-service:
               - uri: ${AUTH_SERVICE_URL:http://localhost:8081}
-            core-service:
-              - uri: ${CORE_SERVICE_URL:http://localhost:8082}
-            booking-service:
-              - uri: ${BOOKING_SERVICE_URL:http://localhost:8083}
+            content-service:
+              - uri: ${CONTENT_SERVICE_URL:http://localhost:8082}
+            learning-service:
+              - uri: ${LEARNING_SERVICE_URL:http://localhost:8083}
+            ai-practice-service:
+              - uri: ${AI_PRACTICE_SERVICE_URL:http://localhost:8084}
             payment-service:
-              - uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
+              - uri: ${PAYMENT_SERVICE_URL:http://localhost:8085}
             notification-service:
-              - uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}
+              - uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8086}
+            teacher-service:
+              - uri: ${TEACHER_SERVICE_URL:http://localhost:8087}
+            social-service:
+              - uri: ${SOCIAL_SERVICE_URL:http://localhost:8088}
+
     gateway:
       globalcors:
         add-to-simple-url-handler-mapping: true
@@ -43,46 +45,55 @@ spring:
             allowedHeaders: "*"
             exposedHeaders: "*"
             allowCredentials: true
+
       routes:
+        # 1. Auth Service (port 8081)
         - id: auth-service
-          uri: lb://auth-service
+          uri: ${AUTH_SERVICE_URL:http://localhost:8081}
           predicates:
-            - Path=/api/v1/auth/**
-          filters:
-            - RewritePath=/api/v1/auth/(?<segment>.*), /auth/${segment}
+            - Path=/api/v1/auth/**, /auth/**
 
-        - id: core-service
-          uri: lb://core-service
+        # 2. Content Service (port 8082)
+        - id: content-service
+          uri: ${CONTENT_SERVICE_URL:http://localhost:8082}
           predicates:
-            - Path=/api/v1/core/**
-          filters:
-            - RewritePath=/api/v1/core/(?<segment>.*), /${segment}
+            - Path=/api/v1/content/**, /content/**
 
-        - id: booking-service
-          uri: lb://booking-service
+        # 3. Learning Service (port 8083)
+        - id: learning-service
+          uri: ${LEARNING_SERVICE_URL:http://localhost:8083}
           predicates:
-            - Path=/api/v1/bookings/**
-          filters:
-            - RewritePath=/api/v1/bookings/(?<segment>.*), /bookings/${segment}
-            - name: RequestRateLimiter
-              args:
-                redis-rate-limiter.replenishRate: 50
-                redis-rate-limiter.burstCapacity: 100
-                key-resolver: "#{@ipKeyResolver}"
+            - Path=/api/v1/learning/**, /learning/**
 
+        # 4. AI Practice Service (port 8084)
+        - id: ai-practice-service
+          uri: ${AI_PRACTICE_SERVICE_URL:http://localhost:8084}
+          predicates:
+            - Path=/api/v1/ai-practice/**, /ai-practice/**
+
+        # 5. Payment Service (port 8085)
         - id: payment-service
-          uri: lb://payment-service
+          uri: ${PAYMENT_SERVICE_URL:http://localhost:8085}
           predicates:
-            - Path=/api/v1/payments/**
-          filters:
-            - RewritePath=/api/v1/payments/(?<segment>.*), /payments/${segment}
+            - Path=/api/v1/payment/**, /payment/**, /payments/**
 
+        # 6. Notification Service (port 8086)
         - id: notification-service
-          uri: lb://notification-service
+          uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8086}
           predicates:
-            - Path=/api/v1/notification/**
-          filters:
-            - RewritePath=/api/v1/notification/(?<segment>.*), /${segment}
+            - Path=/api/v1/notification/**, /notification/**, /notifications/**
+
+        # 7. Teacher Service (port 8087)
+        - id: teacher-service
+          uri: ${TEACHER_SERVICE_URL:http://localhost:8087}
+          predicates:
+            - Path=/api/v1/teacher/**, /teacher/**
+
+        # 8. Social Service (port 8088)
+        - id: social-service
+          uri: ${SOCIAL_SERVICE_URL:http://localhost:8088}
+          predicates:
+            - Path=/api/v1/social/**, /social/**
 
         # ===== SWAGGER API DOCS ROUTING =====
         - id: auth-service-docs
@@ -92,58 +103,72 @@ spring:
           filters:
             - SetPath=/v3/api-docs
 
-
-        - id: core-service-docs
-          uri: ${CORE_SERVICE_URL:http://localhost:8082}
+        - id: content-service-docs
+          uri: ${CONTENT_SERVICE_URL:http://localhost:8082}
           predicates:
-            - Path=/v3/api-docs/core-service
+            - Path=/v3/api-docs/content-service
           filters:
             - SetPath=/v3/api-docs
 
-
-        - id: booking-service-docs
-          uri: ${BOOKING_SERVICE_URL:http://localhost:8083}
+        - id: learning-service-docs
+          uri: ${LEARNING_SERVICE_URL:http://localhost:8083}
           predicates:
-            - Path=/v3/api-docs/booking-service
+            - Path=/v3/api-docs/learning-service
           filters:
             - SetPath=/v3/api-docs
 
+        - id: ai-practice-service-docs
+          uri: ${AI_PRACTICE_SERVICE_URL:http://localhost:8084}
+          predicates:
+            - Path=/v3/api-docs/ai-practice-service
+          filters:
+            - SetPath=/v3/api-docs
 
         - id: payment-service-docs
-          uri: ${PAYMENT_SERVICE_URL:http://localhost:8084}
+          uri: ${PAYMENT_SERVICE_URL:http://localhost:8085}
           predicates:
             - Path=/v3/api-docs/payment-service
           filters:
             - SetPath=/v3/api-docs
 
-
         - id: notification-service-docs
-          uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8085}
+          uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8086}
           predicates:
             - Path=/v3/api-docs/notification-service
           filters:
             - SetPath=/v3/api-docs
 
+        - id: teacher-service-docs
+          uri: ${TEACHER_SERVICE_URL:http://localhost:8087}
+          predicates:
+            - Path=/v3/api-docs/teacher-service
+          filters:
+            - SetPath=/v3/api-docs
 
+        - id: social-service-docs
+          uri: ${SOCIAL_SERVICE_URL:http://localhost:8088}
+          predicates:
+            - Path=/v3/api-docs/social-service
+          filters:
+            - SetPath=/v3/api-docs
 
 springdoc:
-
   swagger-ui:
     path: /swagger-ui.html
-
     urls:
-
-      - name: Auth Service
+      - name: 1. Auth Service
         url: /v3/api-docs/auth-service
-
-      - name: Core Service
-        url: /v3/api-docs/core-service
-
-      - name: Booking Service
-        url: /v3/api-docs/booking-service
-
-      - name: Payment Service
+      - name: 2. Content Service
+        url: /v3/api-docs/content-service
+      - name: 3. Learning Service
+        url: /v3/api-docs/learning-service
+      - name: 4. AI Practice Service
+        url: /v3/api-docs/ai-practice-service
+      - name: 5. Payment Service
         url: /v3/api-docs/payment-service
-
-      - name: Notification Service
+      - name: 6. Notification Service
         url: /v3/api-docs/notification-service
+      - name: 7. Teacher Service
+        url: /v3/api-docs/teacher-service
+      - name: 8. Social Service
+        url: /v3/api-docs/social-service
