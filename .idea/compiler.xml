@@ -12,6 +12,7 @@
         <module name="teacher-service" />
         <module name="content-service" />
         <module name="social-service" />
+        <module name="api-gateway" />
         <module name="learning-service" />
         <module name="notification-service" />
         <module name="ai-practice-service" />
@@ -21,6 +22,7 @@
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
       <module name="ai-practice-service" options="-parameters" />
+      <module name="api-gateway" options="-parameters" />
       <module name="auth-service" options="-parameters" />
       <module name="content-service" options="-parameters" />
       <module name="learning-service" options="-parameters" />
