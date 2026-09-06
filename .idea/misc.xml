@@ -13,6 +13,7 @@
         <option value="$PROJECT_DIR$/notification-service/pom.xml" />
         <option value="$PROJECT_DIR$/teacher-service/pom.xml" />
         <option value="$PROJECT_DIR$/social-service/pom.xml" />
+        <option value="$PROJECT_DIR$/apit-gateway/pom.xml" />
       </list>
     </option>
   </component>
