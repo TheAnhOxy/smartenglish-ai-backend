@@ -1,158 +1,225 @@
 version: '3.8'
 
 services:
-  # =====================
-  # INFRASTRUCTURE: ZOOKEEPER & KAFKA
-  # =====================
-  concert-zookeeper:
+  # =====================================================================
+  # INFRASTRUCTURE SERVICES: REDIS, KAFKA, ZOOKEEPER
+  # =====================================================================
+  smartenglish-zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
-    container_name: concert-zookeeper
+    container_name: smartenglish-zookeeper
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
     networks:
-      - concert-net
+      - smartenglish-net
 
-  concert-kafka:
+  smartenglish-kafka:
     image: confluentinc/cp-kafka:7.5.0
-    container_name: concert-kafka
+    container_name: smartenglish-kafka
     depends_on:
-      - concert-zookeeper
+      - smartenglish-zookeeper
     ports:
-      - "9092:29092" # Port 9092 ở máy local trỏ vào EXTERNAL listener 29092
+      - "9092:29092"
     environment:
       KAFKA_BROKER_ID: 1
-      KAFKA_ZOOKEEPER_CONNECT: concert-zookeeper:2181
+      KAFKA_ZOOKEEPER_CONNECT: smartenglish-zookeeper:2181
       KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:29092
-      KAFKA_ADVERTISED_LISTENERS: INTERNAL://concert-kafka:9092,EXTERNAL://localhost:9092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://smartenglish-kafka:9092,EXTERNAL://localhost:9092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
     networks:
-      - concert-net
+      - smartenglish-net
 
-  # =====================
-  # INFRASTRUCTURE: REDIS
-  # =====================
-  concert-redis:
+  smartenglish-redis:
     image: redis:7-alpine
-    container_name: concert-redis
+    container_name: smartenglish-redis
     ports:
       - "6379:6379"
     networks:
-      - concert-net
+      - smartenglish-net
 
-  # =====================
+  # =====================================================================
   # API GATEWAY (Port: 8080)
-  # =====================
+  # =====================================================================
   api-gateway:
     build: ./api-gateway
-    container_name: concert-api-gateway
+    container_name: smartenglish-api-gateway
     ports:
       - "8080:8080"
     environment:
-      - AUTH_SERVICE_URL=http://concert-auth-service:8081
-      - CORE_SERVICE_URL=http://concert-core-service:8082
-      - BOOKING_SERVICE_URL=http://concert-booking-service:8083
-      - PAYMENT_SERVICE_URL=http://concert-payment-service:8084
-      - NOTIFICATION_SERVICE_URL=http://concert-notification-service:8085
-      - SPRING_DATA_REDIS_HOST=concert-redis
+      - AUTH_SERVICE_URL=http://smartenglish-auth-service:8081
+      - CONTENT_SERVICE_URL=http://smartenglish-content-service:8082
+      - LEARNING_SERVICE_URL=http://smartenglish-learning-service:8083
+      - AI_PRACTICE_SERVICE_URL=http://smartenglish-ai-practice-service:8084
+      - PAYMENT_SERVICE_URL=http://smartenglish-payment-service:8085
+      - NOTIFICATION_SERVICE_URL=http://smartenglish-notification-service:8086
+      - TEACHER_SERVICE_URL=http://smartenglish-teacher-service:8087
+      - SOCIAL_SERVICE_URL=http://smartenglish-social-service:8088
+      - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
     depends_on:
-      - core-service
-      - concert-redis
+      - auth-service
+      - content-service
+      - learning-service
+      - ai-practice-service
+      - payment-service
+      - notification-service
+      - teacher-service
+      - social-service
+      - smartenglish-redis
     networks:
-      - concert-net
+      - smartenglish-net
 
-  # =====================
-  # MICROSERVICES (Kết nối PostgreSQL Cloud Neon DB)
-  # =====================
+  # =====================================================================
+  # MICROSERVICES (Kết nối Cloud PostgreSQL Neon & Infrastructure)
+  # =====================================================================
+
+  # 1. Auth Service (Port: 8081)
   auth-service:
-    build: ./Auth-service
-    container_name: concert-auth-service
+    build: ./auth-service
+    container_name: smartenglish-auth-service
     ports:
       - "8081:8081"
     environment:
       - SERVER_PORT=8081
-      - SPRING_DATA_REDIS_HOST=concert-redis
+      - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
-      - KAFKA_BOOTSTRAP_SERVERS=concert-kafka:9092
-      - SPRING_KAFKA_BOOTSTRAP_SERVERS=concert-kafka:9092
+      - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
     depends_on:
-      - concert-redis
-      - concert-kafka
+      - smartenglish-redis
+      - smartenglish-kafka
     networks:
-      - concert-net
+      - smartenglish-net
 
-  core-service:
-    build: ./Core-service
-    container_name: concert-core-service
+  # 2. Content Service (Port: 8082)
+  content-service:
+    build: ./content-service
+    container_name: smartenglish-content-service
     ports:
       - "8082:8082"
     environment:
       - SERVER_PORT=8082
-      - SPRING_DATA_REDIS_HOST=concert-redis
+      - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
-      - KAFKA_BOOTSTRAP_SERVERS=concert-kafka:9092
-      - SPRING_KAFKA_BOOTSTRAP_SERVERS=concert-kafka:9092
+      - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
     depends_on:
-      - concert-kafka
-      - concert-redis
+      - smartenglish-redis
+      - smartenglish-kafka
     networks:
-      - concert-net
+      - smartenglish-net
 
-  booking-service:
-    build: ./Booking-service
-    container_name: concert-booking-service
+  # 3. Learning Service (Port: 8083)
+  learning-service:
+    build: ./learning-service
+    container_name: smartenglish-learning-service
     ports:
       - "8083:8083"
     environment:
       - SERVER_PORT=8083
-      - KAFKA_BOOTSTRAP_SERVERS=concert-kafka:9092
-      - SPRING_KAFKA_BOOTSTRAP_SERVERS=concert-kafka:9092
-      - CORE_SERVICE_URL=http://concert-core-service:8082
-      - REDIS_HOST=concert-redis
-      - SPRING_DATA_REDIS_HOST=concert-redis
+      - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
-    deploy:
-      resources:
-        limits:
-          memory: 500M
+      - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
     depends_on:
-      - concert-redis
-      - concert-kafka
+      - smartenglish-redis
+      - smartenglish-kafka
     networks:
-      - concert-net
+      - smartenglish-net
 
-  payment-service:
-    build: ./Payment-service
-    container_name: concert-payment-service
+  # 4. AI Practice Service (Port: 8084)
+  ai-practice-service:
+    build: ./ai-practice-service
+    container_name: smartenglish-ai-practice-service
     ports:
       - "8084:8084"
     environment:
       - SERVER_PORT=8084
-      - KAFKA_BOOTSTRAP_SERVERS=concert-kafka:9092
-      - SPRING_KAFKA_BOOTSTRAP_SERVERS=concert-kafka:9092
+      - SPRING_DATA_REDIS_HOST=smartenglish-redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
     depends_on:
-      - concert-kafka
+      - smartenglish-redis
+      - smartenglish-kafka
     networks:
-      - concert-net
+      - smartenglish-net
 
-  notification-service:
-    build: ./Notification-service
-    container_name: concert-notification-service
+  # 5. Payment Service (Port: 8085)
+  payment-service:
+    build: ./payment-service
+    container_name: smartenglish-payment-service
     ports:
       - "8085:8085"
     environment:
       - SERVER_PORT=8085
-      - KAFKA_BOOTSTRAP_SERVERS=concert-kafka:9092
-      - SPRING_KAFKA_BOOTSTRAP_SERVERS=concert-kafka:9092
+      - SPRING_DATA_REDIS_HOST=smartenglish-redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
     depends_on:
-      - concert-kafka
+      - smartenglish-redis
+      - smartenglish-kafka
     networks:
-      - concert-net
+      - smartenglish-net
+
+  # 6. Notification Service (Port: 8086)
+  notification-service:
+    build: ./notification-service
+    container_name: smartenglish-notification-service
+    ports:
+      - "8086:8086"
+    environment:
+      - SERVER_PORT=8086
+      - SPRING_DATA_REDIS_HOST=smartenglish-redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+    depends_on:
+      - smartenglish-redis
+      - smartenglish-kafka
+    networks:
+      - smartenglish-net
+
+  # 7. Teacher Service (Port: 8087)
+  teacher-service:
+    build: ./teacher-service
+    container_name: smartenglish-teacher-service
+    ports:
+      - "8087:8087"
+    environment:
+      - SERVER_PORT=8087
+      - SPRING_DATA_REDIS_HOST=smartenglish-redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+    depends_on:
+      - smartenglish-redis
+      - smartenglish-kafka
+    networks:
+      - smartenglish-net
+
+  # 8. Social Service (Port: 8088)
+  social-service:
+    build: ./social-service
+    container_name: smartenglish-social-service
+    ports:
+      - "8088:8088"
+    environment:
+      - SERVER_PORT=8088
+      - SPRING_DATA_REDIS_HOST=smartenglish-redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+    depends_on:
+      - smartenglish-redis
+      - smartenglish-kafka
+    networks:
+      - smartenglish-net
 
 networks:
-  concert-net:
+  smartenglish-net:
     driver: bridge
