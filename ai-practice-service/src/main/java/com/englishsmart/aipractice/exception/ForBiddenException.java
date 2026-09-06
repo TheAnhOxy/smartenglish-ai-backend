@@ -1,4 +1,4 @@
-package com.englishsmart.content.exception;
+package com.englishsmart.aipractice.exception;
 
 
 public class ForBiddenException extends RuntimeException {

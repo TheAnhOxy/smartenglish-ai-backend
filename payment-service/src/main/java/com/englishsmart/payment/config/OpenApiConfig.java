@@ -1,4 +1,4 @@
-package com.englishsmart.learning.config;
+package com.englishsmart.payment.config;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -26,7 +26,7 @@ public class OpenApiConfig {
 
                 .info(
                         new Info()
-                                .title("Auth Service API")
+                                .title("Payment Service API")
                                 .version("1.0.0")
                 );
 

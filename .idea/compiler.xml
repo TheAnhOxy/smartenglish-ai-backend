@@ -7,17 +7,29 @@
         <sourceOutputDir name="target/generated-sources/annotations" />
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
-        <module name="content-service" />
         <module name="auth-service" />
+        <module name="payment-service" />
+        <module name="teacher-service" />
+        <module name="content-service" />
+        <module name="social-service" />
+        <module name="learning-service" />
+        <module name="notification-service" />
         <module name="smartenglish-ai-backend" />
+        <module name="ai-practice-service" />
       </profile>
     </annotationProcessing>
   </component>
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
+      <module name="ai-practice-service" options="-parameters" />
       <module name="auth-service" options="-parameters" />
       <module name="content-service" options="-parameters" />
+      <module name="learning-service" options="-parameters" />
+      <module name="notification-service" options="-parameters" />
+      <module name="payment-service" options="-parameters" />
       <module name="smartenglish-ai-backend" options="-parameters" />
+      <module name="social-service" options="-parameters" />
+      <module name="teacher-service" options="-parameters" />
     </option>
   </component>
 </project>

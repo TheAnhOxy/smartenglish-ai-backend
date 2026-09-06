@@ -1,4 +1,4 @@
-package dto;
+package com.englishsmart.teacher.dto;
 
 public class hi {
 }

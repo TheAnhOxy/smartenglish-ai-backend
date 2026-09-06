@@ -1,4 +1,4 @@
-package com.englishsmart.content.dto;
+package com.englishsmart.aipractice.dto;
 
 public class hi {
 }

@@ -1,4 +1,4 @@
-package com.englishsmart.payment.dto.response;
+package com.englishsmart.notification.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Builder;

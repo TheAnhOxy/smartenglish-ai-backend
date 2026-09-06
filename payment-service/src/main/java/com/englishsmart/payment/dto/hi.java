@@ -1,4 +1,4 @@
-package com.englishsmart.learning.dto;
+package com.englishsmart.payment.dto;
 
 public class hi {
 }

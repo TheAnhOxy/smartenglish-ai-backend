@@ -1,4 +1,4 @@
-package dto.response;
+package com.englishsmart.teacher.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Builder;

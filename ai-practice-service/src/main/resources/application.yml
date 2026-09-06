@@ -1,14 +1,14 @@
 server:
-  port: 8082
+  port: 8084
 
 spring:
   application:
-    name: content-service
+    name: ai-practice-service
   profiles:
     active: dev
 
   datasource:
-    url: jdbc:postgresql://ep-rapid-waterfall-ayjeild4-pooler.c-5.us-east-2.aws.neon.tech/content_db?sslmode=require&channel_binding=require
+    url: jdbc:postgresql://ep-rapid-waterfall-ayjeild4-pooler.c-5.us-east-2.aws.neon.tech/ai-practice-service?sslmode=require&channel_binding=require
     username: neondb_owner
     password: npg_srqvEuja3lH6
     driver-class-name: org.postgresql.Driver
@@ -20,18 +20,22 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
-        default_schema: content # SỬA: Đổi từ auth sang content
+        default_schema: ai_practice
 
-  # Cấu hình Flyway Migration tự động chạy khi khởi động content-service
+  data:
+    mongodb:
+      uri: mongodb+srv://theanh199405023_db_user:theanh199405023@smartenglishchat.gcfgjij.mongodb.net/SmartEnglishAI?retryWrites=true&w=majority&appName=SmartEnglishChat
+
+
   flyway:
     enabled: true
     baseline-on-migrate: true
-    schemas: content # SỬA: Đổi từ auth sang content
+    schemas: ai_practice
     locations: classpath:db/migration
 
 openapi:
   service:
-    title: Content Service API
+    title: AI Practice Service API
     version: 1.0.0
 
 logging:
@@ -39,6 +43,7 @@ logging:
     root: INFO
     web: INFO
     org.flywaydb: INFO
+    org.springframework.data.mongodb: INFO
 
 springdoc:
   api-docs:

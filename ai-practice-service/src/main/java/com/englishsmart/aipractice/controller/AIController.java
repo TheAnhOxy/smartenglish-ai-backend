@@ -1,10 +1,10 @@
-package com.englishsmart.content.controller;
+package com.englishsmart.aipractice.controller;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-public class ContentController {
+public class AIController {
 
     @GetMapping
     public String getContent(){

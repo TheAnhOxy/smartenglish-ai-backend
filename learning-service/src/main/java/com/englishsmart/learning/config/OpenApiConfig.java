@@ -1,4 +1,4 @@
-package com.englishsmart.content.config;
+package com.englishsmart.learning.config;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -26,7 +26,7 @@ public class OpenApiConfig {
 
                 .info(
                         new Info()
-                                .title("Auth Service API")
+                                .title("Learning Service API")
                                 .version("1.0.0")
                 );
 

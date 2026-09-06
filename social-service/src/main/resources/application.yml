@@ -1,14 +1,14 @@
 server:
-  port: 8087
+  port: 8088
 
 spring:
   application:
-    name: teacher-service
+    name: social-service
   profiles:
     active: dev
 
   datasource:
-    url: jdbc:postgresql://ep-rapid-waterfall-ayjeild4-pooler.c-5.us-east-2.aws.neon.tech/teacher_db?sslmode=require&channel_binding=require
+    url: jdbc:postgresql://ep-rapid-waterfall-ayjeild4-pooler.c-5.us-east-2.aws.neon.tech/social_db?sslmode=require&channel_binding=require
     username: neondb_owner
     password: npg_srqvEuja3lH6
     driver-class-name: org.postgresql.Driver
@@ -20,18 +20,18 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
-        default_schema: teacher
+        default_schema: social
 
-  # Cấu hình Flyway Migration tự động chạy khi khởi động teacher-service
+  # Cấu hình Flyway Migration tự động chạy khi khởi động social-service
   flyway:
     enabled: true
     baseline-on-migrate: true
-    schemas: teacher
+    schemas: social
     locations: classpath:db/migration
 
 openapi:
   service:
-    title: Teacher Service API
+    title: Social Service API
     version: 1.0.0
 
 logging:

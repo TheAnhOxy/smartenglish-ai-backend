@@ -1,4 +1,4 @@
-package config;
+package com.englishsmart.teacher.config;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -26,7 +26,7 @@ public class OpenApiConfig {
 
                 .info(
                         new Info()
-                                .title("Payment Service API")
+                                .title("Teacher Service API")
                                 .version("1.0.0")
                 );
 

@@ -1,4 +1,4 @@
-package com.englishsmart.teacher.config;
+package com.englishsmart.social.config;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -26,7 +26,7 @@ public class OpenApiConfig {
 
                 .info(
                         new Info()
-                                .title("Teacher Service API")
+                                .title("Social Service API")
                                 .version("1.0.0")
                 );
 

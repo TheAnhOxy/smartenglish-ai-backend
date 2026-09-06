@@ -1,4 +1,4 @@
-package com.englishsmart.payment.exception;
+package com.englishsmart.notification.exception;
 
 
 public class ForBiddenException extends RuntimeException {

@@ -1,4 +1,4 @@
-package exception;
+package com.englishsmart.teacher.exception;
 
 
 public class ForBiddenException extends RuntimeException {

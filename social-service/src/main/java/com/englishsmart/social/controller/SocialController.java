@@ -1,10 +1,10 @@
-package com.englishsmart.teacher.controller;
+package com.englishsmart.social.controller;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-public class TeacherController {
+public class SocialController {
 
     @GetMapping
     public String getContent(){

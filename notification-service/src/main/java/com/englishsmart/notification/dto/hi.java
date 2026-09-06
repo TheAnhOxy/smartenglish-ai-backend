@@ -1,4 +1,4 @@
-package com.englishsmart.payment.dto;
+package com.englishsmart.notification.dto;
 
 public class hi {
 }

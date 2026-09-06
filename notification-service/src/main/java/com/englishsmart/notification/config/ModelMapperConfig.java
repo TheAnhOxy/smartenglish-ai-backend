@@ -1,4 +1,4 @@
-package com.englishsmart.payment.config;
+package com.englishsmart.notification.config;
 
 import org.modelmapper.ModelMapper;
 import org.modelmapper.convention.MatchingStrategies;

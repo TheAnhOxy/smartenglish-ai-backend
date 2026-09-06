@@ -1,14 +1,14 @@
 server:
-  port: 8085
+  port: 8086
 
 spring:
   application:
-    name: payment-service
+    name: notification-service
   profiles:
     active: dev
 
   datasource:
-    url: jdbc:postgresql://ep-rapid-waterfall-ayjeild4-pooler.c-5.us-east-2.aws.neon.tech/payment_db?sslmode=require&channel_binding=require
+    url: jdbc:postgresql://ep-rapid-waterfall-ayjeild4-pooler.c-5.us-east-2.aws.neon.tech/notification_db?sslmode=require&channel_binding=require
     username: neondb_owner
     password: npg_srqvEuja3lH6
     driver-class-name: org.postgresql.Driver
@@ -20,18 +20,18 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
-        default_schema: payment
+        default_schema: notification
 
-  # Cấu hình Flyway Migration tự động chạy khi khởi động payment-service
+  # Cấu hình Flyway Migration tự động chạy khi khởi động notification-service
   flyway:
     enabled: true
     baseline-on-migrate: true
-    schemas: payment
+    schemas: notification
     locations: classpath:db/migration
 
 openapi:
   service:
-    title: Payment Service API
+    title: Notification Service API
     version: 1.0.0
 
 logging:

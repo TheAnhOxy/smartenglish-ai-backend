@@ -1,4 +1,4 @@
-package com.englishsmart.payment.config;
+package com.englishsmart.notification.config;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -26,7 +26,7 @@ public class OpenApiConfig {
 
                 .info(
                         new Info()
-                                .title("Payment Service API")
+                                .title("Notification Service API")
                                 .version("1.0.0")
                 );
 

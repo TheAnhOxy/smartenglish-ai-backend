@@ -1,4 +1,4 @@
-package com.englishsmart.teacher.exception;
+package com.englishsmart.social.exception;
 
 
 
