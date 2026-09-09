@@ -1,0 +1,17 @@
+package com.englishsmart.content.service;
+
+import com.englishsmart.content.dto.request.WordRequestDTO;
+import com.englishsmart.content.dto.response.PageResponseDTO;
+import com.englishsmart.content.dto.response.WordResponseDTO;
+
+import java.util.List;
+
+public interface WordService {
+    PageResponseDTO<WordResponseDTO> getWords(String search, int page, int size);
+    WordResponseDTO getWordById(Long id);
+    WordResponseDTO createWord(WordRequestDTO request);
+    WordResponseDTO updateWord(Long id, WordRequestDTO request);
+    List<WordResponseDTO> importWords(List<WordRequestDTO> requests);
+    List<String> checkDuplicateWords(List<String> words);
+    void deleteWord(Long id);
+}

@@ -46,6 +46,9 @@ spring:
             exposedHeaders: "*"
             allowCredentials: true
 
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
+
       routes:
         # 1. Auth Service (port 8081)
         - id: auth-service
@@ -57,7 +60,7 @@ spring:
         - id: content-service
           uri: ${CONTENT_SERVICE_URL:http://localhost:8082}
           predicates:
-            - Path=/api/v1/content/**, /content/**
+            - Path=/api/v1/content/**, /content/**, /admin/words/**, /admin/topics/**, /admin/courses/**, /admin/lessons/**, /admin/readings/**, /admin/listenings/**, /admin/phrases/**
 
         # 3. Learning Service (port 8083)
         - id: learning-service

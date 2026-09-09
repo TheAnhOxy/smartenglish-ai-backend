@@ -1,0 +1,38 @@
+package com.englishsmart.content.repository;
+
+import com.englishsmart.content.entity.Word;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+
+@Repository
+public interface WordRepository extends JpaRepository<Word, Long>, JpaSpecificationExecutor<Word> {
+
+    Optional<Word> findByWordIgnoreCase(String word);
+
+    @Query(value = "SELECT DISTINCT w FROM Word w " +
+           "LEFT JOIN FETCH w.topic t " +
+           "LEFT JOIN w.meanings m " +
+           "WHERE (:search IS NULL OR :search = '' OR " +
+           "LOWER(w.word) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           "LOWER(m.meaningVi) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           "LOWER(w.ipaUs) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           "LOWER(t.nameVi) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           "LOWER(t.nameEn) LIKE LOWER(CONCAT('%', :search, '%')))",
+           countQuery = "SELECT COUNT(DISTINCT w) FROM Word w " +
+           "LEFT JOIN w.topic t " +
+           "LEFT JOIN w.meanings m " +
+           "WHERE (:search IS NULL OR :search = '' OR " +
+           "LOWER(w.word) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           "LOWER(m.meaningVi) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           "LOWER(w.ipaUs) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           "LOWER(t.nameVi) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           "LOWER(t.nameEn) LIKE LOWER(CONCAT('%', :search, '%')))")
+    Page<Word> searchWords(@Param("search") String search, Pageable pageable);
+}
