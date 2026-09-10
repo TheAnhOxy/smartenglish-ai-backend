@@ -34,11 +34,11 @@ public class User {
     @Column(columnDefinition = "TEXT")
     private String avatarUrl; // Đường dẫn ảnh đại diện
 
-    @Enumerated(EnumType.STRING)
+    @Convert(converter = com.smartenglish.auth.converter.UserRoleConverter.class)
     @Column(nullable = false, length = 20)
     private UserRole role; // Vai trò: admin, teacher, student
 
-    @Enumerated(EnumType.STRING)
+    @Convert(converter = com.smartenglish.auth.converter.SubscriptionPlanConverter.class)
     @Column(nullable = false, length = 20)
     private SubscriptionPlan plan; // Gói tài khoản hiện tại
 

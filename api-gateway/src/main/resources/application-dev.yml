@@ -54,13 +54,13 @@ spring:
         - id: auth-service
           uri: ${AUTH_SERVICE_URL:http://localhost:8081}
           predicates:
-            - Path=/api/v1/auth/**, /auth/**
+            - Path=/api/v1/auth/**, /auth/**, /admin/users, /admin/users/**, /admin/teacher-registrations, /admin/teacher-registrations/**
 
         # 2. Content Service (port 8082)
         - id: content-service
           uri: ${CONTENT_SERVICE_URL:http://localhost:8082}
           predicates:
-            - Path=/api/v1/content/**, /content/**, /admin/words/**, /admin/topics/**, /admin/courses/**, /admin/lessons/**, /admin/readings/**, /admin/listenings/**, /admin/phrases/**
+            - Path=/api/v1/content/**, /content/**, /admin/words, /admin/words/**, /admin/topics/**, /admin/courses/**, /admin/lessons/**, /admin/readings/**, /admin/listenings/**, /admin/phrases/**
 
         # 3. Learning Service (port 8083)
         - id: learning-service
