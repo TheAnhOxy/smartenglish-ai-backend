@@ -9,6 +9,7 @@ import com.englishsmart.social.repository.PostCommentRepository;
 import com.englishsmart.social.service.PostService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -25,6 +26,7 @@ import java.util.UUID;
 public class PostServiceImpl implements PostService {
     private final CommunityPostRepository postRepository;
     private final PostCommentRepository commentRepository;
+    private final ModelMapper modelMapper;
 
     @Override
     public List<CommunityPost> getAllPosts(String tag, String search, int page, int size) {
@@ -51,27 +53,23 @@ public class PostServiceImpl implements PostService {
 
     @Override
     public CommunityPost createPost(CreatePostRequest req) {
-        CommunityPost post = CommunityPost.builder()
-                .authorId(req.getAuthorId())
-                .authorName(req.getAuthorName())
-                .authorEmail(req.getAuthorEmail())
-                .authorRole(req.getAuthorRole() != null ? req.getAuthorRole() : "Học viên")
-                .authorTitle(req.getAuthorTitle() != null ? req.getAuthorTitle() : "Thành viên SmartEnglish")
-                .authorAvatar(req.getAuthorAvatar())
-                .content(req.getContent())
-                .mediaType(req.getMediaType())
-                .mediaUrl(req.getMediaUrl())
-                .mediaCaption(req.getMediaCaption())
-                .attachment(req.getAttachment())
-                .tags(req.getTags() != null ? req.getTags() : new ArrayList<>())
-                .likedUserIds(new HashSet<>())
-                .likesCount(0)
-                .commentsCount(0)
-                .comments(new ArrayList<>())
-                .isPinned(false)
-                .isHidden(false)
-                .createdAt(Instant.now())
-                .build();
+        CommunityPost post = modelMapper.map(req, CommunityPost.class);
+        if (post.getAuthorRole() == null || post.getAuthorRole().isBlank()) {
+            post.setAuthorRole("Học viên");
+        }
+        if (post.getAuthorTitle() == null || post.getAuthorTitle().isBlank()) {
+            post.setAuthorTitle("Thành viên SmartEnglish");
+        }
+        if (post.getTags() == null) {
+            post.setTags(new ArrayList<>());
+        }
+        post.setLikedUserIds(new HashSet<>());
+        post.setLikesCount(0);
+        post.setCommentsCount(0);
+        post.setComments(new ArrayList<>());
+        post.setIsPinned(false);
+        post.setIsHidden(false);
+        post.setCreatedAt(Instant.now());
 
         return postRepository.save(post);
     }

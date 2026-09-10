@@ -205,42 +205,16 @@ public class AdminUserServiceImpl implements AdminUserService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với ID: " + id));
 
-        if (request.getDisplayName() != null) {
-            user.setDisplayName(request.getDisplayName().trim());
-        }
-        if (request.getPhone() != null) {
-            user.setPhone(request.getPhone().trim());
-        }
-        if (request.getAvatarUrl() != null) {
-            user.setAvatarUrl(request.getAvatarUrl().trim());
-        }
-        if (request.getRole() != null) {
-            user.setRole(request.getRole());
-        }
-        if (request.getPlan() != null) {
-            user.setPlan(request.getPlan());
-        }
-        if (request.getPlanExpiresAt() != null) {
-            user.setPlanExpiresAt(request.getPlanExpiresAt());
-        }
-        if (request.getCefrLevel() != null) {
-            user.setCefrLevel(request.getCefrLevel());
-        }
-        if (request.getTargetGoal() != null) {
-            user.setTargetGoal(request.getTargetGoal());
-        }
-        if (request.getBio() != null) {
-            user.setBio(request.getBio());
-        }
-        if (request.getIsActive() != null) {
-            user.setIsActive(request.getIsActive());
-        }
-        if (request.getUiLanguage() != null) {
-            user.setUiLanguage(request.getUiLanguage());
-        }
-        if (request.getTimezone() != null) {
-            user.setTimezone(request.getTimezone());
-        }
+        // Trim string fields before mapping
+        if (request.getDisplayName() != null) request.setDisplayName(request.getDisplayName().trim());
+        if (request.getPhone() != null) request.setPhone(request.getPhone().trim());
+        if (request.getAvatarUrl() != null) request.setAvatarUrl(request.getAvatarUrl().trim());
+        if (request.getBio() != null) request.setBio(request.getBio().trim());
+        if (request.getCefrLevel() != null) request.setCefrLevel(request.getCefrLevel().trim());
+        if (request.getTargetGoal() != null) request.setTargetGoal(request.getTargetGoal().trim());
+
+        // Map non-null fields from request into existing user entity via ModelMapper
+        modelMapper.map(request, user);
 
         User updated = userRepository.save(user);
         log.info("Admin updated user ID: {}", updated.getId());

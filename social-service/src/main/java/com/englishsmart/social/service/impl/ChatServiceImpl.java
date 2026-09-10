@@ -29,6 +29,7 @@ public class ChatServiceImpl implements ChatService {
     private final ChatMessageRepository messageRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final MongoTemplate mongoTemplate;
+    private final org.modelmapper.ModelMapper modelMapper;
 
     @Override
     public List<ChatConversation> getUserConversations(Long userId) {
@@ -192,24 +193,14 @@ public class ChatServiceImpl implements ChatService {
         else if (messageType == MessageType.FILE) preview = "[Tệp đính kèm] " + (req.getAttachmentName() != null ? req.getAttachmentName() : "");
         else if (messageType == MessageType.SHARE_POST) preview = "[Chia sẻ bài viết]";
 
-        ChatMessage message = ChatMessage.builder()
-                .conversationId(conversationId)
-                .senderId(req.getSenderId())
-                .senderName(req.getSenderName())
-                .senderAvatar(req.getSenderAvatar())
-                .type(messageType)
-                .content(req.getContent())
-                .attachmentUrl(req.getAttachmentUrl())
-                .attachmentName(req.getAttachmentName())
-                .attachmentSize(req.getAttachmentSize())
-                .sharedPost(req.getSharedPost())
-                .replyTo(req.getReplyTo())
-                .isRecalled(false)
-                .isPinned(false)
-                .reactions(new ArrayList<>())
-                .seenByUserIds(new HashSet<>(Collections.singletonList(req.getSenderId())))
-                .createdAt(Instant.now())
-                .build();
+        ChatMessage message = modelMapper.map(req, ChatMessage.class);
+        message.setConversationId(conversationId);
+        message.setType(messageType);
+        message.setIsRecalled(false);
+        message.setIsPinned(false);
+        message.setReactions(new ArrayList<>());
+        message.setSeenByUserIds(new HashSet<>(Collections.singletonList(req.getSenderId())));
+        message.setCreatedAt(Instant.now());
 
         ChatMessage savedMessage = messageRepository.save(message);
 

@@ -10,6 +10,7 @@ import com.englishsmart.social.service.ChatService;
 import com.englishsmart.social.service.FriendshipService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 
@@ -26,6 +27,7 @@ public class FriendshipServiceImpl implements FriendshipService {
     private final FriendshipRepository friendshipRepository;
     private final ChatService chatService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final ModelMapper modelMapper;
 
     @Override
     public List<Friendship> getFriends(Long userId) {
@@ -59,16 +61,9 @@ public class FriendshipServiceImpl implements FriendshipService {
             }
         }
 
-        Friendship friendship = Friendship.builder()
-                .requesterId(req.getRequesterId())
-                .requesterName(req.getRequesterName())
-                .requesterAvatar(req.getRequesterAvatar())
-                .addresseeId(req.getAddresseeId())
-                .addresseeName(req.getAddresseeName())
-                .addresseeAvatar(req.getAddresseeAvatar())
-                .status(FriendshipStatus.PENDING)
-                .createdAt(Instant.now())
-                .build();
+        Friendship friendship = modelMapper.map(req, Friendship.class);
+        friendship.setStatus(FriendshipStatus.PENDING);
+        friendship.setCreatedAt(Instant.now());
 
         Friendship saved = friendshipRepository.save(friendship);
 
