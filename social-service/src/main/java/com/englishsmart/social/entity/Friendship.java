@@ -1,47 +1,42 @@
 package com.englishsmart.social.entity;
 
 import com.englishsmart.social.enums.FriendshipStatus;
-import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.index.CompoundIndex;
+import org.springframework.data.mongodb.core.index.CompoundIndexes;
+import org.springframework.data.mongodb.core.index.Indexed;
+import org.springframework.data.mongodb.core.mapping.Document;
 
-import java.io.Serializable;
-import java.time.OffsetDateTime;
+import java.time.Instant;
 
-@Entity
-@Table(name = "friendships", schema = "social")
-@IdClass(FriendshipId.class)
+@Document(collection = "friendships")
+@CompoundIndexes({
+    @CompoundIndex(name = "unique_friendship", def = "{'requesterId': 1, 'addresseeId': 1}", unique = true)
+})
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
 public class Friendship {
     @Id
-    @Column(name = "user_id")
-    private Long userId; // Người dùng 1
+    private String id;
 
-    @Id
-    @Column(name = "friend_id")
-    private Long friendId; // Người dùng 2
+    @Indexed
+    private Long requesterId;
+    private String requesterName;
+    private String requesterAvatar;
 
-    @Enumerated(EnumType.STRING)
-    @Column(length = 20)
-    private FriendshipStatus status; // Trạng thái mối quan hệ bạn bè
+    @Indexed
+    private Long addresseeId;
+    private String addresseeName;
+    private String addresseeAvatar;
 
-    private Long requestedBy; // Người gửi lời mời kết bạn
+    @Builder.Default
+    private FriendshipStatus status = FriendshipStatus.PENDING;
 
-    @CreationTimestamp
-    @Column(nullable = false, updatable = false)
-    private OffsetDateTime createdAt; // Thời điểm gửi lời mời
+    @Builder.Default
+    private Instant createdAt = Instant.now();
 
-    private OffsetDateTime respondedAt; // Thời điểm phản hồi lời mời
-}
-
-@Data
-@NoArgsConstructor
-@AllArgsConstructor
-@EqualsAndHashCode
-class FriendshipId implements Serializable {
-    private Long userId;
-    private Long friendId;
+    private Instant respondedAt;
 }

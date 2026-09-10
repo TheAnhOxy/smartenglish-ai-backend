@@ -1,59 +1,95 @@
 package com.englishsmart.social.entity;
 
 import com.englishsmart.social.enums.MessageType;
-import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.index.CompoundIndex;
+import org.springframework.data.mongodb.core.index.CompoundIndexes;
+import org.springframework.data.mongodb.core.index.Indexed;
+import org.springframework.data.mongodb.core.mapping.Document;
 
-import java.time.OffsetDateTime;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
-@Entity
-@Table(name = "chat_messages", schema = "social")
+@Document(collection = "chat_messages")
+@CompoundIndexes({
+    @CompoundIndex(name = "conv_created_idx", def = "{'conversationId': 1, 'createdAt': 1}")
+})
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
 public class ChatMessage {
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id; // Khóa chính tin nhắn
+    private String id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "conversation_id", nullable = false)
-    private ChatConversation conversation; // Hội thoại chứa tin nhắn
+    @Indexed
+    private String conversationId;
 
-    private Long senderId; // Người gửi (null nếu là tin nhắn hệ thống)
+    @Indexed
+    private Long senderId;
+    private String senderName;
+    private String senderAvatar;
 
-    @Enumerated(EnumType.STRING)
-    @Column(length = 20)
-    private MessageType messageType; // Loại tin nhắn: text, image, audio, file, system
+    @Builder.Default
+    private MessageType type = MessageType.TEXT;
 
-    @Column(columnDefinition = "TEXT")
-    private String content; // Nội dung văn bản
+    private String content;
+    private String attachmentUrl;
+    private String attachmentName;
+    private String attachmentSize;
 
-    @Column(columnDefinition = "TEXT")
-    private String attachmentUrl; // Đường dẫn tệp/ảnh đính kèm
+    private SharedPostInfo sharedPost;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "reply_to_message_id")
-    private ChatMessage replyToMessage; // Tin nhắn được trả lời
+    private ReplyToInfo replyTo;
 
-    @OneToMany(mappedBy = "replyToMessage", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
-    private List<ChatMessage> replies;
+    @Builder.Default
+    private Boolean isRecalled = false;
 
-    @OneToMany(mappedBy = "message", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
-    private List<ChatMessageRead> reads;
+    @Builder.Default
+    private Boolean isPinned = false;
 
-    private Boolean isEdited; // Cờ đánh dấu tin nhắn đã chỉnh sửa
+    @Builder.Default
+    private List<MessageReaction> reactions = new ArrayList<>();
 
-    private OffsetDateTime editedAt; // Thời điểm chỉnh sửa gần nhất
+    @Builder.Default
+    private Set<Long> seenByUserIds = new HashSet<>();
 
-    private Boolean isDeleted; // Cờ xóa mềm (thu hồi tin nhắn)
+    @Builder.Default
+    private Instant createdAt = Instant.now();
 
-    private OffsetDateTime deletedAt; // Thời điểm thu hồi tin nhắn
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class SharedPostInfo {
+        private String postId;
+        private Long authorId;
+        private String authorName;
+        private String authorAvatar;
+        private String content;
+        private String imageUrl;
+    }
 
-    @CreationTimestamp
-    @Column(nullable = false, updatable = false)
-    private OffsetDateTime createdAt; // Thời điểm gửi tin nhắn
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class ReplyToInfo {
+        private String messageId;
+        private String senderName;
+        private String content;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class MessageReaction {
+        private Long userId;
+        private String reactionType; // LIKE, LOVE, HAHA, WOW, SAD, ANGRY
+    }
 }

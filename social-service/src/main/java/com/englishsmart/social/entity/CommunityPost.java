@@ -1,62 +1,73 @@
 package com.englishsmart.social.entity;
 
-import com.englishsmart.social.enums.PostType;
-import com.englishsmart.social.enums.PostVisibility;
-import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.index.Indexed;
+import org.springframework.data.mongodb.core.mapping.Document;
 
-import java.time.OffsetDateTime;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
-@Entity
-@Table(name = "community_posts", schema = "social")
+@Document(collection = "community_posts")
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
 public class CommunityPost {
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id; // Khóa chính bài đăng
+    private String id;
 
-    @Column(nullable = false)
-    private Long userId; // Tác giả bài viết
+    @Indexed
+    private Long authorId;
+    private String authorName;
+    private String authorEmail;
+    private String authorRole;
+    private String authorTitle;
+    private String authorAvatar;
 
-    @Column(columnDefinition = "TEXT")
-    private String content; // Nội dung bài đăng
+    private String content;
+    private String mediaType;
+    private String mediaUrl;
+    private String mediaCaption;
 
-    @Column(columnDefinition = "TEXT")
-    private String imageUrl; // Ảnh đính kèm bài viết
+    private AttachmentInfo attachment;
 
-    @Enumerated(EnumType.STRING)
-    @Column(length = 20)
-    private PostType postType; // Loại bài đăng
+    @Builder.Default
+    private List<String> tags = new ArrayList<>();
 
-    private Long referenceId; // ID tham chiếu đến huy hiệu hoặc bộ thẻ chia sẻ
+    @Builder.Default
+    private Set<Long> likedUserIds = new HashSet<>();
 
-    @Enumerated(EnumType.STRING)
-    @Column(length = 20)
-    private PostVisibility visibility; // Chế độ hiển thị bài đăng
+    @Builder.Default
+    private Integer likesCount = 0;
 
-    private Integer likeCount; // Tổng số lượt thích
+    @Builder.Default
+    private Integer commentsCount = 0;
 
-    private Integer commentCount; // Tổng số lượt bình luận
+    @Builder.Default
+    private List<PostComment> comments = new ArrayList<>();
 
-    private Boolean isPinned; // Cờ ghim bài viết lên đầu trang
+    @Builder.Default
+    private Boolean isPinned = false;
 
-    private Boolean isHidden; // Cờ ẩn bài viết do vi phạm quy chuẩn
+    @Builder.Default
+    private Boolean isHidden = false;
 
-    @CreationTimestamp
-    @Column(nullable = false, updatable = false)
-    private OffsetDateTime createdAt; // Thời điểm đăng bài
+    @Builder.Default
+    private Instant createdAt = Instant.now();
 
-    @OneToMany(mappedBy = "post", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
-    private List<PostComment> comments;
+    private Instant updatedAt;
 
-    @OneToMany(mappedBy = "post", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
-    private List<PostLike> likes;
-
-    @OneToMany(mappedBy = "post", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
-    private List<PostReport> reports;
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class AttachmentInfo {
+        private String name;
+        private String size;
+        private String url;
+    }
 }

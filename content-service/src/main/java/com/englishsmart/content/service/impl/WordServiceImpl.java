@@ -1,0 +1,554 @@
+package com.englishsmart.content.service.impl;
+
+import com.englishsmart.content.dto.request.WordRequestDTO;
+import com.englishsmart.content.dto.response.ApiResponse;
+import com.englishsmart.content.dto.response.PageResponseDTO;
+import com.englishsmart.content.dto.response.TopicResponseDTO;
+import com.englishsmart.content.dto.response.WordResponseDTO;
+import com.englishsmart.content.entity.Topic;
+import com.englishsmart.content.entity.Word;
+import com.englishsmart.content.entity.WordExample;
+import com.englishsmart.content.entity.WordMeaning;
+import com.englishsmart.content.enums.ExampleSource;
+import com.englishsmart.content.enums.PartOfSpeech;
+import com.englishsmart.content.exception.ResourceNotFoundException;
+import com.englishsmart.content.repository.TopicRepository;
+import com.englishsmart.content.repository.WordExampleRepository;
+import com.englishsmart.content.repository.WordMeaningRepository;
+import com.englishsmart.content.repository.WordRepository;
+import com.englishsmart.content.service.WordService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class WordServiceImpl implements WordService {
+
+    private final WordRepository wordRepository;
+    private final TopicRepository topicRepository;
+    private final WordMeaningRepository wordMeaningRepository;
+    private final WordExampleRepository wordExampleRepository;
+    private final ModelMapper modelMapper;
+
+    @jakarta.annotation.PostConstruct
+    public void init() {
+        modelMapper.createTypeMap(Word.class, WordResponseDTO.class)
+                .addMappings(m -> {
+                    m.skip(WordResponseDTO::setTopic);
+                    m.skip(WordResponseDTO::setPartOfSpeech);
+                    m.skip(WordResponseDTO::setVietnameseMeaning);
+                    m.skip(WordResponseDTO::setEnglishMeaning);
+                    m.skip(WordResponseDTO::setExampleEn);
+                    m.skip(WordResponseDTO::setExampleVi);
+                    m.skip(WordResponseDTO::setExercises);
+                });
+        modelMapper.createTypeMap(WordRequestDTO.class, Word.class)
+                .addMappings(m -> {
+                    m.skip(Word::setId);
+                    m.skip(Word::setTopic);
+                    m.skip(Word::setPartOfSpeech);
+                    m.skip(Word::setIpaUs);
+                    m.skip(Word::setIpaUk);
+                    m.skip(Word::setAudioUsUrl);
+                });
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @Cacheable(value = "words_page", key = "{#search, #partOfSpeech, #topicId, #sortBy, #page, #size}")
+    public PageResponseDTO<WordResponseDTO> getWords(String search, String partOfSpeech, Long topicId, String sortBy, int page, int size) {
+        log.info("Truy vấn danh sách từ vựng từ CSDL (chưa có cache): search='{}', partOfSpeech='{}', topicId={}, sortBy='{}', page={}, size={}",
+                search, partOfSpeech, topicId, sortBy, page, size);
+        int pageIndex = Math.max(0, page - 1);
+
+        Sort sort;
+        if ("word_asc".equalsIgnoreCase(sortBy)) {
+            sort = Sort.by(Sort.Direction.ASC, "word");
+        } else if ("word_desc".equalsIgnoreCase(sortBy)) {
+            sort = Sort.by(Sort.Direction.DESC, "word");
+        } else if ("created_asc".equalsIgnoreCase(sortBy)) {
+            sort = Sort.by(Sort.Direction.ASC, "createdAt");
+        } else {
+            // Mặc định: created_desc (mới nhất)
+            sort = Sort.by(Sort.Direction.DESC, "createdAt");
+        }
+
+        Pageable pageable = PageRequest.of(pageIndex, size, sort);
+
+        Page<Word> wordPage = wordRepository.searchWords(
+                (search != null && !search.isBlank()) ? search.trim() : null,
+                (partOfSpeech != null && !partOfSpeech.isBlank()) ? partOfSpeech.trim() : null,
+                topicId,
+                pageable
+        );
+        List<WordResponseDTO> items = wordPage.getContent().stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
+
+        return PageResponseDTO.<WordResponseDTO>builder()
+                .items(items)
+                .total(wordPage.getTotalElements())
+                .page(page)
+                .size(size)
+                .totalPages(wordPage.getTotalPages())
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @Cacheable(value = "words_detail", key = "#id")
+    public WordResponseDTO getWordById(Long id) {
+        log.info("Truy vấn chi tiết từ vựng từ CSDL (chưa có cache): id={}", id);
+        Word word = wordRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
+        return mapToResponse(word);
+    }
+
+    @Override
+    @Transactional
+    @CacheEvict(value = "words_page", allEntries = true)
+    public WordResponseDTO createWord(WordRequestDTO request) {
+        log.info("Thêm từ vựng mới: '{}' -> Xóa cache 'words_page'", request.getWord());
+        Topic topic = resolveTopic(request.getTopic());
+        return createWordInternal(request, topic);
+    }
+
+    private WordResponseDTO createWordInternal(WordRequestDTO request, Topic topic) {
+        PartOfSpeech partOfSpeech = parsePartOfSpeech(request.getPartOfSpeech());
+
+        // Sử dụng ModelMapper ánh xạ các trường chung (word, cefrLevel...)
+        Word word = modelMapper.map(request, Word.class);
+        word.setId(null);
+        word.setWord(request.getWord().trim());
+        word.setIpaUs(request.getPronunciation());
+        word.setIpaUk(request.getPronunciation());
+        word.setAudioUsUrl(request.getAudioUrl());
+        word.setPartOfSpeech(partOfSpeech);
+        word.setCefrLevel(request.getCefrLevel() != null ? request.getCefrLevel().toUpperCase() : "B1");
+        word.setTopic(topic);
+        word.setIsSystem(true);
+        word.setIsApproved(true);
+        word.setExercises(request.getExercises());
+
+        Word savedWord = wordRepository.save(word);
+
+        // Lưu nghĩa tiếng Việt nếu có
+        WordMeaning savedMeaning = null;
+        if (request.getVietnameseMeaning() != null && !request.getVietnameseMeaning().isBlank()) {
+            String domain = (topic != null && topic.getSlug() != null) ? topic.getSlug() : "general";
+            WordMeaning meaning = WordMeaning.builder()
+                    .word(savedWord)
+                    .meaningVi(request.getVietnameseMeaning().trim())
+                    .meaningEn(request.getEnglishMeaning() != null ? request.getEnglishMeaning().trim() : "")
+                    .domain(domain)
+                    .partOfSpeech(partOfSpeech)
+                    .sortOrder((short) 1)
+                    .build();
+            savedMeaning = wordMeaningRepository.save(meaning);
+        }
+
+        // Lưu câu ví dụ nếu có
+        WordExample savedExample = null;
+        if (request.getExampleEn() != null && !request.getExampleEn().isBlank()) {
+            String cefr = savedWord.getCefrLevel() != null ? savedWord.getCefrLevel() : "B1";
+            String difficulty = "MEDIUM";
+            if ("A1".equalsIgnoreCase(cefr) || "A2".equalsIgnoreCase(cefr)) {
+                difficulty = "EASY";
+            } else if ("C1".equalsIgnoreCase(cefr) || "C2".equalsIgnoreCase(cefr)) {
+                difficulty = "HARD";
+            }
+
+            WordExample example = WordExample.builder()
+                    .word(savedWord)
+                    .meaning(savedMeaning)
+                    .sentenceEn(request.getExampleEn().trim())
+                    .sentenceVi(request.getExampleVi() != null ? request.getExampleVi().trim() : "")
+                    .cefrLevel(cefr)
+                    .difficulty(difficulty)
+                    .source(ExampleSource.SYSTEM)
+                    .isFeatured(true)
+                    .build();
+            savedExample = wordExampleRepository.save(example);
+        }
+
+        List<WordMeaning> meanings = new ArrayList<>();
+        if (savedMeaning != null) meanings.add(savedMeaning);
+        savedWord.setMeanings(meanings);
+
+        List<WordExample> examples = new ArrayList<>();
+        if (savedExample != null) examples.add(savedExample);
+        savedWord.setExamples(examples);
+
+        return mapToResponse(savedWord);
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "words_detail", key = "#id")
+    })
+    public WordResponseDTO updateWord(Long id, WordRequestDTO request) {
+        log.info("Cập nhật từ vựng id={} -> Xóa cache 'words_page' và 'words_detail'", id);
+        Word word = wordRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
+
+        PartOfSpeech partOfSpeech = parsePartOfSpeech(request.getPartOfSpeech());
+        Topic topic = resolveTopic(request.getTopic());
+
+        word.setWord(request.getWord().trim());
+        word.setIpaUs(request.getPronunciation());
+        word.setIpaUk(request.getPronunciation());
+        word.setAudioUsUrl(request.getAudioUrl());
+        word.setPartOfSpeech(partOfSpeech);
+        if (request.getCefrLevel() != null) {
+            word.setCefrLevel(request.getCefrLevel().toUpperCase());
+        }
+        word.setTopic(topic);
+        if (request.getExercises() != null) {
+            word.setExercises(request.getExercises());
+        }
+
+        // Cập nhật nghĩa
+        if (request.getVietnameseMeaning() != null && !request.getVietnameseMeaning().isBlank()) {
+            String domain = (topic != null && topic.getSlug() != null) ? topic.getSlug() : "general";
+            if (word.getMeanings() != null && !word.getMeanings().isEmpty()) {
+                WordMeaning existingMeaning = word.getMeanings().get(0);
+                existingMeaning.setMeaningVi(request.getVietnameseMeaning().trim());
+                existingMeaning.setMeaningEn(request.getEnglishMeaning() != null ? request.getEnglishMeaning().trim() : "");
+                existingMeaning.setDomain(domain);
+                existingMeaning.setPartOfSpeech(partOfSpeech);
+                wordMeaningRepository.save(existingMeaning);
+            } else {
+                WordMeaning meaning = WordMeaning.builder()
+                        .word(word)
+                        .meaningVi(request.getVietnameseMeaning().trim())
+                        .meaningEn(request.getEnglishMeaning() != null ? request.getEnglishMeaning().trim() : "")
+                        .domain(domain)
+                        .partOfSpeech(partOfSpeech)
+                        .sortOrder((short) 1)
+                        .build();
+                WordMeaning savedMeaning = wordMeaningRepository.save(meaning);
+                List<WordMeaning> meanings = new ArrayList<>();
+                meanings.add(savedMeaning);
+                word.setMeanings(meanings);
+            }
+        }
+
+        // Cập nhật câu ví dụ
+        if (request.getExampleEn() != null && !request.getExampleEn().isBlank()) {
+            WordMeaning firstMeaning = (word.getMeanings() != null && !word.getMeanings().isEmpty()) ? word.getMeanings().get(0) : null;
+            if (word.getExamples() != null && !word.getExamples().isEmpty()) {
+                WordExample existingExample = word.getExamples().get(0);
+                existingExample.setSentenceEn(request.getExampleEn().trim());
+                existingExample.setSentenceVi(request.getExampleVi() != null ? request.getExampleVi().trim() : "");
+                existingExample.setMeaning(firstMeaning);
+                wordExampleRepository.save(existingExample);
+            } else {
+                String cefr = word.getCefrLevel() != null ? word.getCefrLevel() : "B1";
+                String difficulty = "MEDIUM";
+                if ("A1".equalsIgnoreCase(cefr) || "A2".equalsIgnoreCase(cefr)) {
+                    difficulty = "EASY";
+                } else if ("C1".equalsIgnoreCase(cefr) || "C2".equalsIgnoreCase(cefr)) {
+                    difficulty = "HARD";
+                }
+                WordExample example = WordExample.builder()
+                        .word(word)
+                        .meaning(firstMeaning)
+                        .sentenceEn(request.getExampleEn().trim())
+                        .sentenceVi(request.getExampleVi() != null ? request.getExampleVi().trim() : "")
+                        .cefrLevel(cefr)
+                        .difficulty(difficulty)
+                        .source(ExampleSource.SYSTEM)
+                        .isFeatured(true)
+                        .build();
+                WordExample savedExample = wordExampleRepository.save(example);
+                List<WordExample> examples = new ArrayList<>();
+                examples.add(savedExample);
+                word.setExamples(examples);
+            }
+        }
+
+        Word savedWord = wordRepository.save(word);
+        return mapToResponse(savedWord);
+    }
+
+    @Override
+    @Transactional
+    @CacheEvict(value = "words_page", allEntries = true)
+    public List<WordResponseDTO> importWords(List<WordRequestDTO> requests) {
+        if (requests == null || requests.isEmpty()) {
+            return Collections.emptyList();
+        }
+        log.info("Bắt đầu xử lý import lô {} từ vựng", requests.size());
+
+        Map<String, Topic> topicCache = new HashMap<>();
+        List<WordResponseDTO> results = new ArrayList<>(requests.size());
+
+        for (WordRequestDTO req : requests) {
+            if (req.getWord() != null && !req.getWord().isBlank()) {
+                String wordTrimmed = req.getWord().trim();
+                Optional<Word> existing = wordRepository.findByWordIgnoreCase(wordTrimmed);
+                if (existing.isPresent()) {
+                    log.warn("Từ vựng [{}] đã tồn tại trong CSDL, bỏ qua khi import hàng loạt.", wordTrimmed);
+                    continue;
+                }
+
+                String topicKey = req.getTopic() != null ? req.getTopic().trim().toLowerCase() : "";
+                Topic topic = topicCache.computeIfAbsent(topicKey, k -> resolveTopic(req.getTopic()));
+
+                results.add(createWordInternal(req, topic));
+            }
+        }
+        log.info("Đã lưu thành công lô {} từ vựng vào CSDL", results.size());
+        return results;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> checkDuplicateWords(List<String> words) {
+        if (words == null || words.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<String> duplicates = new ArrayList<>();
+        for (String w : words) {
+            if (w != null && !w.isBlank()) {
+                String wordTrimmed = w.trim();
+                if (wordRepository.findByWordIgnoreCase(wordTrimmed).isPresent()) {
+                    duplicates.add(wordTrimmed);
+                }
+            }
+        }
+        return duplicates;
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "words_detail", key = "#id")
+    })
+    public void deleteWord(Long id) {
+        log.info("Xóa từ vựng id={} -> Xóa cache 'words_page' và 'words_detail'", id);
+        if (!wordRepository.existsById(id)) {
+            throw new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id);
+        }
+        wordRepository.deleteById(id);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @Cacheable(value = "topics_list")
+    public List<TopicResponseDTO> getTopics() {
+        return topicRepository.findAll(Sort.by(Sort.Direction.ASC, "sortOrder")).stream()
+                .map(t -> TopicResponseDTO.builder()
+                        .id(t.getId())
+                        .slug(t.getSlug())
+                        .nameVi(t.getNameVi())
+                        .nameEn(t.getNameEn())
+                        .iconEmoji(t.getIconEmoji())
+                        .colorHex(t.getColorHex())
+                        .wordCount(t.getWordCount())
+                        .build())
+                .collect(Collectors.toList());
+    }
+
+    private WordResponseDTO mapToResponse(Word word) {
+        // Ánh xạ các trường entity -> DTO bằng ModelMapper
+        WordResponseDTO response = modelMapper.map(word, WordResponseDTO.class);
+        response.setPronunciation(word.getIpaUs() != null ? word.getIpaUs() : word.getIpaUk());
+        response.setAudioUrl(word.getAudioUsUrl() != null ? word.getAudioUsUrl() : word.getAudioUkUrl());
+
+        if (word.getTopic() != null) {
+            response.setTopic(word.getTopic().getNameVi() != null ? word.getTopic().getNameVi() : word.getTopic().getNameEn());
+        }
+
+        if (word.getMeanings() != null && !word.getMeanings().isEmpty()) {
+            WordMeaning firstMeaning = word.getMeanings().get(0);
+            response.setVietnameseMeaning(firstMeaning.getMeaningVi() != null ? firstMeaning.getMeaningVi() : "");
+            response.setEnglishMeaning(firstMeaning.getMeaningEn() != null ? firstMeaning.getMeaningEn() : "");
+        } else {
+            response.setVietnameseMeaning("");
+            response.setEnglishMeaning("");
+        }
+
+        if (word.getExamples() != null && !word.getExamples().isEmpty()) {
+            WordExample firstExample = word.getExamples().get(0);
+            response.setExampleEn(firstExample.getSentenceEn() != null ? firstExample.getSentenceEn() : "");
+            response.setExampleVi(firstExample.getSentenceVi() != null ? firstExample.getSentenceVi() : "");
+        } else {
+            response.setExampleEn("");
+            response.setExampleVi("");
+        }
+
+        if (word.getPartOfSpeech() != null) {
+            String name = word.getPartOfSpeech().name();
+            response.setPartOfSpeech(name.substring(0, 1).toUpperCase() + name.substring(1).toLowerCase());
+        } else {
+            response.setPartOfSpeech("Noun");
+        }
+
+        response.setExercises(word.getExercises() != null ? word.getExercises() : Collections.emptyList());
+        return response;
+    }
+
+    private PartOfSpeech parsePartOfSpeech(String pos) {
+        if (pos == null || pos.isBlank()) return PartOfSpeech.NOUN;
+        try {
+            return PartOfSpeech.valueOf(pos.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            String lower = pos.trim().toLowerCase();
+            if (lower.contains("verb") || lower.contains("động")) return PartOfSpeech.VERB;
+            if (lower.contains("adj") || lower.contains("tính")) return PartOfSpeech.ADJECTIVE;
+            if (lower.contains("adv") || lower.contains("trạng")) return PartOfSpeech.ADVERB;
+            if (lower.contains("prep") || lower.contains("giới")) return PartOfSpeech.PREPOSITION;
+            if (lower.contains("pron") || lower.contains("đại")) return PartOfSpeech.PRONOUN;
+            if (lower.contains("conj") || lower.contains("liên")) return PartOfSpeech.CONJUNCTION;
+            return PartOfSpeech.NOUN;
+        }
+    }
+
+    private record TopicPreset(String slug, String nameEn, String nameVi, String icon, List<String> keywords) {}
+
+    private static final List<TopicPreset> TOPIC_PRESETS = List.of(
+            new TopicPreset("technology", "Technology & AI", "Công nghệ & AI", "💻",
+                    List.of("tech", "công nghệ", "ai", "artificial intelligence", "software", "computer", "phần mềm", "lập trình", "data")),
+            new TopicPreset("travel", "Travel & Transport", "Du lịch & Di chuyển", "✈️",
+                    List.of("travel", "du lịch", "di chuyển", "tourism", "transport", "vận tải", "chuyến đi")),
+            new TopicPreset("business", "Business & Finance", "Kinh doanh & Tài chính", "💼",
+                    List.of("business", "kinh doanh", "tài chính", "finance", "kinh tế", "economy", "tiền tệ", "doanh nghiệp", "commerce")),
+            new TopicPreset("health", "Health & Medicine", "Sức khỏe & Y tế", "🏥",
+                    List.of("health", "sức khỏe", "y tế", "medicine", "bệnh viện", "y khoa", "chăm sóc sức khỏe", "medical", "wellness")),
+            new TopicPreset("environment", "Environment & Nature", "Môi trường & Thiên nhiên", "🌱",
+                    List.of("environment", "môi trường", "thiên nhiên", "khí hậu", "climate", "nature", "sinh thái", "ecology")),
+            new TopicPreset("food-beverage", "Food & Beverage", "Ẩm thực & Đồ uống", "🍽️",
+                    List.of("food", "culinary", "ẩm thực", "ăn uống", "đồ ăn", "nấu ăn", "món ăn", "beverage", "restaurant")),
+            new TopicPreset("education", "Education & Learning", "Giáo dục & Học tập", "🎓",
+                    List.of("education", "giáo dục", "học tập", "learning", "trường học", "school", "university", "đào tạo")),
+            new TopicPreset("arts-entertainment", "Arts & Entertainment", "Nghệ thuật & Giải trí", "🎨",
+                    List.of("art", "nghệ thuật", "giải trí", "entertainment", "music", "âm nhạc", "film", "điện ảnh", "hội họa")),
+            new TopicPreset("sports-fitness", "Sports & Fitness", "Thể thao & Rèn luyện", "⚽",
+                    List.of("sport", "thể thao", "fitness", "rèn luyện", "thể dục", "bóng đá", "vận động")),
+            new TopicPreset("science", "Science & Innovation", "Khoa học & Đổi mới", "🔬",
+                    List.of("science", "khoa học", "nghiên cứu", "research", "vật lý", "hóa học", "sinh học")),
+            new TopicPreset("daily-life", "Daily Life & Communication", "Đời sống & Giao tiếp", "🗣️",
+                    List.of("daily", "đời sống", "giao tiếp", "hàng ngày", "life", "lifestyle", "communication")),
+            new TopicPreset("society", "Society & Culture", "Xã hội & Văn hóa", "👥",
+                    List.of("society", "xã hội", "văn hóa", "culture", "cộng đồng", "community")),
+            new TopicPreset("family-relationships", "Family & Relationships", "Gia đình & Mối quan hệ", "👨‍👩‍👧‍👦",
+                    List.of("family", "gia đình", "mối quan hệ", "relationship", "bạn bè", "friendship")),
+            new TopicPreset("shopping-fashion", "Shopping & Fashion", "Mua sắm & Thời trang", "🛍️",
+                    List.of("shopping", "mua sắm", "thời trang", "fashion", "quần áo", "clothes")),
+            new TopicPreset("media-communication", "Media & Communication", "Truyền thông & Báo chí", "📰",
+                    List.of("media", "truyền thông", "báo chí", "journalism", "news", "tin tức", "social media"))
+    );
+
+    private Topic resolveTopic(String topicName) {
+        if (topicName == null || topicName.isBlank()) {
+            return topicRepository.findById(1L).orElse(null);
+        }
+        String cleanName = topicName.trim();
+        Optional<Topic> found = topicRepository.findBySlug(cleanName.toLowerCase());
+        if (found.isPresent()) return found.get();
+
+        found = topicRepository.findByNameEnIgnoreCase(cleanName);
+        if (found.isPresent()) return found.get();
+
+        found = topicRepository.findByNameViIgnoreCase(cleanName);
+        if (found.isPresent()) return found.get();
+
+        // 3. Khớp với bộ từ điển chủ đề chuẩn (TopicPreset)
+        String lower = cleanName.toLowerCase();
+        for (TopicPreset preset : TOPIC_PRESETS) {
+            boolean matches = lower.equals(preset.slug)
+                    || lower.equalsIgnoreCase(preset.nameEn)
+                    || lower.equalsIgnoreCase(preset.nameVi)
+                    || preset.keywords.stream().anyMatch(lower::contains);
+
+            if (matches) {
+                // Kiểm tra xem slug đã có trong DB chưa
+                Optional<Topic> existing = topicRepository.findBySlug(preset.slug);
+                if (existing.isPresent()) {
+                    return existing.get();
+                }
+                // Nếu chưa có, tạo mới đúng chuẩn Anh - Việt
+                Topic newTopic = Topic.builder()
+                        .slug(preset.slug)
+                        .nameEn(preset.nameEn)
+                        .nameVi(preset.nameVi)
+                        .iconEmoji(preset.icon)
+                        .colorHex("#4F46E5")
+                        .sortOrder((short) 10)
+                        .isActive(true)
+                        .wordCount(1)
+                        .difficultyLevel("B1")
+                        .build();
+
+                log.info("Tự động tạo chủ đề chuẩn từ preset: slug [{}] - nameEn [{}] - nameVi [{}]",
+                        preset.slug, preset.nameEn, preset.nameVi);
+                return topicRepository.save(newTopic);
+            }
+        }
+
+        // 4. Fallback nếu không khớp preset nào: tạo mới
+        String slug = generateSlug(cleanName);
+        Optional<Topic> existingSlug = topicRepository.findBySlug(slug);
+        if (existingSlug.isPresent()) {
+            return existingSlug.get();
+        }
+
+        Topic newTopic = Topic.builder()
+                .slug(slug)
+                .nameVi(cleanName)
+                .nameEn(cleanName)
+                .iconEmoji("📚")
+                .colorHex("#4F46E5")
+                .sortOrder((short) 10)
+                .isActive(true)
+                .wordCount(1)
+                .difficultyLevel("B1")
+                .build();
+
+        log.info("Tự động tạo chủ đề mới trong bảng topics: [{}] với slug [{}]", cleanName, slug);
+        return topicRepository.save(newTopic);
+    }
+
+    private String generateSlug(String input) {
+        if (input == null || input.isBlank()) {
+            return "topic-" + System.currentTimeMillis();
+        }
+        String normalized = java.text.Normalizer.normalize(input, java.text.Normalizer.Form.NFD);
+        String noDiacritics = normalized.replaceAll("\\p{M}", "")
+                .replace("đ", "d")
+                .replace("Đ", "d");
+        String slug = noDiacritics.toLowerCase()
+                .replaceAll("[^a-z0-9]+", "-")
+                .replaceAll("^-+|-+$", "");
+        if (slug.isBlank()) {
+            slug = "topic-" + System.currentTimeMillis();
+        }
+        if (slug.length() > 50) {
+            slug = slug.substring(0, 50).replaceAll("-+$", "");
+        }
+        return slug;
+    }
+}

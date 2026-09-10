@@ -1,60 +1,66 @@
 package com.englishsmart.social.entity;
 
 import com.englishsmart.social.enums.ConversationType;
-import com.englishsmart.social.enums.SupportStatus;
-import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.index.Indexed;
+import org.springframework.data.mongodb.core.mapping.Document;
 
-import java.time.OffsetDateTime;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
-@Entity
-@Table(name = "chat_conversations", schema = "social")
+@Document(collection = "chat_conversations")
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
 public class ChatConversation {
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id; // Khóa chính cuộc hội thoại
+    private String id;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    private ConversationType conversationType; // Loại chat: direct, group, support
+    @Builder.Default
+    private ConversationType type = ConversationType.DIRECT;
 
-    @Column(length = 200)
-    private String name; // Tên phòng chat nhóm
+    private String name;
+    private String avatar;
+    private Long createdBy;
 
-    @Column(columnDefinition = "TEXT")
-    private String avatarUrl; // Ảnh đại diện phòng chat nhóm
+    @Indexed
+    @Builder.Default
+    private List<Long> memberIds = new ArrayList<>();
 
-    @Column(nullable = false)
-    private Long createdBy; // Người tạo cuộc hội thoại
+    @Builder.Default
+    private List<ConversationMember> members = new ArrayList<>();
 
-    @Enumerated(EnumType.STRING)
-    @Column(length = 20)
-    private SupportStatus supportStatus; // Trạng thái xử lý yêu cầu hỗ trợ
+    private String lastMessage;
+    private Long lastMessageSenderId;
+    private String lastMessageSenderName;
+    private Instant lastMessageAt;
 
-    private Long assignedStaffId; // Nhân viên/Giáo viên được phân công hỗ trợ
+    @Builder.Default
+    private Boolean isArchived = false;
 
-    private Long lastMessageId; // ID tin nhắn mới nhất
+    @Builder.Default
+    private Instant createdAt = Instant.now();
 
-    @Column(length = 200)
-    private String lastMessagePreview; // Trích đoạn ngắn tin nhắn cuối cùng
+    @Builder.Default
+    private Instant updatedAt = Instant.now();
 
-    private OffsetDateTime lastMessageAt; // Thời điểm gửi tin nhắn cuối
+    @org.springframework.data.annotation.Transient
+    @Builder.Default
+    private Long unreadCount = 0L;
 
-    private Boolean isArchived; // Cờ lưu trữ cuộc hội thoại
-
-    @CreationTimestamp
-    @Column(nullable = false, updatable = false)
-    private OffsetDateTime createdAt; // Thời điểm tạo cuộc trò chuyện
-
-    @OneToMany(mappedBy = "conversation", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
-    private List<ChatParticipant> participants;
-
-    @OneToMany(mappedBy = "conversation", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
-    private List<ChatMessage> messages;
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class ConversationMember {
+        private Long userId;
+        private String name;
+        private String avatar;
+        private String role; // OWNER, ADMIN, MEMBER
+        @Builder.Default
+        private Instant joinedAt = Instant.now();
+    }
 }

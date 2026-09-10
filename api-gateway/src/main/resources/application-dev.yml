@@ -33,8 +33,15 @@ spring:
             allowedOrigins:
               - "http://localhost:5173"
               - "http://127.0.0.1:5173"
+              - "http://localhost:5174"
+              - "http://127.0.0.1:5174"
+              - "http://localhost:5175"
+              - "http://127.0.0.1:5175"
               - "http://localhost:3000"
               - "http://localhost:8080"
+            allowedOriginPatterns:
+              - "http://localhost:*"
+              - "http://127.0.0.1:*"
             allowedMethods:
               - "GET"
               - "POST"
@@ -46,18 +53,21 @@ spring:
             exposedHeaders: "*"
             allowCredentials: true
 
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
+
       routes:
         # 1. Auth Service (port 8081)
         - id: auth-service
           uri: ${AUTH_SERVICE_URL:http://localhost:8081}
           predicates:
-            - Path=/api/v1/auth/**, /auth/**
+            - Path=/api/v1/auth/**, /auth/**, /admin/users, /admin/users/**, /admin/teacher-registrations, /admin/teacher-registrations/**
 
         # 2. Content Service (port 8082)
         - id: content-service
           uri: ${CONTENT_SERVICE_URL:http://localhost:8082}
           predicates:
-            - Path=/api/v1/content/**, /content/**
+            - Path=/api/v1/content/**, /content/**, /admin/words, /admin/words/**, /admin/topics/**, /admin/courses/**, /admin/lessons/**, /admin/readings/**, /admin/listenings/**, /admin/phrases/**
 
         # 3. Learning Service (port 8083)
         - id: learning-service

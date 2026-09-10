@@ -87,6 +87,10 @@ public class Word {
     @Column(columnDefinition = "text[]")
     private List<String> tags;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    private List<Object> exercises;
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private OffsetDateTime createdAt;

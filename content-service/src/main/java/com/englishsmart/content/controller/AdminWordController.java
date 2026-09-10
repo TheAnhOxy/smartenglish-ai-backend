@@ -1,0 +1,138 @@
+package com.englishsmart.content.controller;
+
+import com.englishsmart.content.dto.request.WordRequestDTO;
+import com.englishsmart.content.dto.response.*;
+import com.englishsmart.content.service.GeminiAiService;
+import com.englishsmart.content.service.WordService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/admin/words")
+@RequiredArgsConstructor
+@Slf4j
+@Tag(name = "Admin Word Controller", description = "API quản trị kho từ vựng dành cho Admin")
+public class AdminWordController {
+
+    private final WordService wordService;
+    private final GeminiAiService geminiAiService;
+
+    @GetMapping
+    @Operation(summary = "Lấy danh sách từ vựng có phân trang, tìm kiếm, lọc và sắp xếp")
+    public ResponseEntity<ApiResponse<PageResponseDTO<WordResponseDTO>>> getWords(
+            @RequestParam(value = "search", required = false, defaultValue = "") String search,
+            @RequestParam(value = "partOfSpeech", required = false) String partOfSpeech,
+            @RequestParam(value = "topicId", required = false) Long topicId,
+            @RequestParam(value = "sortBy", required = false, defaultValue = "created_desc") String sortBy,
+            @RequestParam(value = "page", required = false, defaultValue = "1") int page,
+            @RequestParam(value = "size", required = false, defaultValue = "10") int size
+    ) {
+        PageResponseDTO<WordResponseDTO> response = wordService.getWords(search, partOfSpeech, topicId, sortBy, page, size);
+        return ResponseEntity.ok(ApiResponse.<PageResponseDTO<WordResponseDTO>>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy danh sách từ vựng thành công")
+                .data(response)
+                .build());
+    }
+
+    @GetMapping("/topics")
+    @Operation(summary = "Lấy danh sách các chủ đề từ vựng từ CSDL")
+    public ResponseEntity<ApiResponse<List<TopicResponseDTO>>> getTopics() {
+        List<TopicResponseDTO> topics = wordService.getTopics();
+        return ResponseEntity.ok(ApiResponse.<List<TopicResponseDTO>>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy danh sách chủ đề thành công")
+                .data(topics)
+                .build());
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "Lấy chi tiết từ vựng theo ID")
+    public ResponseEntity<ApiResponse<WordResponseDTO>> getWordById(@PathVariable("id") Long id) {
+        WordResponseDTO response = wordService.getWordById(id);
+        return ResponseEntity.ok(ApiResponse.<WordResponseDTO>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy thông tin chi tiết từ vựng thành công")
+                .data(response)
+                .build());
+    }
+
+    @PostMapping
+    @Operation(summary = "Thêm từ vựng mới")
+    public ResponseEntity<ApiResponse<WordResponseDTO>> createWord(@RequestBody WordRequestDTO request) {
+        WordResponseDTO created = wordService.createWord(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.<WordResponseDTO>builder()
+                .status(HttpStatus.CREATED.value())
+                .message("Thêm từ vựng mới thành công")
+                .data(created)
+                .build());
+    }
+
+    @PutMapping("/{id}")
+    @Operation(summary = "Cập nhật thông tin từ vựng theo ID")
+    public ResponseEntity<ApiResponse<WordResponseDTO>> updateWord(
+            @PathVariable("id") Long id,
+            @RequestBody WordRequestDTO request
+    ) {
+        WordResponseDTO updated = wordService.updateWord(id, request);
+        return ResponseEntity.ok(ApiResponse.<WordResponseDTO>builder()
+                .status(HttpStatus.OK.value())
+                .message("Cập nhật từ vựng thành công")
+                .data(updated)
+                .build());
+    }
+
+    @PostMapping("/import")
+    @Operation(summary = "Import danh sách từ vựng hàng loạt")
+    public ResponseEntity<ApiResponse<List<WordResponseDTO>>> importWords(@RequestBody List<WordRequestDTO> requests) {
+        List<WordResponseDTO> imported = wordService.importWords(requests);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.<List<WordResponseDTO>>builder()
+                .status(HttpStatus.CREATED.value())
+                .message("Import danh sách từ vựng thành công (" + imported.size() + " từ)")
+                .data(imported)
+                .build());
+    }
+
+    @PostMapping("/check-duplicates")
+    @Operation(summary = "Kiểm tra danh sách các từ vựng đã tồn tại trong CSDL")
+    public ResponseEntity<ApiResponse<List<String>>> checkDuplicateWords(@RequestBody List<String> words) {
+        List<String> duplicates = wordService.checkDuplicateWords(words);
+        return ResponseEntity.ok(ApiResponse.<List<String>>builder()
+                .status(HttpStatus.OK.value())
+                .message("Kiểm tra từ vựng trùng lặp hoàn tất")
+                .data(duplicates)
+                .build());
+    }
+
+    @PostMapping(value = "/extract-pdf", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Bóc tách từ vựng từ tệp PDF bằng Gemini AI và đối soát CSDL")
+    public ResponseEntity<ApiResponse<List<WordExtractDTO>>> extractPdf(
+            @RequestParam("file") MultipartFile file
+    ) {
+        List<WordExtractDTO> extracted = geminiAiService.extractVocabularyFromPdf(file);
+        return ResponseEntity.ok(ApiResponse.<List<WordExtractDTO>>builder()
+                .status(HttpStatus.OK.value())
+                .message("Gemini AI đã bóc tách thành công " + extracted.size() + " từ vựng từ tệp PDF")
+                .data(extracted)
+                .build());
+    }
+
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Xóa từ vựng theo ID")
+    public ResponseEntity<ApiResponse<Void>> deleteWord(@PathVariable("id") Long id) {
+        wordService.deleteWord(id);
+        return ResponseEntity.ok(ApiResponse.<Void>builder()
+                .status(HttpStatus.OK.value())
+                .message("Xóa từ vựng thành công")
+                .build());
+    }
+}

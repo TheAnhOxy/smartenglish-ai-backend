@@ -1,0 +1,263 @@
+package com.smartenglish.auth.service.impl;
+
+import com.smartenglish.auth.dto.request.UserCreateRequestDTO;
+import com.smartenglish.auth.dto.request.UserUpdateRequestDTO;
+import com.smartenglish.auth.dto.response.PageResponseDTO;
+import com.smartenglish.auth.dto.response.UserResponseDTO;
+import com.smartenglish.auth.entity.User;
+import com.smartenglish.auth.enums.SubscriptionPlan;
+import com.smartenglish.auth.enums.UserRole;
+import com.smartenglish.auth.exception.InvalidDataException;
+import com.smartenglish.auth.exception.ResourceNotFoundException;
+import com.smartenglish.auth.repository.UserRepository;
+import com.smartenglish.auth.service.AdminUserService;
+import jakarta.persistence.criteria.Predicate;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import org.modelmapper.ModelMapper;
+
+import java.math.BigDecimal;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class AdminUserServiceImpl implements AdminUserService {
+
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final ModelMapper modelMapper;
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponseDTO<UserResponseDTO> getUsers(
+            int page,
+            int size,
+            String search,
+            String role,
+            String plan,
+            String sortBy,
+            String sortDir
+    ) {
+        int pageIndex = Math.max(0, page - 1);
+        int pageSize = Math.max(1, Math.min(100, size));
+
+        String sortProperty = resolveSortProperty(sortBy);
+        Sort.Direction direction = "asc".equalsIgnoreCase(sortDir) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Pageable pageable = PageRequest.of(pageIndex, pageSize, Sort.by(direction, sortProperty));
+
+        Specification<User> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+
+            // 1. Search by name, email, phone, or username
+            if (search != null && !search.trim().isEmpty()) {
+                String searchKeyword = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
+                Predicate searchPredicate = cb.or(
+                        cb.like(cb.lower(root.get("displayName")), searchKeyword),
+                        cb.like(cb.lower(root.get("email")), searchKeyword),
+                        cb.like(cb.lower(root.get("phone")), searchKeyword),
+                        cb.like(cb.lower(root.get("username")), searchKeyword)
+                );
+                predicates.add(searchPredicate);
+            }
+
+            // 2. Filter by role ('student', 'teacher', 'admin')
+            if (role != null && !role.trim().isEmpty() && !"all".equalsIgnoreCase(role.trim())) {
+                UserRole roleEnum = UserRole.fromValue(role.trim());
+                predicates.add(cb.equal(root.get("role"), roleEnum));
+            }
+
+            // 3. Filter by plan ('free', 'premium_monthly', 'premium_yearly', 'teacher_pro', etc.)
+            if (plan != null && !plan.trim().isEmpty() && !"all".equalsIgnoreCase(plan.trim())) {
+                SubscriptionPlan planEnum = SubscriptionPlan.fromValue(plan.trim());
+                predicates.add(cb.equal(root.get("plan"), planEnum));
+            }
+
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+
+        Page<User> userPage = userRepository.findAll(spec, pageable);
+        List<UserResponseDTO> dtos = userPage.getContent().stream()
+                .map(this::mapToDTO)
+                .toList();
+
+        return PageResponseDTO.<UserResponseDTO>builder()
+                .items(dtos)
+                .total(userPage.getTotalElements())
+                .page(page)
+                .size(pageSize)
+                .totalPages(userPage.getTotalPages())
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UserResponseDTO getUserById(Long id) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với ID: " + id));
+        return mapToDTO(user);
+    }
+
+    @Override
+    @Transactional
+    public UserResponseDTO createUser(UserCreateRequestDTO request) {
+        String cleanEmail = request.getEmail().trim().toLowerCase(Locale.ROOT);
+        if (userRepository.existsByEmail(cleanEmail)) {
+            throw new InvalidDataException("Email '" + cleanEmail + "' đã được sử dụng!");
+        }
+
+        // Phone is optional: set null if empty to prevent PostgreSQL unique constraint violations on empty string
+        String cleanPhone = (request.getPhone() != null && !request.getPhone().trim().isEmpty())
+                ? request.getPhone().trim()
+                : null;
+
+        // Auto-generate unique username if not provided
+        String username = request.getUsername();
+        if (username == null || username.trim().isEmpty()) {
+            username = cleanEmail.split("@")[0] + "_" + (System.currentTimeMillis() % 10000);
+        }
+
+        // Auto-generate avatar if not provided
+        String avatarUrl = request.getAvatarUrl();
+        if (avatarUrl == null || avatarUrl.trim().isEmpty()) {
+            String encodedName = URLEncoder.encode(request.getDisplayName().trim(), StandardCharsets.UTF_8);
+            avatarUrl = "https://ui-avatars.com/api/?name=" + encodedName + "&background=0D8ABC&color=fff";
+        }
+
+        // Role & Plan defaults
+        UserRole userRole = request.getRole() != null ? request.getRole() : UserRole.STUDENT;
+        SubscriptionPlan userPlan = request.getPlan() != null ? request.getPlan() : SubscriptionPlan.FREE;
+
+        // Calculate plan expiration
+        OffsetDateTime planExpiresAt = null;
+        if (userPlan == SubscriptionPlan.PREMIUM_MONTHLY) {
+            planExpiresAt = OffsetDateTime.now().plusDays(30);
+        } else if (userPlan == SubscriptionPlan.PREMIUM_YEARLY) {
+            planExpiresAt = OffsetDateTime.now().plusYears(1);
+        }
+
+        // CEFR Level default
+        String cefrLevel = (request.getCefrLevel() != null && !request.getCefrLevel().trim().isEmpty())
+                ? request.getCefrLevel().trim()
+                : "A2";
+
+        // Target Goal default
+        String targetGoal = (request.getTargetGoal() != null && !request.getTargetGoal().trim().isEmpty())
+                ? request.getTargetGoal().trim()
+                : "Giao tiếp hàng ngày & Nâng cao kỹ năng";
+
+        // Bio default
+        String bio = (request.getBio() != null && !request.getBio().trim().isEmpty())
+                ? request.getBio().trim()
+                : "Thành viên cộng đồng SmartEnglish AI";
+
+        User user = User.builder()
+                .email(cleanEmail)
+                .displayName(request.getDisplayName().trim())
+                .phone(cleanPhone)
+                .username(username)
+                .avatarUrl(avatarUrl)
+                .passwordHash(passwordEncoder.encode(request.getPassword()))
+                .role(userRole)
+                .plan(userPlan)
+                .planExpiresAt(planExpiresAt)
+                .cefrLevel(cefrLevel)
+                .targetGoal(targetGoal)
+                .uiLanguage("vi")
+                .timezone("Asia/Ho_Chi_Minh")
+                .ttsVoice("en-US")
+                .ttsSpeed(BigDecimal.valueOf(1.0))
+                .isActive(true)
+                .isEmailVerified(true)
+                .lastLoginAt(null)
+                .bio(bio)
+                .countryCode("VN")
+                .referralCode("REF" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase())
+                .referredBy(null)
+                .dailyGoalXp((short) 50)
+                .onboardingCompleted(true)
+                .failedLoginAttempts((short) 0)
+                .build();
+
+        User saved = userRepository.save(user);
+        log.info("Admin created new user ID: {}, email: {}, role: {}, plan: {}", saved.getId(), saved.getEmail(), saved.getRole(), saved.getPlan());
+        return mapToDTO(saved);
+    }
+
+    @Override
+    @Transactional
+    public UserResponseDTO updateUser(Long id, UserUpdateRequestDTO request) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với ID: " + id));
+
+        // Trim string fields before mapping
+        if (request.getDisplayName() != null) request.setDisplayName(request.getDisplayName().trim());
+        if (request.getPhone() != null) request.setPhone(request.getPhone().trim());
+        if (request.getAvatarUrl() != null) request.setAvatarUrl(request.getAvatarUrl().trim());
+        if (request.getBio() != null) request.setBio(request.getBio().trim());
+        if (request.getCefrLevel() != null) request.setCefrLevel(request.getCefrLevel().trim());
+        if (request.getTargetGoal() != null) request.setTargetGoal(request.getTargetGoal().trim());
+
+        // Map non-null fields from request into existing user entity via ModelMapper
+        modelMapper.map(request, user);
+
+        User updated = userRepository.save(user);
+        log.info("Admin updated user ID: {}", updated.getId());
+        return mapToDTO(updated);
+    }
+
+    @Override
+    @Transactional
+    public UserResponseDTO toggleLockUser(Long id, boolean lock) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với ID: " + id));
+
+        user.setIsActive(!lock);
+        User updated = userRepository.save(user);
+        log.info("Admin {} user ID: {}", lock ? "locked" : "unlocked", id);
+        return mapToDTO(updated);
+    }
+
+    @Override
+    @Transactional
+    public void deleteUser(Long id) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với ID: " + id));
+        userRepository.delete(user);
+        log.info("Admin deleted user ID: {}", id);
+    }
+
+    private String resolveSortProperty(String sortBy) {
+        if (sortBy == null || sortBy.trim().isEmpty()) {
+            return "createdAt";
+        }
+        return switch (sortBy.trim()) {
+            case "displayName" -> "displayName";
+            case "lastLoginAt" -> "lastLoginAt";
+            case "createdAt" -> "createdAt";
+            case "email" -> "email";
+            case "role" -> "role";
+            default -> "createdAt";
+        };
+    }
+
+    private UserResponseDTO mapToDTO(User user) {
+        if (user == null) return null;
+        return modelMapper.map(user, UserResponseDTO.class);
+    }
+}
