@@ -32,7 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -107,8 +109,12 @@ public class WordServiceImpl implements WordService {
     @CacheEvict(value = "words_page", allEntries = true)
     public WordResponseDTO createWord(WordRequestDTO request) {
         log.info("Thêm từ vựng mới: '{}' -> Xóa cache 'words_page'", request.getWord());
-        PartOfSpeech partOfSpeech = parsePartOfSpeech(request.getPartOfSpeech());
         Topic topic = resolveTopic(request.getTopic());
+        return createWordInternal(request, topic);
+    }
+
+    private WordResponseDTO createWordInternal(WordRequestDTO request, Topic topic) {
+        PartOfSpeech partOfSpeech = parsePartOfSpeech(request.getPartOfSpeech());
 
         // Sử dụng ModelMapper ánh xạ các trường chung (word, cefrLevel...)
         Word word = modelMapper.map(request, Word.class);
@@ -271,12 +277,14 @@ public class WordServiceImpl implements WordService {
     @Transactional
     @CacheEvict(value = "words_page", allEntries = true)
     public List<WordResponseDTO> importWords(List<WordRequestDTO> requests) {
-        log.info("Import {} từ vựng -> Xóa cache 'words_page'", requests != null ? requests.size() : 0);
         if (requests == null || requests.isEmpty()) {
             return Collections.emptyList();
         }
+        log.info("Bắt đầu xử lý import lô {} từ vựng", requests.size());
 
-        List<WordResponseDTO> results = new ArrayList<>();
+        Map<String, Topic> topicCache = new HashMap<>();
+        List<WordResponseDTO> results = new ArrayList<>(requests.size());
+
         for (WordRequestDTO req : requests) {
             if (req.getWord() != null && !req.getWord().isBlank()) {
                 String wordTrimmed = req.getWord().trim();
@@ -285,9 +293,14 @@ public class WordServiceImpl implements WordService {
                     log.warn("Từ vựng [{}] đã tồn tại trong CSDL, bỏ qua khi import hàng loạt.", wordTrimmed);
                     continue;
                 }
-                results.add(createWord(req));
+
+                String topicKey = req.getTopic() != null ? req.getTopic().trim().toLowerCase() : "";
+                Topic topic = topicCache.computeIfAbsent(topicKey, k -> resolveTopic(req.getTopic()));
+
+                results.add(createWordInternal(req, topic));
             }
         }
+        log.info("Đã lưu thành công lô {} từ vựng vào CSDL", results.size());
         return results;
     }
 

@@ -62,6 +62,12 @@ public class GeminiAiServiceImpl implements GeminiAiService {
             return Collections.emptyList();
         }
 
+        // Giới hạn an toàn: Tối đa 50 từ vựng mỗi lần bóc tách
+        if (extractedRawItems.size() > 50) {
+            log.info("Gemini trả về {} từ, hệ thống tự động giữ lại đúng 50 từ tiêu biểu nhất để tối ưu hiệu năng.", extractedRawItems.size());
+            extractedRawItems = extractedRawItems.subList(0, 50);
+        }
+
         // Đối soát trùng lặp với CSDL hiện tại
         List<WordExtractDTO> resultList = new ArrayList<>();
         int index = 1;
@@ -148,7 +154,7 @@ public class GeminiAiServiceImpl implements GeminiAiService {
             
             CRITICAL REQUIREMENTS:
             1. Scan EVERY page and paragraph of the document thoroughly.
-            2. Extract English vocabulary terms, keywords, or academic expressions present in the PDF (extract all significant terms found, up to 50 terms).
+            2. HARD LIMIT: Extract a maximum of 50 most essential, representative vocabulary terms found in the PDF. Under no circumstances should you return more than 50 terms.
             3. For EACH vocabulary term, provide:
                - word: the English word/phrase
                - pronunciation: standard IPA phonetic transcription enclosed in slashes (e.g. "/ˈæl.ɡə.rɪ.ðəm/")
@@ -178,7 +184,8 @@ public class GeminiAiServiceImpl implements GeminiAiService {
 
         Map<String, Object> generationConfig = Map.of(
                 "temperature", 0.2,
-                "maxOutputTokens", 8192
+                "maxOutputTokens", 16384,
+                "responseMimeType", "application/json"
         );
 
         Map<String, Object> requestBody = Map.of(
@@ -259,7 +266,19 @@ public class GeminiAiServiceImpl implements GeminiAiService {
         try {
             return objectMapper.readValue(cleaned, new TypeReference<List<Map<String, Object>>>() {});
         } catch (Exception e) {
-            log.warn("Không thể parse trực tiếp thành List, thử đọc dạng Object: {}", e.getMessage());
+            log.warn("Không thể parse trực tiếp thành List, thử sửa JSON cắt ngắn hoặc đọc dạng Object: {}", e.getMessage());
+            // Tự động phục hồi nếu JSON array bị cắt ngang giữa chừng do chạm giới hạn token
+            int lastCloseBrace = cleaned.lastIndexOf('}');
+            if (lastCloseBrace > 0 && !cleaned.endsWith("]")) {
+                try {
+                    String repaired = cleaned.substring(0, lastCloseBrace + 1) + "]";
+                    List<Map<String, Object>> repairedList = objectMapper.readValue(repaired, new TypeReference<List<Map<String, Object>>>() {});
+                    log.info("Đã phục hồi thành công mảng JSON bị cắt ngắn (lấy được {} từ vựng hợp lệ)", repairedList.size());
+                    return repairedList;
+                } catch (Exception exRepair) {
+                    log.warn("Thử phục hồi mảng JSON cắt ngắn không thành công: {}", exRepair.getMessage());
+                }
+            }
             try {
                 Map<String, Object> map = objectMapper.readValue(cleaned, new TypeReference<Map<String, Object>>() {});
                 for (Object val : map.values()) {
