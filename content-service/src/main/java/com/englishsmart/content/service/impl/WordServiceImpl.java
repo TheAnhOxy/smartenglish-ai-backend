@@ -1,7 +1,9 @@
 package com.englishsmart.content.service.impl;
 
 import com.englishsmart.content.dto.request.WordRequestDTO;
+import com.englishsmart.content.dto.response.ApiResponse;
 import com.englishsmart.content.dto.response.PageResponseDTO;
+import com.englishsmart.content.dto.response.TopicResponseDTO;
 import com.englishsmart.content.dto.response.WordResponseDTO;
 import com.englishsmart.content.entity.Topic;
 import com.englishsmart.content.entity.Word;
@@ -120,6 +122,7 @@ public class WordServiceImpl implements WordService {
         word.setTopic(topic);
         word.setIsSystem(true);
         word.setIsApproved(true);
+        word.setExercises(request.getExercises());
 
         Word savedWord = wordRepository.save(word);
 
@@ -196,6 +199,9 @@ public class WordServiceImpl implements WordService {
             word.setCefrLevel(request.getCefrLevel().toUpperCase());
         }
         word.setTopic(topic);
+        if (request.getExercises() != null) {
+            word.setExercises(request.getExercises());
+        }
 
         // Cập nhật nghĩa
         if (request.getVietnameseMeaning() != null && !request.getVietnameseMeaning().isBlank()) {
@@ -317,6 +323,23 @@ public class WordServiceImpl implements WordService {
         wordRepository.deleteById(id);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    @Cacheable(value = "topics_list")
+    public List<TopicResponseDTO> getTopics() {
+        return topicRepository.findAll(Sort.by(Sort.Direction.ASC, "sortOrder")).stream()
+                .map(t -> TopicResponseDTO.builder()
+                        .id(t.getId())
+                        .slug(t.getSlug())
+                        .nameVi(t.getNameVi())
+                        .nameEn(t.getNameEn())
+                        .iconEmoji(t.getIconEmoji())
+                        .colorHex(t.getColorHex())
+                        .wordCount(t.getWordCount())
+                        .build())
+                .collect(Collectors.toList());
+    }
+
     private WordResponseDTO mapToResponse(Word word) {
         // Ánh xạ các trường entity -> DTO bằng ModelMapper
         WordResponseDTO response = modelMapper.map(word, WordResponseDTO.class);
@@ -352,7 +375,7 @@ public class WordServiceImpl implements WordService {
             response.setPartOfSpeech("Noun");
         }
 
-        response.setExercises(Collections.emptyList());
+        response.setExercises(word.getExercises() != null ? word.getExercises() : Collections.emptyList());
         return response;
     }
 

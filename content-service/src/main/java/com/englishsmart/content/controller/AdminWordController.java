@@ -1,17 +1,18 @@
 package com.englishsmart.content.controller;
 
 import com.englishsmart.content.dto.request.WordRequestDTO;
-import com.englishsmart.content.dto.response.ApiResponse;
-import com.englishsmart.content.dto.response.PageResponseDTO;
-import com.englishsmart.content.dto.response.WordResponseDTO;
+import com.englishsmart.content.dto.response.*;
+import com.englishsmart.content.service.GeminiAiService;
 import com.englishsmart.content.service.WordService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -23,6 +24,7 @@ import java.util.List;
 public class AdminWordController {
 
     private final WordService wordService;
+    private final GeminiAiService geminiAiService;
 
     @GetMapping
     @Operation(summary = "Lấy danh sách từ vựng có phân trang và tìm kiếm")
@@ -36,6 +38,17 @@ public class AdminWordController {
                 .status(HttpStatus.OK.value())
                 .message("Lấy danh sách từ vựng thành công")
                 .data(response)
+                .build());
+    }
+
+    @GetMapping("/topics")
+    @Operation(summary = "Lấy danh sách các chủ đề từ vựng từ CSDL")
+    public ResponseEntity<ApiResponse<List<TopicResponseDTO>>> getTopics() {
+        List<TopicResponseDTO> topics = wordService.getTopics();
+        return ResponseEntity.ok(ApiResponse.<List<TopicResponseDTO>>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy danh sách chủ đề thành công")
+                .data(topics)
                 .build());
     }
 
@@ -94,6 +107,19 @@ public class AdminWordController {
                 .status(HttpStatus.OK.value())
                 .message("Kiểm tra từ vựng trùng lặp hoàn tất")
                 .data(duplicates)
+                .build());
+    }
+
+    @PostMapping(value = "/extract-pdf", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Bóc tách từ vựng từ tệp PDF bằng Gemini AI và đối soát CSDL")
+    public ResponseEntity<ApiResponse<List<WordExtractDTO>>> extractPdf(
+            @RequestParam("file") MultipartFile file
+    ) {
+        List<WordExtractDTO> extracted = geminiAiService.extractVocabularyFromPdf(file);
+        return ResponseEntity.ok(ApiResponse.<List<WordExtractDTO>>builder()
+                .status(HttpStatus.OK.value())
+                .message("Gemini AI đã bóc tách thành công " + extracted.size() + " từ vựng từ tệp PDF")
+                .data(extracted)
                 .build());
     }
 

@@ -4,6 +4,8 @@ import com.englishsmart.content.dto.request.WordRequestDTO;
 import com.englishsmart.content.dto.response.PageResponseDTO;
 import com.englishsmart.content.dto.response.WordResponseDTO;
 
+import com.englishsmart.content.dto.response.TopicResponseDTO;
+
 import java.util.List;
 
 public interface WordService {
@@ -14,4 +16,5 @@ public interface WordService {
     List<WordResponseDTO> importWords(List<WordRequestDTO> requests);
     List<String> checkDuplicateWords(List<String> words);
     void deleteWord(Long id);
+    List<TopicResponseDTO> getTopics();
 }

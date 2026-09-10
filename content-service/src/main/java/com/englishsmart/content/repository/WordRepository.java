@@ -16,6 +16,14 @@ public interface WordRepository extends JpaRepository<Word, Long>, JpaSpecificat
 
     Optional<Word> findByWordIgnoreCase(String word);
 
+    /**
+     * Kiểm tra tồn tại của từ vựng với cùng từ loại (case-insensitive).
+     * Dùng @Query vì partOfSpeech là enum, Spring Data không thể tự sinh IgnoreCase cho enum.
+     */
+    @Query("SELECT COUNT(w) > 0 FROM Word w WHERE UPPER(w.word) = UPPER(:word) AND UPPER(CAST(w.partOfSpeech AS string)) = UPPER(:partOfSpeech)")
+    boolean existsByWordAndPartOfSpeechIgnoreCase(@Param("word") String word, @Param("partOfSpeech") String partOfSpeech);
+
+
     @Query(value = "SELECT DISTINCT w FROM Word w " +
            "LEFT JOIN FETCH w.topic t " +
            "LEFT JOIN w.meanings m " +

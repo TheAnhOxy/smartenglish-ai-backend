@@ -106,6 +106,9 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GEMINI_MODELS=${GEMINI_MODELS}
+      - GEMINI_IMPORT_MODELS=${GEMINI_IMPORT_MODELS}
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
