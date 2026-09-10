@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.io.Serializable;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -12,7 +13,8 @@ import java.util.List;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class WordResponseDTO {
+public class WordResponseDTO implements Serializable {
+    private static final long serialVersionUID = 1L;
     private Long id;
     private String word;
     private String pronunciation;

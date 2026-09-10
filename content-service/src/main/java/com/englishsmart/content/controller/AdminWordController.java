@@ -1,6 +1,7 @@
 package com.englishsmart.content.controller;
 
 import com.englishsmart.content.dto.request.WordRequestDTO;
+import com.englishsmart.content.dto.response.ApiResponse;
 import com.englishsmart.content.dto.response.PageResponseDTO;
 import com.englishsmart.content.dto.response.WordResponseDTO;
 import com.englishsmart.content.service.WordService;
@@ -15,7 +16,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @RestController
-@RequestMapping({"/admin/words", "/content/admin/words"})
+@RequestMapping("/admin/words")
 @RequiredArgsConstructor
 @Slf4j
 @Tag(name = "Admin Word Controller", description = "API quản trị kho từ vựng dành cho Admin")
@@ -25,57 +26,84 @@ public class AdminWordController {
 
     @GetMapping
     @Operation(summary = "Lấy danh sách từ vựng có phân trang và tìm kiếm")
-    public ResponseEntity<PageResponseDTO<WordResponseDTO>> getWords(
+    public ResponseEntity<ApiResponse<PageResponseDTO<WordResponseDTO>>> getWords(
             @RequestParam(value = "search", required = false, defaultValue = "") String search,
             @RequestParam(value = "page", required = false, defaultValue = "1") int page,
             @RequestParam(value = "size", required = false, defaultValue = "10") int size
     ) {
         PageResponseDTO<WordResponseDTO> response = wordService.getWords(search, page, size);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(ApiResponse.<PageResponseDTO<WordResponseDTO>>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy danh sách từ vựng thành công")
+                .data(response)
+                .build());
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "Lấy chi tiết từ vựng theo ID")
-    public ResponseEntity<WordResponseDTO> getWordById(@PathVariable("id") Long id) {
+    public ResponseEntity<ApiResponse<WordResponseDTO>> getWordById(@PathVariable("id") Long id) {
         WordResponseDTO response = wordService.getWordById(id);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(ApiResponse.<WordResponseDTO>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy thông tin chi tiết từ vựng thành công")
+                .data(response)
+                .build());
     }
 
     @PostMapping
     @Operation(summary = "Thêm từ vựng mới")
-    public ResponseEntity<WordResponseDTO> createWord(@RequestBody WordRequestDTO request) {
+    public ResponseEntity<ApiResponse<WordResponseDTO>> createWord(@RequestBody WordRequestDTO request) {
         WordResponseDTO created = wordService.createWord(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.<WordResponseDTO>builder()
+                .status(HttpStatus.CREATED.value())
+                .message("Thêm từ vựng mới thành công")
+                .data(created)
+                .build());
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Cập nhật thông tin từ vựng theo ID")
-    public ResponseEntity<WordResponseDTO> updateWord(
+    public ResponseEntity<ApiResponse<WordResponseDTO>> updateWord(
             @PathVariable("id") Long id,
             @RequestBody WordRequestDTO request
     ) {
         WordResponseDTO updated = wordService.updateWord(id, request);
-        return ResponseEntity.ok(updated);
+        return ResponseEntity.ok(ApiResponse.<WordResponseDTO>builder()
+                .status(HttpStatus.OK.value())
+                .message("Cập nhật từ vựng thành công")
+                .data(updated)
+                .build());
     }
 
     @PostMapping("/import")
     @Operation(summary = "Import danh sách từ vựng hàng loạt")
-    public ResponseEntity<List<WordResponseDTO>> importWords(@RequestBody List<WordRequestDTO> requests) {
+    public ResponseEntity<ApiResponse<List<WordResponseDTO>>> importWords(@RequestBody List<WordRequestDTO> requests) {
         List<WordResponseDTO> imported = wordService.importWords(requests);
-        return ResponseEntity.status(HttpStatus.CREATED).body(imported);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.<List<WordResponseDTO>>builder()
+                .status(HttpStatus.CREATED.value())
+                .message("Import danh sách từ vựng thành công (" + imported.size() + " từ)")
+                .data(imported)
+                .build());
     }
 
     @PostMapping("/check-duplicates")
     @Operation(summary = "Kiểm tra danh sách các từ vựng đã tồn tại trong CSDL")
-    public ResponseEntity<List<String>> checkDuplicateWords(@RequestBody List<String> words) {
+    public ResponseEntity<ApiResponse<List<String>>> checkDuplicateWords(@RequestBody List<String> words) {
         List<String> duplicates = wordService.checkDuplicateWords(words);
-        return ResponseEntity.ok(duplicates);
+        return ResponseEntity.ok(ApiResponse.<List<String>>builder()
+                .status(HttpStatus.OK.value())
+                .message("Kiểm tra từ vựng trùng lặp hoàn tất")
+                .data(duplicates)
+                .build());
     }
 
     @DeleteMapping("/{id}")
     @Operation(summary = "Xóa từ vựng theo ID")
-    public ResponseEntity<Void> deleteWord(@PathVariable("id") Long id) {
+    public ResponseEntity<ApiResponse<Void>> deleteWord(@PathVariable("id") Long id) {
         wordService.deleteWord(id);
-        return ResponseEntity.noContent().build();
+        return ResponseEntity.ok(ApiResponse.<Void>builder()
+                .status(HttpStatus.OK.value())
+                .message("Xóa từ vựng thành công")
+                .build());
     }
 }

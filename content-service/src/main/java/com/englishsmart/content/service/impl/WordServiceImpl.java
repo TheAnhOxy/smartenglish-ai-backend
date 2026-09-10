@@ -22,6 +22,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -67,7 +70,9 @@ public class WordServiceImpl implements WordService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "words_page", key = "{#search, #page, #size}")
     public PageResponseDTO<WordResponseDTO> getWords(String search, int page, int size) {
+        log.info("Truy vấn danh sách từ vựng từ CSDL (chưa có cache): search='{}', page={}, size={}", search, page, size);
         int pageIndex = Math.max(0, page - 1);
         Pageable pageable = PageRequest.of(pageIndex, size, Sort.by(Sort.Direction.DESC, "createdAt"));
 
@@ -87,7 +92,9 @@ public class WordServiceImpl implements WordService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "words_detail", key = "#id")
     public WordResponseDTO getWordById(Long id) {
+        log.info("Truy vấn chi tiết từ vựng từ CSDL (chưa có cache): id={}", id);
         Word word = wordRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
         return mapToResponse(word);
@@ -95,7 +102,9 @@ public class WordServiceImpl implements WordService {
 
     @Override
     @Transactional
+    @CacheEvict(value = "words_page", allEntries = true)
     public WordResponseDTO createWord(WordRequestDTO request) {
+        log.info("Thêm từ vựng mới: '{}' -> Xóa cache 'words_page'", request.getWord());
         PartOfSpeech partOfSpeech = parsePartOfSpeech(request.getPartOfSpeech());
         Topic topic = resolveTopic(request.getTopic());
 
@@ -166,7 +175,12 @@ public class WordServiceImpl implements WordService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "words_detail", key = "#id")
+    })
     public WordResponseDTO updateWord(Long id, WordRequestDTO request) {
+        log.info("Cập nhật từ vựng id={} -> Xóa cache 'words_page' và 'words_detail'", id);
         Word word = wordRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
 
@@ -249,7 +263,9 @@ public class WordServiceImpl implements WordService {
 
     @Override
     @Transactional
+    @CacheEvict(value = "words_page", allEntries = true)
     public List<WordResponseDTO> importWords(List<WordRequestDTO> requests) {
+        log.info("Import {} từ vựng -> Xóa cache 'words_page'", requests != null ? requests.size() : 0);
         if (requests == null || requests.isEmpty()) {
             return Collections.emptyList();
         }
@@ -289,7 +305,12 @@ public class WordServiceImpl implements WordService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "words_detail", key = "#id")
+    })
     public void deleteWord(Long id) {
+        log.info("Xóa từ vựng id={} -> Xóa cache 'words_page' và 'words_detail'", id);
         if (!wordRepository.existsById(id)) {
             throw new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id);
         }
