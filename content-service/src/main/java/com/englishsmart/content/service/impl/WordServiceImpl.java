@@ -74,13 +74,32 @@ public class WordServiceImpl implements WordService {
 
     @Override
     @Transactional(readOnly = true)
-    @Cacheable(value = "words_page", key = "{#search, #page, #size}")
-    public PageResponseDTO<WordResponseDTO> getWords(String search, int page, int size) {
-        log.info("Truy vấn danh sách từ vựng từ CSDL (chưa có cache): search='{}', page={}, size={}", search, page, size);
+    @Cacheable(value = "words_page", key = "{#search, #partOfSpeech, #topicId, #sortBy, #page, #size}")
+    public PageResponseDTO<WordResponseDTO> getWords(String search, String partOfSpeech, Long topicId, String sortBy, int page, int size) {
+        log.info("Truy vấn danh sách từ vựng từ CSDL (chưa có cache): search='{}', partOfSpeech='{}', topicId={}, sortBy='{}', page={}, size={}",
+                search, partOfSpeech, topicId, sortBy, page, size);
         int pageIndex = Math.max(0, page - 1);
-        Pageable pageable = PageRequest.of(pageIndex, size, Sort.by(Sort.Direction.DESC, "createdAt"));
 
-        Page<Word> wordPage = wordRepository.searchWords(search, pageable);
+        Sort sort;
+        if ("word_asc".equalsIgnoreCase(sortBy)) {
+            sort = Sort.by(Sort.Direction.ASC, "word");
+        } else if ("word_desc".equalsIgnoreCase(sortBy)) {
+            sort = Sort.by(Sort.Direction.DESC, "word");
+        } else if ("created_asc".equalsIgnoreCase(sortBy)) {
+            sort = Sort.by(Sort.Direction.ASC, "createdAt");
+        } else {
+            // Mặc định: created_desc (mới nhất)
+            sort = Sort.by(Sort.Direction.DESC, "createdAt");
+        }
+
+        Pageable pageable = PageRequest.of(pageIndex, size, sort);
+
+        Page<Word> wordPage = wordRepository.searchWords(
+                (search != null && !search.isBlank()) ? search.trim() : null,
+                (partOfSpeech != null && !partOfSpeech.isBlank()) ? partOfSpeech.trim() : null,
+                topicId,
+                pageable
+        );
         List<WordResponseDTO> items = wordPage.getContent().stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());

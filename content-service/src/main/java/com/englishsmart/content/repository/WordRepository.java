@@ -32,7 +32,9 @@ public interface WordRepository extends JpaRepository<Word, Long>, JpaSpecificat
            "LOWER(m.meaningVi) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
            "LOWER(w.ipaUs) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
            "LOWER(t.nameVi) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-           "LOWER(t.nameEn) LIKE LOWER(CONCAT('%', :search, '%')))",
+           "LOWER(t.nameEn) LIKE LOWER(CONCAT('%', :search, '%'))) " +
+           "AND (:partOfSpeech IS NULL OR :partOfSpeech = '' OR UPPER(CAST(w.partOfSpeech AS string)) = UPPER(:partOfSpeech)) " +
+           "AND (:topicId IS NULL OR t.id = :topicId)",
            countQuery = "SELECT COUNT(DISTINCT w) FROM Word w " +
            "LEFT JOIN w.topic t " +
            "LEFT JOIN w.meanings m " +
@@ -41,6 +43,13 @@ public interface WordRepository extends JpaRepository<Word, Long>, JpaSpecificat
            "LOWER(m.meaningVi) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
            "LOWER(w.ipaUs) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
            "LOWER(t.nameVi) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-           "LOWER(t.nameEn) LIKE LOWER(CONCAT('%', :search, '%')))")
-    Page<Word> searchWords(@Param("search") String search, Pageable pageable);
+           "LOWER(t.nameEn) LIKE LOWER(CONCAT('%', :search, '%'))) " +
+           "AND (:partOfSpeech IS NULL OR :partOfSpeech = '' OR UPPER(CAST(w.partOfSpeech AS string)) = UPPER(:partOfSpeech)) " +
+           "AND (:topicId IS NULL OR t.id = :topicId)")
+    Page<Word> searchWords(
+            @Param("search") String search,
+            @Param("partOfSpeech") String partOfSpeech,
+            @Param("topicId") Long topicId,
+            Pageable pageable
+    );
 }

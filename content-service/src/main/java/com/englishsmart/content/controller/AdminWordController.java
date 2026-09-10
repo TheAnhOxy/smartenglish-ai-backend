@@ -27,13 +27,16 @@ public class AdminWordController {
     private final GeminiAiService geminiAiService;
 
     @GetMapping
-    @Operation(summary = "Lấy danh sách từ vựng có phân trang và tìm kiếm")
+    @Operation(summary = "Lấy danh sách từ vựng có phân trang, tìm kiếm, lọc và sắp xếp")
     public ResponseEntity<ApiResponse<PageResponseDTO<WordResponseDTO>>> getWords(
             @RequestParam(value = "search", required = false, defaultValue = "") String search,
+            @RequestParam(value = "partOfSpeech", required = false) String partOfSpeech,
+            @RequestParam(value = "topicId", required = false) Long topicId,
+            @RequestParam(value = "sortBy", required = false, defaultValue = "created_desc") String sortBy,
             @RequestParam(value = "page", required = false, defaultValue = "1") int page,
             @RequestParam(value = "size", required = false, defaultValue = "10") int size
     ) {
-        PageResponseDTO<WordResponseDTO> response = wordService.getWords(search, page, size);
+        PageResponseDTO<WordResponseDTO> response = wordService.getWords(search, partOfSpeech, topicId, sortBy, page, size);
         return ResponseEntity.ok(ApiResponse.<PageResponseDTO<WordResponseDTO>>builder()
                 .status(HttpStatus.OK.value())
                 .message("Lấy danh sách từ vựng thành công")
