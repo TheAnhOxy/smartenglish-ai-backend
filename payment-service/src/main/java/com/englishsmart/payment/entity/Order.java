@@ -62,6 +62,7 @@ public class Order {
     @Column(length = 50, unique = true)
     private String invoiceNumber; // Mã số hóa đơn tài chính
 
+    @JdbcTypeCode(SqlTypes.INET)
     @Column(columnDefinition = "inet")
     private String ipAddress; // Địa chỉ IP người đặt hàng
 
