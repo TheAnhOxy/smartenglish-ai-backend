@@ -43,6 +43,7 @@ public class AdminAuditLog {
     @Column(columnDefinition = "TEXT")
     private String reason; // Lý do hoặc ghi chú giải trình
 
+    @JdbcTypeCode(SqlTypes.INET)
     @Column(columnDefinition = "inet")
     private String ipAddress; // Địa chỉ IP thực hiện thao tác
 
