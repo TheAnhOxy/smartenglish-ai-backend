@@ -16,7 +16,8 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/v1/social/posts")
+@RequestMapping("/social/posts")
+@CrossOrigin(origins = "*", allowedHeaders = "*")
 @RequiredArgsConstructor
 @Tag(name = "Community Posts", description = "API quản lý bài viết và bình luận cộng đồng")
 public class PostController {
