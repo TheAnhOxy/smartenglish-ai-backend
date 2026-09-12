@@ -1,0 +1,273 @@
+package com.englishsmart.learning.service.impl;
+
+import com.englishsmart.learning.client.ContentServiceClient;
+import com.englishsmart.learning.converter.DeckConverter;
+import com.englishsmart.learning.dto.request.DeckCardRequestDTO;
+import com.englishsmart.learning.dto.request.DeckRequestDTO;
+import com.englishsmart.learning.dto.response.DeckCardResponseDTO;
+import com.englishsmart.learning.dto.response.DeckResponseDTO;
+import com.englishsmart.learning.entity.Deck;
+import com.englishsmart.learning.entity.DeckCard;
+import com.englishsmart.learning.entity.SrsState;
+import com.englishsmart.learning.enums.SrsStage;
+import com.englishsmart.learning.exception.ResourceNotFoundException;
+import com.englishsmart.learning.repository.DeckCardRepository;
+import com.englishsmart.learning.repository.DeckRepository;
+import com.englishsmart.learning.repository.SrsStateRepository;
+import com.englishsmart.learning.service.FlashcardDeckService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class FlashcardDeckServiceImpl implements FlashcardDeckService {
+
+    private final DeckRepository deckRepository;
+    private final DeckCardRepository deckCardRepository;
+    private final SrsStateRepository srsStateRepository;
+    private final DeckConverter deckConverter;
+    private final ContentServiceClient contentServiceClient;
+
+    @Override
+    @Transactional
+    public DeckResponseDTO createDeck(Long userId, DeckRequestDTO request) {
+        log.info("Tạo bộ thẻ mới cho userId: {}, name: {}", userId, request.getName());
+        Deck deck = deckConverter.toDeckEntity(userId, request);
+        deck = deckRepository.save(deck);
+        return deckConverter.toDeckResponse(deck);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DeckResponseDTO> getUserDecks(Long userId) {
+        log.info("Lấy danh sách tất cả bộ thẻ của userId: {}", userId);
+        List<Deck> decks = deckRepository.findByUserIdOrderByCreatedAtDesc(userId);
+        return decks.stream()
+                .map(deckConverter::toDeckSummaryResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DeckResponseDTO> getSystemTopicDecks() {
+        log.info("Lấy danh sách bộ thẻ hệ thống theo từng chủ đề (SYSTEM_TOPIC)");
+        List<Deck> decks = deckRepository.findBySourceOrderByCreatedAtDesc(com.englishsmart.learning.enums.DeckSource.SYSTEM_TOPIC);
+        return decks.stream()
+                .map(deckConverter::toDeckSummaryResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DeckResponseDTO> getMyDecks(Long userId) {
+        log.info("Lấy danh sách bộ thẻ cá nhân của userId: {}", userId);
+        List<Deck> myDecks = deckRepository.findByUserIdAndSourceNotOrderByCreatedAtDesc(
+                userId, com.englishsmart.learning.enums.DeckSource.SYSTEM_TOPIC);
+
+        return myDecks.stream()
+                .map(deckConverter::toDeckSummaryResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional
+    public DeckCardResponseDTO saveWordToDeck(Long userId, com.englishsmart.learning.dto.request.SaveWordRequestDTO request) {
+        log.info("Lưu nhanh từ vựng '{}' vào bộ thẻ cá nhân của userId: {}", request.getWord(), userId);
+
+        Deck targetDeck;
+        if (request.getTargetDeckId() != null) {
+            targetDeck = findDeckByIdAndUser(request.getTargetDeckId(), userId);
+        } else {
+            // Tìm hoặc tạo bộ thẻ "Sổ Từ Vựng Đã Lưu Của Tôi"
+            List<Deck> personalDecks = deckRepository.findByUserIdAndSourceNotOrderByCreatedAtDesc(
+                    userId, com.englishsmart.learning.enums.DeckSource.SYSTEM_TOPIC);
+            if (!personalDecks.isEmpty()) {
+                targetDeck = personalDecks.get(0);
+            } else {
+                targetDeck = Deck.builder()
+                        .userId(userId)
+                        .name("📖 Sổ Từ Vựng Đã Lưu Của Tôi")
+                        .description("Tự động lưu các từ vựng bạn tra cứu, quét từ bài học, bài đọc hoặc chatbot AI.")
+                        .source(com.englishsmart.learning.enums.DeckSource.MANUAL)
+                        .isPublic(false)
+                        .cardCount(0)
+                        .studyMode("srs")
+                        .targetExam("GENERAL")
+                        .build();
+                targetDeck = deckRepository.save(targetDeck);
+            }
+        }
+
+        String frontText = request.getWord() + (request.getIpa() != null && !request.getIpa().isBlank() ? "  " + request.getIpa() : "");
+        String backText = request.getMeaningVi() != null ? request.getMeaningVi() : "";
+        if (request.getExampleEn() != null && !request.getExampleEn().isBlank()) {
+            backText += "\nVí dụ: " + request.getExampleEn();
+        }
+
+        DeckCard card = DeckCard.builder()
+                .deck(targetDeck)
+                .wordId(request.getWordId())
+                .customFront(frontText)
+                .customBack(backText)
+                .userNote(request.getUserNote())
+                .position((short) ((targetDeck.getCardCount() != null ? targetDeck.getCardCount() : 0) + 1))
+                .isSuspended(false)
+                .build();
+
+        card = deckCardRepository.save(card);
+
+        // Khởi tạo trạng thái SRS
+        SrsState srsState = SrsState.builder()
+                .userId(userId)
+                .deckCard(card)
+                .intervalDays(1)
+                .repetitions(0)
+                .easeFactor(BigDecimal.valueOf(2.50))
+                .dueDate(LocalDate.now())
+                .srsStage(SrsStage.LEARNING)
+                .correctCount(0)
+                .incorrectCount(0)
+                .lapses(0)
+                .build();
+        srsStateRepository.save(srsState);
+
+        targetDeck.setCardCount((targetDeck.getCardCount() != null ? targetDeck.getCardCount() : 0) + 1);
+        deckRepository.save(targetDeck);
+
+        return deckConverter.toCardResponse(card);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DeckResponseDTO getDeckById(Long userId, Long deckId) {
+        Deck deck = deckRepository.findById(deckId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bộ thẻ với ID: " + deckId));
+        return deckConverter.toDeckResponse(deck);
+    }
+
+
+    @Override
+    @Transactional
+    public DeckResponseDTO updateDeck(Long userId, Long deckId, DeckRequestDTO request) {
+        log.info("Cập nhật bộ thẻ ID: {} cho userId: {}", deckId, userId);
+        Deck deck = findDeckByIdAndUser(deckId, userId);
+
+        if (request.getName() != null && !request.getName().isBlank()) {
+            deck.setName(request.getName().trim());
+        }
+        if (request.getDescription() != null) {
+            deck.setDescription(request.getDescription());
+        }
+        if (request.getIsPublic() != null) {
+            deck.setIsPublic(request.getIsPublic());
+        }
+        if (request.getTargetExam() != null) {
+            deck.setTargetExam(request.getTargetExam());
+        }
+        if (request.getStudyMode() != null) {
+            deck.setStudyMode(request.getStudyMode());
+        }
+
+        deck = deckRepository.save(deck);
+        return deckConverter.toDeckResponse(deck);
+    }
+
+    @Override
+    @Transactional
+    public void deleteDeck(Long userId, Long deckId) {
+        log.info("Xóa bộ thẻ ID: {} cho userId: {}", deckId, userId);
+        Deck deck = findDeckByIdAndUser(deckId, userId);
+        deckRepository.delete(deck);
+    }
+
+    @Override
+    @Transactional
+    public DeckCardResponseDTO addCardToDeck(Long userId, Long deckId, DeckCardRequestDTO request) {
+        log.info("Thêm thẻ mới vào bộ thẻ ID: {}", deckId);
+        Deck deck = findDeckByIdAndUser(deckId, userId);
+
+        DeckCard card = deckConverter.toCardEntity(deck, request);
+        card = deckCardRepository.save(card);
+
+        // Khởi tạo trạng thái SRS cho thẻ vừa tạo
+        SrsState srsState = SrsState.builder()
+                .userId(userId)
+                .deckCard(card)
+                .intervalDays(1)
+                .repetitions(0)
+                .easeFactor(BigDecimal.valueOf(2.50))
+                .dueDate(LocalDate.now())
+                .srsStage(SrsStage.LEARNING)
+                .correctCount(0)
+                .incorrectCount(0)
+                .lapses(0)
+                .build();
+        srsStateRepository.save(srsState);
+
+        // Cập nhật cardCount trong bộ thẻ
+        deck.setCardCount((deck.getCardCount() != null ? deck.getCardCount() : 0) + 1);
+        deckRepository.save(deck);
+
+        return deckConverter.toCardResponse(card);
+    }
+
+    @Override
+    @Transactional
+    public DeckCardResponseDTO updateCard(Long userId, Long deckId, Long cardId, DeckCardRequestDTO request) {
+        log.info("Cập nhật thẻ ID: {} trong bộ thẻ ID: {}", cardId, deckId);
+        findDeckByIdAndUser(deckId, userId);
+        DeckCard card = deckCardRepository.findByIdAndDeckId(cardId, deckId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thẻ với ID: " + cardId));
+
+        if (request.getCustomFront() != null) {
+            card.setCustomFront(request.getCustomFront());
+        }
+        if (request.getCustomBack() != null) {
+            card.setCustomBack(request.getCustomBack());
+        }
+        if (request.getUserNote() != null) {
+            card.setUserNote(request.getUserNote());
+        }
+        if (request.getPosition() != null) {
+            card.setPosition(request.getPosition());
+        }
+        if (request.getTags() != null) {
+            card.setTags(request.getTags());
+        }
+        if (request.getImageOverrideUrl() != null) {
+            card.setImageOverrideUrl(request.getImageOverrideUrl());
+        }
+
+        card = deckCardRepository.save(card);
+        return deckConverter.toCardResponse(card);
+    }
+
+    @Override
+    @Transactional
+    public void removeCardFromDeck(Long userId, Long deckId, Long cardId) {
+        log.info("Xóa thẻ ID: {} khỏi bộ thẻ ID: {}", cardId, deckId);
+        Deck deck = findDeckByIdAndUser(deckId, userId);
+        DeckCard card = deckCardRepository.findByIdAndDeckId(cardId, deckId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thẻ với ID: " + cardId));
+
+        deckCardRepository.delete(card);
+
+        if (deck.getCardCount() != null && deck.getCardCount() > 0) {
+            deck.setCardCount(deck.getCardCount() - 1);
+            deckRepository.save(deck);
+        }
+    }
+
+    private Deck findDeckByIdAndUser(Long deckId, Long userId) {
+        return deckRepository.findByIdAndUserId(deckId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bộ thẻ với ID: " + deckId));
+    }
+}
