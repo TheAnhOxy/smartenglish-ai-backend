@@ -43,5 +43,6 @@ public class WordMeaning {
     private String exampleVi;
 
     @OneToMany(mappedBy = "meaning", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
+    @org.hibernate.annotations.BatchSize(size = 100)
     private List<WordExample> examples;
 }
