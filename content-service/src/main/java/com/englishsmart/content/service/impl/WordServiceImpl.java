@@ -33,9 +33,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -125,11 +127,19 @@ public class WordServiceImpl implements WordService {
 
     @Override
     @Transactional
-    @CacheEvict(value = "words_page", allEntries = true)
+    @Caching(evict = {
+            @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "topics_list", allEntries = true)
+    })
     public WordResponseDTO createWord(WordRequestDTO request) {
-        log.info("Thêm từ vựng mới: '{}' -> Xóa cache 'words_page'", request.getWord());
+        log.info("Thêm từ vựng mới: '{}' -> Xóa cache 'words_page' và 'topics_list'", request.getWord());
         Topic topic = resolveTopic(request.getTopic());
-        return createWordInternal(request, topic);
+        WordResponseDTO result = createWordInternal(request, topic);
+        if (topic != null && topic.getId() != null) {
+            wordRepository.flush();
+            topicRepository.updateWordCountByTopicId(topic.getId());
+        }
+        return result;
     }
 
     private WordResponseDTO createWordInternal(WordRequestDTO request, Topic topic) {
@@ -205,15 +215,18 @@ public class WordServiceImpl implements WordService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
-            @CacheEvict(value = "words_detail", key = "#id")
+            @CacheEvict(value = "words_detail", key = "#id"),
+            @CacheEvict(value = "topics_list", allEntries = true)
     })
     public WordResponseDTO updateWord(Long id, WordRequestDTO request) {
-        log.info("Cập nhật từ vựng id={} -> Xóa cache 'words_page' và 'words_detail'", id);
+        log.info("Cập nhật từ vựng id={} -> Xóa cache 'words_page', 'words_detail', 'topics_list'", id);
         Word word = wordRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
 
+        Long oldTopicId = word.getTopic() != null ? word.getTopic().getId() : null;
         PartOfSpeech partOfSpeech = parsePartOfSpeech(request.getPartOfSpeech());
         Topic topic = resolveTopic(request.getTopic());
+        Long newTopicId = topic != null ? topic.getId() : null;
 
         word.setWord(request.getWord().trim());
         word.setIpaUs(request.getPronunciation());
@@ -289,12 +302,24 @@ public class WordServiceImpl implements WordService {
         }
 
         Word savedWord = wordRepository.save(word);
+        wordRepository.flush();
+
+        Set<Long> affectedTopicIds = new HashSet<>();
+        if (oldTopicId != null) affectedTopicIds.add(oldTopicId);
+        if (newTopicId != null) affectedTopicIds.add(newTopicId);
+        if (!affectedTopicIds.isEmpty()) {
+            topicRepository.updateWordCountsByTopicIds(affectedTopicIds);
+        }
+
         return mapToResponse(savedWord);
     }
 
     @Override
     @Transactional
-    @CacheEvict(value = "words_page", allEntries = true)
+    @Caching(evict = {
+            @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "topics_list", allEntries = true)
+    })
     public List<WordResponseDTO> importWords(List<WordRequestDTO> requests) {
         if (requests == null || requests.isEmpty()) {
             return Collections.emptyList();
@@ -303,6 +328,7 @@ public class WordServiceImpl implements WordService {
 
         Map<String, Topic> topicCache = new HashMap<>();
         List<WordResponseDTO> results = new ArrayList<>(requests.size());
+        Set<Long> affectedTopicIds = new HashSet<>();
 
         for (WordRequestDTO req : requests) {
             if (req.getWord() != null && !req.getWord().isBlank()) {
@@ -317,8 +343,18 @@ public class WordServiceImpl implements WordService {
                 Topic topic = topicCache.computeIfAbsent(topicKey, k -> resolveTopic(req.getTopic()));
 
                 results.add(createWordInternal(req, topic));
+                if (topic != null && topic.getId() != null) {
+                    affectedTopicIds.add(topic.getId());
+                }
             }
         }
+
+        if (!affectedTopicIds.isEmpty()) {
+            wordRepository.flush();
+            topicRepository.updateWordCountsByTopicIds(affectedTopicIds);
+            log.info("Đã cập nhật word_count cho {} chủ đề bị ảnh hưởng sau khi import", affectedTopicIds.size());
+        }
+
         log.info("Đã lưu thành công lô {} từ vựng vào CSDL", results.size());
         return results;
     }
@@ -345,14 +381,19 @@ public class WordServiceImpl implements WordService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
-            @CacheEvict(value = "words_detail", key = "#id")
+            @CacheEvict(value = "words_detail", key = "#id"),
+            @CacheEvict(value = "topics_list", allEntries = true)
     })
     public void deleteWord(Long id) {
-        log.info("Xóa từ vựng id={} -> Xóa cache 'words_page' và 'words_detail'", id);
-        if (!wordRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id);
+        log.info("Xóa từ vựng id={} -> Xóa cache 'words_page', 'words_detail', 'topics_list'", id);
+        Word word = wordRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
+        Long topicId = word.getTopic() != null ? word.getTopic().getId() : null;
+        wordRepository.delete(word);
+        wordRepository.flush();
+        if (topicId != null) {
+            topicRepository.updateWordCountByTopicId(topicId);
         }
-        wordRepository.deleteById(id);
     }
 
     @Override
@@ -367,9 +408,17 @@ public class WordServiceImpl implements WordService {
                         .nameEn(t.getNameEn())
                         .iconEmoji(t.getIconEmoji())
                         .colorHex(t.getColorHex())
-                        .wordCount(t.getWordCount())
+                        .wordCount(t.getWordCount() != null ? t.getWordCount() : 0)
                         .build())
                 .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional
+    @CacheEvict(value = "topics_list", allEntries = true)
+    public void syncTopicWordCounts() {
+        log.info("Yêu cầu đồng bộ lại toàn bộ word_count của topics...");
+        topicRepository.updateAllWordCounts();
     }
 
     private WordResponseDTO mapToResponse(Word word) {
@@ -499,7 +548,7 @@ public class WordServiceImpl implements WordService {
                         .colorHex("#4F46E5")
                         .sortOrder((short) 10)
                         .isActive(true)
-                        .wordCount(1)
+                        .wordCount(0)
                         .difficultyLevel("B1")
                         .build();
 
@@ -524,7 +573,7 @@ public class WordServiceImpl implements WordService {
                 .colorHex("#4F46E5")
                 .sortOrder((short) 10)
                 .isActive(true)
-                .wordCount(1)
+                .wordCount(0)
                 .difficultyLevel("B1")
                 .build();
 

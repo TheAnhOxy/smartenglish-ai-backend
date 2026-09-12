@@ -114,6 +114,12 @@ public class GeminiAiServiceImpl implements GeminiAiService {
                 statusMessage = "Hợp lệ";
             }
 
+            String audioUrl = getStr(item, "audioUrl");
+            if (audioUrl.isBlank()) audioUrl = getStr(item, "audio");
+            if (audioUrl.isBlank()) audioUrl = getStr(item, "audio_us_url");
+            if (audioUrl.isBlank()) audioUrl = getStr(item, "audioUsUrl");
+            if (audioUrl.isBlank()) audioUrl = getStr(item, "sound");
+
             WordExtractDTO dto = WordExtractDTO.builder()
                     .id("ai-pdf-" + timestamp + "-" + (index++))
                     .word(word.trim())
@@ -125,6 +131,7 @@ public class GeminiAiServiceImpl implements GeminiAiService {
                     .topic(topic)
                     .exampleEn(exampleEn)
                     .exampleVi(exampleVi)
+                    .audioUrl(audioUrl.isBlank() ? null : audioUrl.trim())
                     .isDuplicate(exactDuplicate)
                     .status(status)
                     .statusMessage(statusMessage)
@@ -165,6 +172,7 @@ public class GeminiAiServiceImpl implements GeminiAiService {
                - topic: specific bilingual topic name matching the document (e.g. "Công nghệ & AI", "Kinh doanh & Tài chính", "Sức khỏe & Y tế", "Môi trường & Thiên nhiên", "Giáo dục & Học tập", etc.)
                - exampleEn: a natural example sentence in English
                - exampleVi: Vietnamese translation of the example sentence
+               - audioUrl: direct mp3 URL to audio pronunciation if explicitly found in the document, audio link, or standard open dictionary audio URL (e.g. from dictionaryapi.dev or dictionary audio link), otherwise empty string or null
             
             Return ONLY a raw JSON array of objects without markdown backticks or extra text.
             """.formatted(fileName);

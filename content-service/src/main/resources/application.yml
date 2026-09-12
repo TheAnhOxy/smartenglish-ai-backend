@@ -39,8 +39,9 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: true
-    clean-disabled: false
-    clean-on-validation-error: true
+    clean-disabled: true
+    clean-on-validation-error: false
+    validate-on-migrate: false
     schemas: content # SỬA: Đổi từ auth sang content
     locations: classpath:db/migration
 

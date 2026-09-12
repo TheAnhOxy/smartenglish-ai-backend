@@ -17,4 +17,5 @@ public interface WordService {
     List<String> checkDuplicateWords(List<String> words);
     void deleteWord(Long id);
     List<TopicResponseDTO> getTopics();
+    void syncTopicWordCounts();
 }
