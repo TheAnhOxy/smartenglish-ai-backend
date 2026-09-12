@@ -1,0 +1,70 @@
+package com.smartenglish.auth.controller;
+
+import com.smartenglish.auth.dto.request.LoginRequestDTO;
+import com.smartenglish.auth.dto.request.RefreshTokenRequestDTO;
+import com.smartenglish.auth.dto.request.RegisterRequestDTO;
+import com.smartenglish.auth.dto.response.ApiResponse;
+import com.smartenglish.auth.dto.response.AuthTokenResponseDTO;
+import com.smartenglish.auth.service.AuthService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/auth")
+@CrossOrigin(origins = "*", allowedHeaders = "*")
+@RequiredArgsConstructor
+@Tag(name = "User Authentication", description = "APIs đăng ký, đăng nhập, làm mới token và đăng xuất tài khoản học viên")
+public class UserAuthController {
+
+    private final AuthService authService;
+
+    @Operation(summary = "Đăng ký tài khoản học viên mới")
+    @PostMapping("/register")
+    public ResponseEntity<ApiResponse> register(@Valid @RequestBody RegisterRequestDTO request) {
+        AuthTokenResponseDTO response = authService.register(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.builder()
+                .status(HttpStatus.CREATED.value())
+                .message("Đăng ký tài khoản thành công")
+                .data(response)
+                .build());
+    }
+
+    @Operation(summary = "Đăng nhập hệ thống bằng Email/Username & Mật khẩu")
+    @PostMapping("/login")
+    public ResponseEntity<ApiResponse> login(@Valid @RequestBody LoginRequestDTO request) {
+        AuthTokenResponseDTO response = authService.login(request);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Đăng nhập thành công")
+                .data(response)
+                .build());
+    }
+
+    @Operation(summary = "Làm mới Access Token khi hết hạn bằng Refresh Token")
+    @PostMapping("/refresh")
+    public ResponseEntity<ApiResponse> refreshToken(@Valid @RequestBody RefreshTokenRequestDTO request) {
+        AuthTokenResponseDTO response = authService.refreshToken(request);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Cấp mới token thành công")
+                .data(response)
+                .build());
+    }
+
+    @Operation(summary = "Đăng xuất tài khoản (Vô hiệu hóa Refresh Token)")
+    @PostMapping("/logout")
+    public ResponseEntity<ApiResponse> logout(@RequestBody(required = false) RefreshTokenRequestDTO request) {
+        if (request != null && request.getRefreshToken() != null) {
+            authService.logout(request.getRefreshToken());
+        }
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Đăng xuất thành công")
+                .build());
+    }
+}
