@@ -1,0 +1,97 @@
+package com.englishsmart.learning.converter;
+
+import com.englishsmart.learning.dto.request.DeckCardRequestDTO;
+import com.englishsmart.learning.dto.request.DeckRequestDTO;
+import com.englishsmart.learning.dto.response.DeckCardResponseDTO;
+import com.englishsmart.learning.dto.response.DeckResponseDTO;
+import com.englishsmart.learning.entity.Deck;
+import com.englishsmart.learning.entity.DeckCard;
+import com.englishsmart.learning.enums.DeckSource;
+import lombok.RequiredArgsConstructor;
+import org.modelmapper.ModelMapper;
+import org.springframework.stereotype.Component;
+
+import java.util.Collections;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Component
+@RequiredArgsConstructor
+public class DeckConverter {
+
+    private final ModelMapper modelMapper;
+
+    public Deck toDeckEntity(Long userId, DeckRequestDTO request) {
+        DeckSource deckSource = DeckSource.MANUAL;
+        if (request.getSource() != null) {
+            try {
+                deckSource = DeckSource.valueOf(request.getSource().toUpperCase());
+            } catch (Exception ignored) {}
+        }
+
+        return Deck.builder()
+                .userId(userId)
+                .name(request.getName().trim())
+                .description(request.getDescription())
+                .source(deckSource)
+                .isPublic(request.getIsPublic() != null ? request.getIsPublic() : false)
+                .cardCount(0)
+                .sharedCode("DECK_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                .targetExam(request.getTargetExam() != null ? request.getTargetExam() : "GENERAL")
+                .studyMode(request.getStudyMode() != null ? request.getStudyMode() : "srs")
+                .build();
+    }
+
+    public DeckCard toCardEntity(Deck deck, DeckCardRequestDTO request) {
+        return DeckCard.builder()
+                .deck(deck)
+                .wordId(request.getWordId())
+                .customFront(request.getCustomFront())
+                .customBack(request.getCustomBack())
+                .userNote(request.getUserNote())
+                .position(request.getPosition() != null ? request.getPosition() : 1)
+                .isSuspended(false)
+                .tags(request.getTags() != null ? request.getTags() : Collections.emptyList())
+                .imageOverrideUrl(request.getImageOverrideUrl())
+                .build();
+    }
+
+    public DeckResponseDTO toDeckResponse(Deck deck) {
+        DeckResponseDTO response = modelMapper.map(deck, DeckResponseDTO.class);
+        if (deck.getSource() != null) {
+            response.setSource(deck.getSource().name());
+        }
+        if (deck.getCards() != null) {
+            response.setCards(deck.getCards().stream()
+                    .map(this::toCardResponse)
+                    .collect(Collectors.toList()));
+        } else {
+            response.setCards(Collections.emptyList());
+        }
+        return response;
+    }
+
+    public DeckResponseDTO toDeckSummaryResponse(Deck deck) {
+        DeckResponseDTO response = modelMapper.map(deck, DeckResponseDTO.class);
+        if (deck.getSource() != null) {
+            response.setSource(deck.getSource().name());
+        }
+        response.setCards(Collections.emptyList());
+        return response;
+    }
+
+    public DeckCardResponseDTO toCardResponse(DeckCard card) {
+        DeckCardResponseDTO dto = modelMapper.map(card, DeckCardResponseDTO.class);
+        if (card.getDeck() != null) {
+            dto.setDeckId(card.getDeck().getId());
+        }
+        if (card.getSrsStates() != null && !card.getSrsStates().isEmpty()) {
+            var state = card.getSrsStates().get(0);
+            dto.setIntervalDays(state.getIntervalDays());
+            dto.setRepetitions(state.getRepetitions());
+            dto.setDueDate(state.getDueDate());
+            dto.setSrsStage(state.getSrsStage() != null ? state.getSrsStage().name() : null);
+        }
+        return dto;
+    }
+}
