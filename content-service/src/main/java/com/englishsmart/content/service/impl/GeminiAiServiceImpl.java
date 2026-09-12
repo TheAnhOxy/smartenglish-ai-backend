@@ -62,13 +62,25 @@ public class GeminiAiServiceImpl implements GeminiAiService {
             return Collections.emptyList();
         }
 
-        // Giới hạn an toàn: Tối đa 50 từ vựng mỗi lần bóc tách
-        if (extractedRawItems.size() > 50) {
-            log.info("Gemini trả về {} từ, hệ thống tự động giữ lại đúng 50 từ tiêu biểu nhất để tối ưu hiệu năng.", extractedRawItems.size());
-            extractedRawItems = extractedRawItems.subList(0, 50);
+        // Giới hạn an toàn: Tối đa 300 từ vựng mỗi lần bóc tách để đảm bảo hiệu năng
+        if (extractedRawItems.size() > 300) {
+            log.info("Gemini trả về {} từ, hệ thống giữ lại 300 từ đầu tiên.", extractedRawItems.size());
+            extractedRawItems = extractedRawItems.subList(0, 300);
         }
 
-        // Đối soát trùng lặp với CSDL hiện tại
+        // Tối ưu: Đối soát trùng lặp theo batch 1 câu SQL duy nhất
+        List<String> wordsToCheck = extractedRawItems.stream()
+                .map(it -> getStr(it, "word").trim().toLowerCase())
+                .filter(w -> !w.isBlank())
+                .distinct()
+                .toList();
+
+        Set<String> existingLowerSet = new HashSet<>();
+        if (!wordsToCheck.isEmpty()) {
+            List<String> found = wordRepository.findExistingWordsLower(wordsToCheck);
+            if (found != null) existingLowerSet.addAll(found);
+        }
+
         List<WordExtractDTO> resultList = new ArrayList<>();
         int index = 1;
         long timestamp = System.currentTimeMillis();
@@ -90,25 +102,18 @@ public class GeminiAiServiceImpl implements GeminiAiService {
             String vietnameseMeaning = getStr(item, "vietnameseMeaning");
             String englishMeaning = getStr(item, "englishMeaning");
             String topic = getStr(item, "topic");
-            if (topic.isBlank()) topic = "General";
+            if (topic.isBlank()) topic = "Daily Life & Routine";
 
             String exampleEn = getStr(item, "exampleEn");
             String exampleVi = getStr(item, "exampleVi");
 
-            boolean wordExistsInDb = wordRepository.findByWordIgnoreCase(word.trim()).isPresent();
-            boolean exactDuplicate = wordExistsInDb &&
-                    wordRepository.existsByWordAndPartOfSpeechIgnoreCase(word.trim(), partOfSpeech);
+            boolean exactDuplicate = existingLowerSet.contains(word.trim().toLowerCase());
 
             String status;
             String statusMessage;
             if (exactDuplicate) {
-                // Trùng hoàn toàn: cùng từ, cùng từ loại → không nên import
                 status = "warning";
-                statusMessage = "Đã có trong CSDL (trùng cả từ loại)";
-            } else if (wordExistsInDb) {
-                // Cùng từ nhưng khác từ loại → có thể import
-                status = "info";
-                statusMessage = "Từ đã có nhưng khác từ loại — có thể import";
+                statusMessage = "Đã có trong CSDL";
             } else {
                 status = "valid";
                 statusMessage = "Hợp lệ";
@@ -161,7 +166,7 @@ public class GeminiAiServiceImpl implements GeminiAiService {
             
             CRITICAL REQUIREMENTS:
             1. Scan EVERY page and paragraph of the document thoroughly.
-            2. HARD LIMIT: Extract a maximum of 50 most essential, representative vocabulary terms found in the PDF. Under no circumstances should you return more than 50 terms.
+            2. Extract all key, useful, and representative vocabulary terms found throughout the document (up to 250 - 300 terms). Ensure thorough coverage across all pages.
             3. For EACH vocabulary term, provide:
                - word: the English word/phrase
                - pronunciation: standard IPA phonetic transcription enclosed in slashes (e.g. "/ˈæl.ɡə.rɪ.ðəm/")
@@ -169,10 +174,27 @@ public class GeminiAiServiceImpl implements GeminiAiService {
                - cefrLevel: CEFR level ("A1", "A2", "B1", "B2", "C1", "C2")
                - vietnameseMeaning: accurate, natural Vietnamese translation
                - englishMeaning: clear, concise English definition
-               - topic: specific bilingual topic name matching the document (e.g. "Công nghệ & AI", "Kinh doanh & Tài chính", "Sức khỏe & Y tế", "Môi trường & Thiên nhiên", "Giáo dục & Học tập", etc.)
+               - topic: MUST strictly be chosen from one of these standard topics (do NOT create new topic names or section titles):
+                 * "Technology & AI"
+                 * "Business & Finance"
+                 * "Travel & Transport"
+                 * "Daily Life & Routine"
+                 * "Health & Medicine"
+                 * "Food & Beverage"
+                 * "Environment & Nature"
+                 * "Education & Learning"
+                 * "Grammar & Fundamentals"
+                 * "Arts & Entertainment"
+                 * "Sports & Fitness"
+                 * "Shopping & Fashion"
+                 * "Family & Relationships"
+                 * "Science & Innovation"
+                 * "Society & Culture"
+                 * "Media & Communication"
+                 * "Other" (Use this ONLY if the vocabulary topic cannot be clearly determined)
                - exampleEn: a natural example sentence in English
                - exampleVi: Vietnamese translation of the example sentence
-               - audioUrl: direct mp3 URL to audio pronunciation if explicitly found in the document, audio link, or standard open dictionary audio URL (e.g. from dictionaryapi.dev or dictionary audio link), otherwise empty string or null
+               - audioUrl: direct mp3 URL to audio pronunciation if explicitly found in the document, audio link, or standard open dictionary audio URL, otherwise empty string or null
             
             Return ONLY a raw JSON array of objects without markdown backticks or extra text.
             """.formatted(fileName);
