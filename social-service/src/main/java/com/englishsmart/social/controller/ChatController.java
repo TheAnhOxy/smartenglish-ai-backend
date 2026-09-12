@@ -17,7 +17,8 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/v1/social/conversations")
+@RequestMapping("/social/conversations")
+@CrossOrigin(origins = "*", allowedHeaders = "*")
 @RequiredArgsConstructor
 @Tag(name = "Chat & Conversations", description = "API quản lý cuộc hội thoại, tin nhắn và chia sẻ bài viết")
 public class ChatController {
