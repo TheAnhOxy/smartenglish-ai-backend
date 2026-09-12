@@ -61,6 +61,7 @@ public class DeckConverter {
         if (deck.getSource() != null) {
             response.setSource(deck.getSource().name());
         }
+        response.setIsPremium(deck.getIsPremium() != null ? deck.getIsPremium() : false);
         if (deck.getCards() != null) {
             response.setCards(deck.getCards().stream()
                     .map(this::toCardResponse)
@@ -76,6 +77,7 @@ public class DeckConverter {
         if (deck.getSource() != null) {
             response.setSource(deck.getSource().name());
         }
+        response.setIsPremium(deck.getIsPremium() != null ? deck.getIsPremium() : false);
         response.setCards(Collections.emptyList());
         return response;
     }

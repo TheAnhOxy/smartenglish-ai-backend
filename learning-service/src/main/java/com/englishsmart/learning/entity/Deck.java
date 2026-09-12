@@ -34,6 +34,9 @@ public class Deck {
 
     private Boolean isPublic; // Trạng thái chia sẻ công khai
 
+    @Column(name = "is_premium")
+    private Boolean isPremium; // Bộ thẻ thuộc gói VIP / PRO
+
     private Integer cardCount; // Tổng số thẻ đang có
 
     @Column(length = 20, unique = true)

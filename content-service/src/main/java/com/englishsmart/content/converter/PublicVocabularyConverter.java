@@ -70,6 +70,8 @@ public class PublicVocabularyConverter {
     }
 
     public TopicExploreResponseDTO toTopicResponse(Topic topic) {
-        return modelMapper.map(topic, TopicExploreResponseDTO.class);
+        TopicExploreResponseDTO dto = modelMapper.map(topic, TopicExploreResponseDTO.class);
+        dto.setIsPremium(topic.getIsPremium() != null ? topic.getIsPremium() : false);
+        return dto;
     }
 }

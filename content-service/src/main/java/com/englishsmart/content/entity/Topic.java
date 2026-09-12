@@ -35,6 +35,9 @@ public class Topic {
 
     private Boolean isActive;
 
+    @Column(name = "is_premium")
+    private Boolean isPremium;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id")
     private Topic parent;

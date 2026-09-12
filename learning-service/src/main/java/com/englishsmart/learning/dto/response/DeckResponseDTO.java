@@ -20,6 +20,7 @@ public class DeckResponseDTO {
     private String description;
     private String source;
     private Boolean isPublic;
+    private Boolean isPremium;
     private Integer cardCount;
     private String sharedCode;
     private String targetExam;

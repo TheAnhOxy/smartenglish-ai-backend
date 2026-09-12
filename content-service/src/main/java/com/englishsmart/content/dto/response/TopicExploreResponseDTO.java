@@ -20,4 +20,5 @@ public class TopicExploreResponseDTO {
     private String difficultyLevel;
     private String imageUrl;
     private Integer wordCount;
+    private Boolean isPremium;
 }
