@@ -1,0 +1,28 @@
+package com.englishsmart.learning.client;
+
+import com.englishsmart.learning.client.dto.*;
+import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
+
+import java.util.List;
+
+@FeignClient(name = "content-service", url = "${app.services.content-service.url:http://localhost:8082}")
+public interface ContentServiceClient {
+
+    @GetMapping("/content/courses/tree")
+    ClientApiResponse<List<CourseTreeClientDTO>> getCourseCurriculumTree();
+
+    @GetMapping("/content/lessons/{id}")
+    ClientApiResponse<LessonClientDTO> getLessonById(@PathVariable("id") Long id);
+
+    @GetMapping("/content/topics")
+    ClientApiResponse<List<TopicClientDTO>> getTopics();
+
+    @GetMapping("/content/words/explore")
+    ClientApiResponse<PageClientDTO<WordExploreClientDTO>> exploreWords(
+            @RequestParam("topicId") Long topicId,
+            @RequestParam(value = "size", defaultValue = "100") int size
+    );
+}
