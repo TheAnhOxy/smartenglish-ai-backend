@@ -33,7 +33,7 @@ public class GamificationServiceImpl implements GamificationService {
     private final UserBadgeRepository userBadgeRepository;
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public GamificationDashboardDTO getDashboard(Long userId) {
         UserStat stat = userStatRepository.findById(userId)
                 .orElseGet(() -> createDefaultUserStat(userId));
