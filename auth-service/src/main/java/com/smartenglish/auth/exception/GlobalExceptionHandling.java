@@ -156,7 +156,7 @@ public class GlobalExceptionHandling {
      * @param request
      * @return
      */
-    @ExceptionHandler(InvalidDataException.class)
+    @ExceptionHandler({InvalidDataException.class, org.springframework.dao.DataIntegrityViolationException.class})
     @ApiResponses(value = {
             @ApiResponse(responseCode = "409", description = "Conflict",
                     content = {@Content(mediaType = APPLICATION_JSON_VALUE,
@@ -174,13 +174,23 @@ public class GlobalExceptionHandling {
                                             """
                             ))})
     })
-    public ErrorResponse handleDuplicateKeyException(InvalidDataException e, WebRequest request) {
+    public ErrorResponse handleDuplicateKeyException(Exception e, WebRequest request) {
         ErrorResponse errorResponse = new ErrorResponse();
         errorResponse.setTimestamp(new Date());
         errorResponse.setPath(request.getDescription(false).replace("uri=", ""));
         errorResponse.setStatus(CONFLICT.value());
         errorResponse.setError(CONFLICT.getReasonPhrase());
-        errorResponse.setMessage(e.getMessage());
+        
+        String msg = e.getMessage();
+        if (msg != null && msg.contains("users_phone_key")) {
+            msg = "Số điện thoại đã được sử dụng trong hệ thống";
+        } else if (msg != null && msg.contains("users_email_key")) {
+            msg = "Email đã được sử dụng trong hệ thống";
+        } else if (msg != null && msg.contains("users_username_key")) {
+            msg = "Tên người dùng (username) đã được sử dụng trong hệ thống";
+        }
+        
+        errorResponse.setMessage(msg);
 
         return errorResponse;
     }

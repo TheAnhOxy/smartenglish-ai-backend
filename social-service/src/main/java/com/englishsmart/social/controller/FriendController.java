@@ -15,7 +15,8 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/v1/social/friends")
+@RequestMapping("/social/friends")
+@CrossOrigin(origins = "*", allowedHeaders = "*")
 @RequiredArgsConstructor
 @Tag(name = "Friendships", description = "API quản lý bạn bè và lời mời kết bạn")
 public class FriendController {

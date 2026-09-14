@@ -41,11 +41,3 @@ public class LessonProgress {
     private Integer xpEarned; // Điểm kinh nghiệm nhận được
 }
 
-@Data
-@NoArgsConstructor
-@AllArgsConstructor
-@EqualsAndHashCode
-class LessonProgressId implements Serializable {
-    private Long userId;
-    private Long lessonId;
-}

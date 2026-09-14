@@ -42,7 +42,7 @@ public class BadgeDefinition {
 
     private Integer xpReward; // Điểm kinh nghiệm thưởng khi nhận
 
-    private Long seriesId; // Bộ sưu tập huy hiệu liên kết
+    private Integer seriesId; // Bộ sưu tập huy hiệu liên kết
 
     @OneToMany(mappedBy = "badge", fetch = FetchType.LAZY)
     private List<UserBadge> userBadges;

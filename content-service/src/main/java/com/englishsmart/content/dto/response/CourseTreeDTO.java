@@ -1,0 +1,24 @@
+package com.englishsmart.content.dto.response;
+
+import lombok.*;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class CourseTreeDTO {
+    private Long id;
+    private Integer chapterNumber;
+    private String titleVi;
+    private String titleEn;
+    private String descriptionVi;
+    private String cefrLevelMin;
+    private String cefrLevelMax;
+    private Boolean isPremium;
+    private Integer totalLessons;
+    private BigDecimal estimatedHours;
+    private List<LessonResponseDTO> lessons;
+}

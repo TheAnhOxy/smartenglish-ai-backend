@@ -28,6 +28,7 @@ public class RefreshToken {
     @Column(columnDefinition = "jsonb")
     private Map<String, Object> deviceInfo; // Chi tiết thiết bị cấp phát token
 
+    @JdbcTypeCode(SqlTypes.INET)
     @Column(columnDefinition = "inet")
     private String ipAddress; // Địa chỉ IP khi cấp token
 

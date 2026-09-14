@@ -39,9 +39,13 @@ spring:
               - "http://127.0.0.1:5175"
               - "http://localhost:3000"
               - "http://localhost:8080"
+              - "http://localhost:8086"
+              - "http://localhost:19006"
             allowedOriginPatterns:
+              - "*"
               - "http://localhost:*"
               - "http://127.0.0.1:*"
+              - "http://10.0.2.2:*"
             allowedMethods:
               - "GET"
               - "POST"
@@ -61,49 +65,66 @@ spring:
         - id: auth-service
           uri: ${AUTH_SERVICE_URL:http://localhost:8081}
           predicates:
-            - Path=/api/v1/auth/**, /auth/**, /admin/users, /admin/users/**, /admin/teacher-registrations, /admin/teacher-registrations/**
+            - Path=/api/v1/auth/**, /auth/**, /api/v1/users/**, /users/**, /admin/users, /admin/users/**, /admin/teacher-registrations, /admin/teacher-registrations/**
+          filters:
+            - RewritePath=/api/v1/(?<segment>.*), /${segment}
 
         # 2. Content Service (port 8082)
         - id: content-service
           uri: ${CONTENT_SERVICE_URL:http://localhost:8082}
           predicates:
-            - Path=/api/v1/content/**, /content/**, /admin/words, /admin/words/**, /admin/topics/**, /admin/courses/**, /admin/lessons/**, /admin/readings/**, /admin/listenings/**, /admin/phrases/**
+            - Path=/api/v1/content/**, /content/**, /admin/words, /admin/words/**, /admin/topics/**, /admin/courses, /admin/courses/**, /admin/lessons, /admin/lessons/**, /admin/reading-passages, /admin/reading-passages/**, /admin/listening-lessons, /admin/listening-lessons/**, /admin/readings/**, /admin/listenings/**, /admin/phrases/**
+          filters:
+            - RewritePath=/api/v1/(?<segment>.*), /${segment}
 
         # 3. Learning Service (port 8083)
         - id: learning-service
           uri: ${LEARNING_SERVICE_URL:http://localhost:8083}
           predicates:
-            - Path=/api/v1/learning/**, /learning/**
+            - Path=/api/v1/learning/**, /learning/**, /admin/quizzes, /admin/quizzes/**
+          filters:
+            - RewritePath=/api/v1/(?<segment>.*), /${segment}
+
 
         # 4. AI Practice Service (port 8084)
         - id: ai-practice-service
           uri: ${AI_PRACTICE_SERVICE_URL:http://localhost:8084}
           predicates:
             - Path=/api/v1/ai-practice/**, /ai-practice/**
+          filters:
+            - RewritePath=/api/v1/(?<segment>.*), /${segment}
 
         # 5. Payment Service (port 8085)
         - id: payment-service
           uri: ${PAYMENT_SERVICE_URL:http://localhost:8085}
           predicates:
             - Path=/api/v1/payment/**, /payment/**, /payments/**
+          filters:
+            - RewritePath=/api/v1/(?<segment>.*), /${segment}
 
         # 6. Notification Service (port 8086)
         - id: notification-service
           uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8086}
           predicates:
             - Path=/api/v1/notification/**, /notification/**, /notifications/**
+          filters:
+            - RewritePath=/api/v1/(?<segment>.*), /${segment}
 
         # 7. Teacher Service (port 8087)
         - id: teacher-service
           uri: ${TEACHER_SERVICE_URL:http://localhost:8087}
           predicates:
             - Path=/api/v1/teacher/**, /teacher/**
+          filters:
+            - RewritePath=/api/v1/(?<segment>.*), /${segment}
 
         # 8. Social Service (port 8088)
         - id: social-service
           uri: ${SOCIAL_SERVICE_URL:http://localhost:8088}
           predicates:
             - Path=/api/v1/social/**, /social/**
+          filters:
+            - RewritePath=/api/v1/(?<segment>.*), /${segment}
 
         # ===== SWAGGER API DOCS ROUTING =====
         - id: auth-service-docs

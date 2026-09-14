@@ -1,0 +1,25 @@
+package com.englishsmart.content.dto.request;
+
+import com.englishsmart.content.enums.CourseType;
+import lombok.*;
+
+import java.math.BigDecimal;
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class CourseRequestDTO {
+    private String titleVi;
+    private String titleEn;
+    private String descriptionVi;
+    private CourseType courseType;
+    private String cefrLevelMin;
+    private String cefrLevelMax;
+    private String targetExam;
+    private String thumbnailUrl;
+    private Integer totalLessons;
+    private BigDecimal estimatedHours;
+    private Boolean isPremium;
+    private Boolean isPublished;
+}
