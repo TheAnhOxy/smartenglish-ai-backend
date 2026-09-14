@@ -73,7 +73,7 @@ spring:
         - id: content-service
           uri: ${CONTENT_SERVICE_URL:http://localhost:8082}
           predicates:
-            - Path=/api/v1/content/**, /content/**, /admin/words, /admin/words/**, /admin/topics/**, /admin/courses, /admin/courses/**, /admin/lessons, /admin/lessons/**, /admin/reading-passages, /admin/reading-passages/**, /admin/listening-lessons, /admin/listening-lessons/**, /admin/readings/**, /admin/listenings/**, /admin/phrases/**
+            - Path=/api/v1/content/**, /content/**, /admin/upload, /admin/upload/**, /admin/words, /admin/words/**, /admin/topics/**, /admin/courses, /admin/courses/**, /admin/lessons, /admin/lessons/**, /admin/reading-passages, /admin/reading-passages/**, /admin/listening-lessons, /admin/listening-lessons/**, /admin/readings/**, /admin/listenings/**, /admin/phrases/**
           filters:
             - RewritePath=/api/v1/(?<segment>.*), /${segment}
 

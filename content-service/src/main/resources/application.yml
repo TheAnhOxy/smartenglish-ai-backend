@@ -53,6 +53,14 @@ gemini:
     connect-ms: ${GEMINI_CONNECT_TIMEOUT:15000}
     read-ms: ${GEMINI_READ_TIMEOUT:180000}
 
+# Cấu hình lưu trữ đám mây AWS S3 (dùng để upload ảnh bìa khóa học, media...)
+aws:
+  s3:
+    access-key: ${AWS_ACCESS_KEY_ID:}
+    secret-key: ${AWS_SECRET_ACCESS_KEY:}
+    region: ${AWS_REGION:ap-southeast-1}
+    bucket-name: ${AWS_S3_BUCKET_NAME:}
+
 openapi:
   service:
     title: Content Service API

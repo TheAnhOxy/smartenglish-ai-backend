@@ -1,8 +1,10 @@
 package com.englishsmart.content.controller;
 
+import com.englishsmart.content.dto.request.AiLessonPromptRequest;
 import com.englishsmart.content.dto.request.LessonRequestDTO;
 import com.englishsmart.content.dto.response.ApiResponse;
 import com.englishsmart.content.dto.response.LessonResponseDTO;
+import com.englishsmart.content.service.GeminiAiService;
 import com.englishsmart.content.service.LessonService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -13,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @RestController
@@ -23,6 +26,23 @@ import java.util.List;
 public class AdminLessonController {
 
     private final LessonService lessonService;
+    private final GeminiAiService geminiAiService;
+
+    @Operation(summary = "Sinh nội dung bài học tự động bằng Google Gemini AI")
+    @PostMapping("/generate-ai")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> generateLessonWithAi(@RequestBody AiLessonPromptRequest request) {
+        log.info("API /admin/lessons/generate-ai gọi với prompt: {}", request.getPrompt());
+        Map<String, Object> result = geminiAiService.generateLessonBlocks(
+                request.getPrompt(),
+                request.getLessonType(),
+                request.getCurrentTitle()
+        );
+        return ResponseEntity.ok(ApiResponse.<Map<String, Object>>builder()
+                .status(HttpStatus.OK.value())
+                .message("Trợ lý AI đã sinh cấu trúc bài học thành công")
+                .data(result)
+                .build());
+    }
 
     @Operation(summary = "Lấy danh sách bài học theo ID khóa học")
     @GetMapping
