@@ -33,9 +33,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -125,11 +127,19 @@ public class WordServiceImpl implements WordService {
 
     @Override
     @Transactional
-    @CacheEvict(value = "words_page", allEntries = true)
+    @Caching(evict = {
+            @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "topics_list", allEntries = true)
+    })
     public WordResponseDTO createWord(WordRequestDTO request) {
-        log.info("Thêm từ vựng mới: '{}' -> Xóa cache 'words_page'", request.getWord());
+        log.info("Thêm từ vựng mới: '{}' -> Xóa cache 'words_page' và 'topics_list'", request.getWord());
         Topic topic = resolveTopic(request.getTopic());
-        return createWordInternal(request, topic);
+        WordResponseDTO result = createWordInternal(request, topic);
+        if (topic != null && topic.getId() != null) {
+            wordRepository.flush();
+            topicRepository.updateWordCountByTopicId(topic.getId());
+        }
+        return result;
     }
 
     private WordResponseDTO createWordInternal(WordRequestDTO request, Topic topic) {
@@ -205,15 +215,18 @@ public class WordServiceImpl implements WordService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
-            @CacheEvict(value = "words_detail", key = "#id")
+            @CacheEvict(value = "words_detail", key = "#id"),
+            @CacheEvict(value = "topics_list", allEntries = true)
     })
     public WordResponseDTO updateWord(Long id, WordRequestDTO request) {
-        log.info("Cập nhật từ vựng id={} -> Xóa cache 'words_page' và 'words_detail'", id);
+        log.info("Cập nhật từ vựng id={} -> Xóa cache 'words_page', 'words_detail', 'topics_list'", id);
         Word word = wordRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
 
+        Long oldTopicId = word.getTopic() != null ? word.getTopic().getId() : null;
         PartOfSpeech partOfSpeech = parsePartOfSpeech(request.getPartOfSpeech());
         Topic topic = resolveTopic(request.getTopic());
+        Long newTopicId = topic != null ? topic.getId() : null;
 
         word.setWord(request.getWord().trim());
         word.setIpaUs(request.getPronunciation());
@@ -289,36 +302,84 @@ public class WordServiceImpl implements WordService {
         }
 
         Word savedWord = wordRepository.save(word);
+        wordRepository.flush();
+
+        Set<Long> affectedTopicIds = new HashSet<>();
+        if (oldTopicId != null) affectedTopicIds.add(oldTopicId);
+        if (newTopicId != null) affectedTopicIds.add(newTopicId);
+        if (!affectedTopicIds.isEmpty()) {
+            topicRepository.updateWordCountsByTopicIds(affectedTopicIds);
+        }
+
         return mapToResponse(savedWord);
     }
 
     @Override
     @Transactional
-    @CacheEvict(value = "words_page", allEntries = true)
+    @Caching(evict = {
+            @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "topics_list", allEntries = true)
+    })
     public List<WordResponseDTO> importWords(List<WordRequestDTO> requests) {
         if (requests == null || requests.isEmpty()) {
             return Collections.emptyList();
         }
         log.info("Bắt đầu xử lý import lô {} từ vựng", requests.size());
 
+        // 1. Quét trước danh sách từ đã có trong CSDL bằng query batch duy nhất
+        List<String> allInputWords = requests.stream()
+                .map(WordRequestDTO::getWord)
+                .filter(w -> w != null && !w.isBlank())
+                .map(w -> w.trim().toLowerCase())
+                .distinct()
+                .toList();
+
+        Set<String> existingLowerSet = new HashSet<>();
+        int checkBatchSize = 1000;
+        for (int i = 0; i < allInputWords.size(); i += checkBatchSize) {
+            List<String> sub = allInputWords.subList(i, Math.min(i + checkBatchSize, allInputWords.size()));
+            List<String> found = wordRepository.findExistingWordsLower(sub);
+            if (found != null) existingLowerSet.addAll(found);
+        }
+
         Map<String, Topic> topicCache = new HashMap<>();
         List<WordResponseDTO> results = new ArrayList<>(requests.size());
+        Set<Long> affectedTopicIds = new HashSet<>();
+        int count = 0;
 
         for (WordRequestDTO req : requests) {
             if (req.getWord() != null && !req.getWord().isBlank()) {
                 String wordTrimmed = req.getWord().trim();
-                Optional<Word> existing = wordRepository.findByWordIgnoreCase(wordTrimmed);
-                if (existing.isPresent()) {
+                String lower = wordTrimmed.toLowerCase();
+                if (existingLowerSet.contains(lower)) {
                     log.warn("Từ vựng [{}] đã tồn tại trong CSDL, bỏ qua khi import hàng loạt.", wordTrimmed);
                     continue;
                 }
+
+                // Ghi nhận để tránh duplicate ngay trong chính file import
+                existingLowerSet.add(lower);
 
                 String topicKey = req.getTopic() != null ? req.getTopic().trim().toLowerCase() : "";
                 Topic topic = topicCache.computeIfAbsent(topicKey, k -> resolveTopic(req.getTopic()));
 
                 results.add(createWordInternal(req, topic));
+                if (topic != null && topic.getId() != null) {
+                    affectedTopicIds.add(topic.getId());
+                }
+
+                count++;
+                if (count % 100 == 0) {
+                    wordRepository.flush(); // Flush định kỳ mỗi 100 bản ghi để tối ưu bộ nhớ Hibernate
+                }
             }
         }
+
+        if (!affectedTopicIds.isEmpty()) {
+            wordRepository.flush();
+            topicRepository.updateWordCountsByTopicIds(affectedTopicIds);
+            log.info("Đã cập nhật word_count cho {} chủ đề bị ảnh hưởng sau khi import", affectedTopicIds.size());
+        }
+
         log.info("Đã lưu thành công lô {} từ vựng vào CSDL", results.size());
         return results;
     }
@@ -329,30 +390,51 @@ public class WordServiceImpl implements WordService {
         if (words == null || words.isEmpty()) {
             return Collections.emptyList();
         }
-        List<String> duplicates = new ArrayList<>();
-        for (String w : words) {
-            if (w != null && !w.isBlank()) {
-                String wordTrimmed = w.trim();
-                if (wordRepository.findByWordIgnoreCase(wordTrimmed).isPresent()) {
-                    duplicates.add(wordTrimmed);
-                }
+
+        List<String> cleanWords = words.stream()
+                .filter(w -> w != null && !w.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList();
+
+        if (cleanWords.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        int batchSize = 1000;
+        Set<String> existingLowerSet = new HashSet<>();
+
+        for (int i = 0; i < cleanWords.size(); i += batchSize) {
+            List<String> subList = cleanWords.subList(i, Math.min(i + batchSize, cleanWords.size()))
+                    .stream().map(String::toLowerCase).toList();
+            List<String> found = wordRepository.findExistingWordsLower(subList);
+            if (found != null) {
+                existingLowerSet.addAll(found);
             }
         }
-        return duplicates;
+
+        return cleanWords.stream()
+                .filter(w -> existingLowerSet.contains(w.toLowerCase()))
+                .collect(Collectors.toList());
     }
 
     @Override
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
-            @CacheEvict(value = "words_detail", key = "#id")
+            @CacheEvict(value = "words_detail", key = "#id"),
+            @CacheEvict(value = "topics_list", allEntries = true)
     })
     public void deleteWord(Long id) {
-        log.info("Xóa từ vựng id={} -> Xóa cache 'words_page' và 'words_detail'", id);
-        if (!wordRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id);
+        log.info("Xóa từ vựng id={} -> Xóa cache 'words_page', 'words_detail', 'topics_list'", id);
+        Word word = wordRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
+        Long topicId = word.getTopic() != null ? word.getTopic().getId() : null;
+        wordRepository.delete(word);
+        wordRepository.flush();
+        if (topicId != null) {
+            topicRepository.updateWordCountByTopicId(topicId);
         }
-        wordRepository.deleteById(id);
     }
 
     @Override
@@ -367,9 +449,17 @@ public class WordServiceImpl implements WordService {
                         .nameEn(t.getNameEn())
                         .iconEmoji(t.getIconEmoji())
                         .colorHex(t.getColorHex())
-                        .wordCount(t.getWordCount())
+                        .wordCount(t.getWordCount() != null ? t.getWordCount() : 0)
                         .build())
                 .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional
+    @CacheEvict(value = "topics_list", allEntries = true)
+    public void syncTopicWordCounts() {
+        log.info("Yêu cầu đồng bộ lại toàn bộ word_count của topics...");
+        topicRepository.updateAllWordCounts();
     }
 
     private WordResponseDTO mapToResponse(Word word) {
@@ -431,17 +521,17 @@ public class WordServiceImpl implements WordService {
 
     private static final List<TopicPreset> TOPIC_PRESETS = List.of(
             new TopicPreset("technology", "Technology & AI", "Công nghệ & AI", "💻",
-                    List.of("tech", "công nghệ", "ai", "artificial intelligence", "software", "computer", "phần mềm", "lập trình", "data")),
+                    List.of("tech", "công nghệ", "ai", "artificial intelligence", "software", "computer", "phần mềm", "lập trình", "data", "machine learning")),
             new TopicPreset("travel", "Travel & Transport", "Du lịch & Di chuyển", "✈️",
-                    List.of("travel", "du lịch", "di chuyển", "tourism", "transport", "vận tải", "chuyến đi")),
+                    List.of("travel", "du lịch", "di chuyển", "tourism", "transport", "vận tải", "chuyến đi", "địa lý", "không gian", "khoảng cách", "geography")),
             new TopicPreset("business", "Business & Finance", "Kinh doanh & Tài chính", "💼",
-                    List.of("business", "kinh doanh", "tài chính", "finance", "kinh tế", "economy", "tiền tệ", "doanh nghiệp", "commerce")),
+                    List.of("business", "kinh doanh", "tài chính", "finance", "kinh tế", "economy", "tiền tệ", "doanh nghiệp", "commerce", "thương mại")),
             new TopicPreset("health", "Health & Medicine", "Sức khỏe & Y tế", "🏥",
-                    List.of("health", "sức khỏe", "y tế", "medicine", "bệnh viện", "y khoa", "chăm sóc sức khỏe", "medical", "wellness")),
+                    List.of("health", "sức khỏe", "y tế", "medicine", "bệnh viện", "y khoa", "chăm sóc sức khỏe", "medical", "wellness", "cơ thể", "body", "thể chất")),
             new TopicPreset("environment", "Environment & Nature", "Môi trường & Thiên nhiên", "🌱",
-                    List.of("environment", "môi trường", "thiên nhiên", "khí hậu", "climate", "nature", "sinh thái", "ecology")),
+                    List.of("environment", "môi trường", "thiên nhiên", "khí hậu", "climate", "nature", "sinh thái", "ecology", "thời tiết", "mùa", "weather", "season")),
             new TopicPreset("food-beverage", "Food & Beverage", "Ẩm thực & Đồ uống", "🍽️",
-                    List.of("food", "culinary", "ẩm thực", "ăn uống", "đồ ăn", "nấu ăn", "món ăn", "beverage", "restaurant")),
+                    List.of("food", "culinary", "ẩm thực", "ăn uống", "đồ ăn", "nấu ăn", "món ăn", "beverage", "restaurant", "thực phẩm", "trái cây", "hoa quả", "fruit")),
             new TopicPreset("education", "Education & Learning", "Giáo dục & Học tập", "🎓",
                     List.of("education", "giáo dục", "học tập", "learning", "trường học", "school", "university", "đào tạo")),
             new TopicPreset("arts-entertainment", "Arts & Entertainment", "Nghệ thuật & Giải trí", "🎨",
@@ -450,8 +540,8 @@ public class WordServiceImpl implements WordService {
                     List.of("sport", "thể thao", "fitness", "rèn luyện", "thể dục", "bóng đá", "vận động")),
             new TopicPreset("science", "Science & Innovation", "Khoa học & Đổi mới", "🔬",
                     List.of("science", "khoa học", "nghiên cứu", "research", "vật lý", "hóa học", "sinh học")),
-            new TopicPreset("daily-life", "Daily Life & Communication", "Đời sống & Giao tiếp", "🗣️",
-                    List.of("daily", "đời sống", "giao tiếp", "hàng ngày", "life", "lifestyle", "communication")),
+            new TopicPreset("daily-life", "Daily Life & Routine", "Đời sống & Giao tiếp", "🗣️",
+                    List.of("daily", "đời sống", "giao tiếp", "hàng ngày", "life", "lifestyle", "communication", "thời gian", "tần suất", "trình tự", "con người", "quá khứ", "lặp lại", "vị trí", "đồ dùng", "sinh hoạt", "routine", "time")),
             new TopicPreset("society", "Society & Culture", "Xã hội & Văn hóa", "👥",
                     List.of("society", "xã hội", "văn hóa", "culture", "cộng đồng", "community")),
             new TopicPreset("family-relationships", "Family & Relationships", "Gia đình & Mối quan hệ", "👨‍👩‍👧‍👦",
@@ -459,12 +549,16 @@ public class WordServiceImpl implements WordService {
             new TopicPreset("shopping-fashion", "Shopping & Fashion", "Mua sắm & Thời trang", "🛍️",
                     List.of("shopping", "mua sắm", "thời trang", "fashion", "quần áo", "clothes")),
             new TopicPreset("media-communication", "Media & Communication", "Truyền thông & Báo chí", "📰",
-                    List.of("media", "truyền thông", "báo chí", "journalism", "news", "tin tức", "social media"))
+                    List.of("media", "truyền thông", "báo chí", "journalism", "news", "tin tức", "social media")),
+            new TopicPreset("grammar-fundamentals", "Grammar & Fundamentals", "Ngữ pháp & Căn bản", "📖",
+                    List.of("grammar", "ngữ pháp", "liên kết", "số lượng", "tổng thể", "đánh giá", "căn bản", "cơ bản", "fundamentals", "cấu trúc")),
+            new TopicPreset("other", "Other", "Chủ đề khác", "📁",
+                    List.of("other", "khác", "chủ đề khác", "general", "chung", "tổng hợp", "misc", "miscellaneous"))
     );
 
     private Topic resolveTopic(String topicName) {
         if (topicName == null || topicName.isBlank()) {
-            return topicRepository.findById(1L).orElse(null);
+            return getFallbackTopic();
         }
         String cleanName = topicName.trim();
         Optional<Topic> found = topicRepository.findBySlug(cleanName.toLowerCase());
@@ -485,12 +579,10 @@ public class WordServiceImpl implements WordService {
                     || preset.keywords.stream().anyMatch(lower::contains);
 
             if (matches) {
-                // Kiểm tra xem slug đã có trong DB chưa
                 Optional<Topic> existing = topicRepository.findBySlug(preset.slug);
                 if (existing.isPresent()) {
                     return existing.get();
                 }
-                // Nếu chưa có, tạo mới đúng chuẩn Anh - Việt
                 Topic newTopic = Topic.builder()
                         .slug(preset.slug)
                         .nameEn(preset.nameEn)
@@ -499,7 +591,7 @@ public class WordServiceImpl implements WordService {
                         .colorHex("#4F46E5")
                         .sortOrder((short) 10)
                         .isActive(true)
-                        .wordCount(1)
+                        .wordCount(0)
                         .difficultyLevel("B1")
                         .build();
 
@@ -509,27 +601,19 @@ public class WordServiceImpl implements WordService {
             }
         }
 
-        // 4. Fallback nếu không khớp preset nào: tạo mới
-        String slug = generateSlug(cleanName);
-        Optional<Topic> existingSlug = topicRepository.findBySlug(slug);
-        if (existingSlug.isPresent()) {
-            return existingSlug.get();
-        }
+        // 4. Fallback an toàn: Không tự ý tạo rác trong bảng topics nữa!
+        // Gom về chủ đề "Chủ đề khác" (other)
+        log.info("Chủ đề [{}] chưa xác định rõ, tự động gom về chủ đề [Chủ đề khác / Other]", cleanName);
+        return getFallbackTopic();
+    }
 
-        Topic newTopic = Topic.builder()
-                .slug(slug)
-                .nameVi(cleanName)
-                .nameEn(cleanName)
-                .iconEmoji("📚")
-                .colorHex("#4F46E5")
-                .sortOrder((short) 10)
-                .isActive(true)
-                .wordCount(1)
-                .difficultyLevel("B1")
-                .build();
-
-        log.info("Tự động tạo chủ đề mới trong bảng topics: [{}] với slug [{}]", cleanName, slug);
-        return topicRepository.save(newTopic);
+    private Topic getFallbackTopic() {
+        return topicRepository.findBySlug("other")
+                .or(() -> topicRepository.findByNameViIgnoreCase("Chủ đề khác"))
+                .or(() -> topicRepository.findByNameViIgnoreCase("Khác"))
+                .or(() -> topicRepository.findBySlug("daily-life"))
+                .or(() -> topicRepository.findById(1L))
+                .orElseGet(() -> topicRepository.findAll().stream().findFirst().orElse(null));
     }
 
     private String generateSlug(String input) {

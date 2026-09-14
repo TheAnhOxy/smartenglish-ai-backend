@@ -12,6 +12,7 @@ import com.englishsmart.content.repository.LessonRepository;
 import com.englishsmart.content.service.CourseService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +27,7 @@ public class CourseServiceImpl implements CourseService {
 
     private final CourseRepository courseRepository;
     private final LessonRepository lessonRepository;
+    private final ModelMapper modelMapper;
 
     @Override
     @Transactional(readOnly = true)
@@ -95,6 +97,7 @@ public class CourseServiceImpl implements CourseService {
                 .totalLessons(request.getTotalLessons() != null ? request.getTotalLessons() : 0)
                 .estimatedHours(request.getEstimatedHours())
                 .isPremium(Boolean.TRUE.equals(request.getIsPremium()))
+                .createdBy(request.getCreatedBy() != null ? request.getCreatedBy() : 1L)
                 .isPublished(request.getIsPublished() != null ? request.getIsPublished() : true)
                 .build();
 
@@ -120,6 +123,7 @@ public class CourseServiceImpl implements CourseService {
         if (request.getTotalLessons() != null) course.setTotalLessons(request.getTotalLessons());
         if (request.getEstimatedHours() != null) course.setEstimatedHours(request.getEstimatedHours());
         if (request.getIsPremium() != null) course.setIsPremium(request.getIsPremium());
+        if (request.getCreatedBy() != null) course.setCreatedBy(request.getCreatedBy());
         if (request.getIsPublished() != null) course.setIsPublished(request.getIsPublished());
 
         course = courseRepository.save(course);
@@ -136,21 +140,11 @@ public class CourseServiceImpl implements CourseService {
     }
 
     private CourseResponseDTO mapToCourseResponse(Course c) {
-        return CourseResponseDTO.builder()
-                .id(c.getId())
-                .titleVi(c.getTitleVi())
-                .titleEn(c.getTitleEn())
-                .descriptionVi(c.getDescriptionVi())
-                .courseType(c.getCourseType())
-                .cefrLevelMin(c.getCefrLevelMin())
-                .cefrLevelMax(c.getCefrLevelMax())
-                .targetExam(c.getTargetExam())
-                .thumbnailUrl(c.getThumbnailUrl())
-                .totalLessons(c.getTotalLessons())
-                .estimatedHours(c.getEstimatedHours())
-                .isPremium(c.getIsPremium())
-                .isPublished(c.getIsPublished())
-                .build();
+        CourseResponseDTO dto = modelMapper.map(c, CourseResponseDTO.class);
+        if (dto.getCreatedBy() == null) {
+            dto.setCreatedBy(c.getCreatedBy() != null ? c.getCreatedBy() : 1L);
+        }
+        return dto;
     }
 
     private LessonResponseDTO mapToLessonResponse(Lesson l, Course course) {

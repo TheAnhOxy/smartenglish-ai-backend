@@ -21,5 +21,6 @@ public class CourseRequestDTO {
     private Integer totalLessons;
     private BigDecimal estimatedHours;
     private Boolean isPremium;
+    private Long createdBy;
     private Boolean isPublished;
 }

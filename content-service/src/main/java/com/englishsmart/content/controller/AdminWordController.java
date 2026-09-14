@@ -55,6 +55,17 @@ public class AdminWordController {
                 .build());
     }
 
+    @PostMapping("/topics/sync-counts")
+    @Operation(summary = "Đồng bộ và tính toán lại word_count cho toàn bộ các chủ đề theo số từ thực tế")
+    public ResponseEntity<ApiResponse<String>> syncTopicWordCounts() {
+        wordService.syncTopicWordCounts();
+        return ResponseEntity.ok(ApiResponse.<String>builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã tính toán và đồng bộ lại số lượng từ vựng cho toàn bộ chủ đề thành công")
+                .data("OK")
+                .build());
+    }
+
     @GetMapping("/{id}")
     @Operation(summary = "Lấy chi tiết từ vựng theo ID")
     public ResponseEntity<ApiResponse<WordResponseDTO>> getWordById(@PathVariable("id") Long id) {
