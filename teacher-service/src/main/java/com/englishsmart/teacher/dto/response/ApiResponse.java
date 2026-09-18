@@ -1,29 +1,18 @@
 package com.englishsmart.teacher.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import lombok.Builder;
-import lombok.Getter;
-import lombok.Setter;
+import lombok.*;
 
-import java.io.IOException;
 import java.io.Serializable;
 
 @Builder
 @Getter
 @Setter
-public class ApiResponse implements Serializable {
+@NoArgsConstructor
+@AllArgsConstructor
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public class ApiResponse<T> implements Serializable {
     private int status;
     private String message;
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    private Object data;
-
-    private void writeObject(java.io.ObjectOutputStream stream)
-            throws IOException {
-        stream.defaultWriteObject();
-    }
-
-    private void readObject(java.io.ObjectInputStream stream)
-            throws IOException, ClassNotFoundException {
-        stream.defaultReadObject();
-    }
+    private T data;
 }

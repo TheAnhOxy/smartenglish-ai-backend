@@ -22,11 +22,11 @@ spring:
         dialect: org.hibernate.dialect.PostgreSQLDialect
         default_schema: content # SỬA: Đổi từ auth sang content
 
-  # Cấu hình Multipart Upload (cho phép upload PDF tới 25MB)
+  # Cấu hình Multipart Upload (cho phép upload Video tới 500MB)
   servlet:
     multipart:
-      max-file-size: 25MB
-      max-request-size: 25MB
+      max-file-size: 500MB
+      max-request-size: 500MB
 
   # Cấu hình Redis Cache
   data:
@@ -53,13 +53,22 @@ gemini:
     connect-ms: ${GEMINI_CONNECT_TIMEOUT:15000}
     read-ms: ${GEMINI_READ_TIMEOUT:180000}
 
-# Cấu hình lưu trữ đám mây AWS S3 (dùng để upload ảnh bìa khóa học, media...)
+# Cấu hình lưu trữ đám mây AWS S3 (dùng để upload ảnh bìa khóa học, tài liệu...)
 aws:
   s3:
     access-key: ${AWS_ACCESS_KEY_ID:}
     secret-key: ${AWS_SECRET_ACCESS_KEY:}
     region: ${AWS_REGION:ap-southeast-1}
     bucket-name: ${AWS_S3_BUCKET_NAME:}
+
+# Cấu hình lưu trữ Video đám mây Cloudflare R2 (S3-compatible, 0đ phí băng thông)
+cloudflare:
+  r2:
+    account-id: ${CLOUDFLARE_R2_ACCOUNT_ID:}
+    bucket-name: ${CLOUDFLARE_R2_BUCKET_NAME:}
+    access-key: ${CLOUDFLARE_R2_ACCESS_KEY_ID:}
+    secret-key: ${CLOUDFLARE_R2_SECRET_ACCESS_KEY:}
+    public-url: ${CLOUDFLARE_R2_PUBLIC_URL:}
 
 openapi:
   service:

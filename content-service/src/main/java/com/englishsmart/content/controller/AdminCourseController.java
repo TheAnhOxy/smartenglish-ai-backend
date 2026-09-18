@@ -60,7 +60,7 @@ public class AdminCourseController {
 
     @Operation(summary = "Tạo khóa học mới (Chương học)")
     @PostMapping
-    public ResponseEntity<ApiResponse<CourseResponseDTO>> createCourse(@RequestBody CourseRequestDTO request) {
+    public ResponseEntity<ApiResponse<CourseResponseDTO>> createCourse(@jakarta.validation.Valid @RequestBody CourseRequestDTO request) {
         CourseResponseDTO created = courseService.createCourse(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.<CourseResponseDTO>builder()
                 .status(HttpStatus.CREATED.value())
@@ -73,7 +73,7 @@ public class AdminCourseController {
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<CourseResponseDTO>> updateCourse(
             @PathVariable("id") Long id,
-            @RequestBody CourseRequestDTO request
+            @jakarta.validation.Valid @RequestBody CourseRequestDTO request
     ) {
         CourseResponseDTO updated = courseService.updateCourse(id, request);
         return ResponseEntity.ok(ApiResponse.<CourseResponseDTO>builder()

@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.englishsmart.content.repository.CourseRepository;
+import org.modelmapper.ModelMapper;
 import java.util.*;
 
 @Slf4j
@@ -22,6 +23,7 @@ public class ReadingListeningServiceImpl implements ReadingListeningService {
 
     private final LessonRepository lessonRepository;
     private final CourseRepository courseRepository;
+    private final ModelMapper modelMapper;
 
     @Override
     @Transactional(readOnly = true)
@@ -190,47 +192,41 @@ public class ReadingListeningServiceImpl implements ReadingListeningService {
 
 
     private ReadingPassageResponseDTO mapToReadingPassageDTO(Lesson lesson) {
-        return ReadingPassageResponseDTO.builder()
-                .id(lesson.getId())
-                .titleEn(lesson.getTitleEn())
-                .titleVi(lesson.getTitleVi())
-                .cefrLevel("B1")
-                .topicName("General English")
-                .passageText("Artificial Intelligence is transforming how we communicate and learn languages globally.")
-                .keyVocabulary(List.of(
-                        Map.of("word", "Artificial Intelligence", "meaningVi", "Trí tuệ nhân tạo", "ipaUs", "/ˌɑːrtɪˈfɪʃl ɪnˈtelɪdʒəns/"),
-                        Map.of("word", "Transform", "meaningVi", "Biến đổi, chuyển đổi", "ipaUs", "/trænsˈfɔːrm/")
-                ))
-                .questions(List.of(
-                        Map.of("id", 1, "questionText", "What is AI doing to language learning?",
-                                "options", List.of("A. Transforming it", "B. Stopping it", "C. Ignoring it"),
-                                "correctAnswer", "A", "explanationVi", "Đoạn văn ghi rõ AI đang làm thay đổi việc học ngôn ngữ.")
-                ))
-                .estimatedMin(lesson.getEstimatedMin() != null ? lesson.getEstimatedMin() : 10)
-                .xpReward(lesson.getXpReward() != null ? lesson.getXpReward() : 30)
-                .build();
+        ReadingPassageResponseDTO dto = modelMapper.map(lesson, ReadingPassageResponseDTO.class);
+        dto.setCefrLevel("B1");
+        dto.setTopicName("General English");
+        dto.setPassageText("Artificial Intelligence is transforming how we communicate and learn languages globally.");
+        dto.setKeyVocabulary(List.of(
+                Map.of("word", "Artificial Intelligence", "meaningVi", "Trí tuệ nhân tạo", "ipaUs", "/ˌɑːrtɪˈfɪʃl ɪnˈtelɪdʒəns/"),
+                Map.of("word", "Transform", "meaningVi", "Biến đổi, chuyển đổi", "ipaUs", "/trænsˈfɔːrm/")
+        ));
+        dto.setQuestions(List.of(
+                Map.of("id", 1, "questionText", "What is AI doing to language learning?",
+                        "options", List.of("A. Transforming it", "B. Stopping it", "C. Ignoring it"),
+                        "correctAnswer", "A", "explanationVi", "Đoạn văn ghi rõ AI đang làm thay đổi việc học ngôn ngữ.")
+        ));
+        if (dto.getEstimatedMin() == null) dto.setEstimatedMin((short) 10);
+        if (dto.getXpReward() == null) dto.setXpReward(30);
+        return dto;
     }
 
     private ListeningLessonResponseDTO mapToListeningLessonDTO(Lesson lesson) {
-        return ListeningLessonResponseDTO.builder()
-                .id(lesson.getId())
-                .titleEn(lesson.getTitleEn())
-                .titleVi(lesson.getTitleVi())
-                .cefrLevel("B1")
-                .audioUrl("https://cdn.smartenglish.com/audio/listening_b1_sample.mp3")
-                .durationSec(180)
-                .defaultPlaybackSpeed(1.0)
-                .syncedTranscripts(List.of(
-                        Map.of("startMs", 0, "endMs", 4000, "text", "Hello, welcome to SmartEnglish Listening practice."),
-                        Map.of("startMs", 4100, "endMs", 8500, "text", "Today we will talk about ordering food at a restaurant.")
-                ))
-                .questions(List.of(
-                        Map.of("id", 1, "questionText", "What is the main topic of today's listening lesson?",
-                                "options", List.of("A. Buying clothes", "B. Ordering food", "C. Booking a hotel"),
-                                "correctAnswer", "B", "explanationVi", "Hội thoại nghe nói về việc đặt món ăn tại nhà hàng.")
-                ))
-                .estimatedMin(lesson.getEstimatedMin() != null ? lesson.getEstimatedMin() : 15)
-                .xpReward(lesson.getXpReward() != null ? lesson.getXpReward() : 40)
-                .build();
+        ListeningLessonResponseDTO dto = modelMapper.map(lesson, ListeningLessonResponseDTO.class);
+        dto.setCefrLevel("B1");
+        dto.setAudioUrl("https://cdn.smartenglish.com/audio/listening_b1_sample.mp3");
+        dto.setDurationSec(180);
+        dto.setDefaultPlaybackSpeed(1.0);
+        dto.setSyncedTranscripts(List.of(
+                Map.of("startMs", 0, "endMs", 4000, "text", "Hello, welcome to SmartEnglish Listening practice."),
+                Map.of("startMs", 4100, "endMs", 8500, "text", "Today we will talk about ordering food at a restaurant.")
+        ));
+        dto.setQuestions(List.of(
+                Map.of("id", 1, "questionText", "What is the main topic of today's listening lesson?",
+                        "options", List.of("A. Buying clothes", "B. Ordering food", "C. Booking a hotel"),
+                        "correctAnswer", "B", "explanationVi", "Hội thoại nghe nói về việc đặt món ăn tại nhà hàng.")
+        ));
+        if (dto.getEstimatedMin() == null) dto.setEstimatedMin((short) 15);
+        if (dto.getXpReward() == null) dto.setXpReward(40);
+        return dto;
     }
 }

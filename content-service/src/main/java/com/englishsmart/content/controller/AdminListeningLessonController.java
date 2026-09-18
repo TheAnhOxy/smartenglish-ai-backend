@@ -51,7 +51,7 @@ public class AdminListeningLessonController {
 
     @Operation(summary = "Tạo bài luyện nghe mới")
     @PostMapping
-    public ResponseEntity<ApiResponse<ListeningLessonResponseDTO>> createListeningLesson(@RequestBody ListeningLessonRequestDTO request) {
+    public ResponseEntity<ApiResponse<ListeningLessonResponseDTO>> createListeningLesson(@jakarta.validation.Valid @RequestBody ListeningLessonRequestDTO request) {
         ListeningLessonResponseDTO created = readingListeningService.createListeningLesson(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.<ListeningLessonResponseDTO>builder()
                 .status(HttpStatus.CREATED.value())
@@ -64,7 +64,7 @@ public class AdminListeningLessonController {
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<ListeningLessonResponseDTO>> updateListeningLesson(
             @PathVariable("id") Long id,
-            @RequestBody ListeningLessonRequestDTO request
+            @jakarta.validation.Valid @RequestBody ListeningLessonRequestDTO request
     ) {
         ListeningLessonResponseDTO updated = readingListeningService.updateListeningLesson(id, request);
         return ResponseEntity.ok(ApiResponse.<ListeningLessonResponseDTO>builder()

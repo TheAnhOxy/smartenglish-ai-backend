@@ -59,11 +59,15 @@ public class GlobalExceptionHandling {
 
         String message = e.getMessage();
         if (e instanceof MethodArgumentNotValidException) {
-            int start = message.lastIndexOf("[") + 1;
-            int end = message.lastIndexOf("]") - 1;
-            message = message.substring(start, end);
+            org.springframework.web.bind.MethodArgumentNotValidException ex = (org.springframework.web.bind.MethodArgumentNotValidException) e;
+            String cleanMsg = ex.getBindingResult().getFieldErrors().stream()
+                    .map(err -> err.getDefaultMessage() != null ? err.getDefaultMessage() : err.getField() + " không hợp lệ")
+                    .collect(java.util.stream.Collectors.joining("; "));
+            if (cleanMsg.isEmpty()) {
+                cleanMsg = "Dữ liệu gửi lên không hợp lệ";
+            }
             errorResponse.setError("Invalid Payload");
-            errorResponse.setMessage(message);
+            errorResponse.setMessage(cleanMsg);
         } else if (e instanceof MissingServletRequestParameterException) {
             errorResponse.setError("Invalid Parameter");
             errorResponse.setMessage(message);

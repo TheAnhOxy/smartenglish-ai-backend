@@ -79,7 +79,7 @@ public class AdminWordController {
 
     @PostMapping
     @Operation(summary = "Thêm từ vựng mới")
-    public ResponseEntity<ApiResponse<WordResponseDTO>> createWord(@RequestBody WordRequestDTO request) {
+    public ResponseEntity<ApiResponse<WordResponseDTO>> createWord(@jakarta.validation.Valid @RequestBody WordRequestDTO request) {
         WordResponseDTO created = wordService.createWord(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.<WordResponseDTO>builder()
                 .status(HttpStatus.CREATED.value())
@@ -92,7 +92,7 @@ public class AdminWordController {
     @Operation(summary = "Cập nhật thông tin từ vựng theo ID")
     public ResponseEntity<ApiResponse<WordResponseDTO>> updateWord(
             @PathVariable("id") Long id,
-            @RequestBody WordRequestDTO request
+            @jakarta.validation.Valid @RequestBody WordRequestDTO request
     ) {
         WordResponseDTO updated = wordService.updateWord(id, request);
         return ResponseEntity.ok(ApiResponse.<WordResponseDTO>builder()

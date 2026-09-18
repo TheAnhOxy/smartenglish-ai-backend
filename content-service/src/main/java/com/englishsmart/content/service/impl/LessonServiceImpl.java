@@ -8,21 +8,40 @@ import com.englishsmart.content.exception.ResourceNotFoundException;
 import com.englishsmart.content.repository.CourseRepository;
 import com.englishsmart.content.repository.LessonRepository;
 import com.englishsmart.content.service.LessonService;
-import lombok.RequiredArgsConstructor;
+import com.englishsmart.content.service.VideoStorageService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.util.List;
 import java.util.stream.Collectors;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class LessonServiceImpl implements LessonService {
 
     private final LessonRepository lessonRepository;
     private final CourseRepository courseRepository;
+    private final VideoStorageService videoStorageService;
+    private final ModelMapper modelMapper;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public LessonServiceImpl(
+            LessonRepository lessonRepository,
+            CourseRepository courseRepository,
+            ModelMapper modelMapper,
+            @Autowired(required = false) VideoStorageService videoStorageService
+    ) {
+        this.lessonRepository = lessonRepository;
+        this.courseRepository = courseRepository;
+        this.modelMapper = modelMapper;
+        this.videoStorageService = videoStorageService;
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -55,23 +74,28 @@ public class LessonServiceImpl implements LessonService {
             prerequisite = lessonRepository.findById(request.getPrerequisiteLessonId()).orElse(null);
         }
 
-        Lesson lesson = Lesson.builder()
-                .course(course)
-                .titleVi(request.getTitleVi())
-                .titleEn(request.getTitleEn())
-                .lessonType(request.getLessonType())
-                .position(request.getPosition() != null ? request.getPosition() : 1)
-                .contentBlocks(request.getContentBlocks())
-                .vocabWordIds(request.getVocabWordIds())
-                .xpReward(request.getXpReward() != null ? request.getXpReward() : 30)
-                .prerequisiteLesson(prerequisite)
-                .estimatedMin(request.getEstimatedMin() != null ? request.getEstimatedMin() : 10)
-                .isFreePreview(request.getIsFreePreview() != null ? request.getIsFreePreview() : true)
-                .build();
+        // Ánh xạ các trường chung từ RequestDTO sang Entity bằng ModelMapper
+        Lesson lesson = modelMapper.map(request, Lesson.class);
+        lesson.setId(null); // Đảm bảo tạo mới
+        lesson.setCourse(course);
+        lesson.setPrerequisiteLesson(prerequisite);
+
+        if (lesson.getPosition() == null) {
+            lesson.setPosition((short) 1);
+        }
+        if (lesson.getXpReward() == null) {
+            lesson.setXpReward(30);
+        }
+        if (lesson.getEstimatedMin() == null) {
+            lesson.setEstimatedMin((short) 10);
+        }
+        if (lesson.getIsFreePreview() == null) {
+            lesson.setIsFreePreview(true);
+        }
 
         lesson = lessonRepository.save(lesson);
 
-        // Update totalLessons in Course
+        // Cập nhật lại totalLessons trong Course
         List<Lesson> allInCourse = lessonRepository.findByCourseIdOrderByPositionAsc(course.getId());
         course.setTotalLessons(allInCourse.size());
         courseRepository.save(course);
@@ -86,26 +110,35 @@ public class LessonServiceImpl implements LessonService {
         Lesson lesson = lessonRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học với ID: " + id));
 
-        if (request.getCourseId() != null && !request.getCourseId().equals(lesson.getCourse().getId())) {
+        if (request.getCourseId() != null && (lesson.getCourse() == null || !request.getCourseId().equals(lesson.getCourse().getId()))) {
             Course course = courseRepository.findById(request.getCourseId())
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khóa học với ID: " + request.getCourseId()));
             lesson.setCourse(course);
         }
 
-        if (request.getTitleVi() != null) lesson.setTitleVi(request.getTitleVi());
-        if (request.getTitleEn() != null) lesson.setTitleEn(request.getTitleEn());
-        if (request.getLessonType() != null) lesson.setLessonType(request.getLessonType());
-        if (request.getPosition() != null) lesson.setPosition(request.getPosition());
-        if (request.getContentBlocks() != null) lesson.setContentBlocks(request.getContentBlocks());
-        if (request.getVocabWordIds() != null) lesson.setVocabWordIds(request.getVocabWordIds());
-        if (request.getXpReward() != null) lesson.setXpReward(request.getXpReward());
-        if (request.getEstimatedMin() != null) lesson.setEstimatedMin(request.getEstimatedMin());
-        if (request.getIsFreePreview() != null) lesson.setIsFreePreview(request.getIsFreePreview());
+        // TỰ ĐỘNG DỌN RÁC VIDEO CŨ TRÊN CLOUDFLARE R2:
+        // Nếu bài học có video cũ và video mới bị thay đổi hoặc gỡ bỏ -> Xóa video cũ trên Cloudflare R2
+        if (request.getContentBlocks() != null) {
+            String oldVideoUrl = extractVideoUrl(lesson.getContentBlocks());
+            String newVideoUrl = extractVideoUrl(request.getContentBlocks());
+            if (StringUtils.hasText(oldVideoUrl) && !oldVideoUrl.equals(newVideoUrl) && videoStorageService != null) {
+                log.info("Phát hiện video bài học ID {} thay đổi: '{}' -> '{}'. Tiến hành dọn dẹp video cũ trên Cloudflare R2...",
+                        id, oldVideoUrl, newVideoUrl);
+                try {
+                    videoStorageService.deleteVideo(oldVideoUrl);
+                } catch (Exception e) {
+                    log.warn("Không thể xóa video cũ: {}", e.getMessage());
+                }
+            }
+        }
 
         if (request.getPrerequisiteLessonId() != null) {
             Lesson prerequisite = lessonRepository.findById(request.getPrerequisiteLessonId()).orElse(null);
             lesson.setPrerequisiteLesson(prerequisite);
         }
+
+        // Ánh xạ cập nhật các trường không null từ RequestDTO sang Entity bằng ModelMapper
+        modelMapper.map(request, lesson);
 
         lesson = lessonRepository.save(lesson);
         return mapToLessonResponse(lesson, lesson.getCourse());
@@ -117,6 +150,18 @@ public class LessonServiceImpl implements LessonService {
         log.info("Admin xóa bài học ID: {}", id);
         Lesson lesson = lessonRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học với ID: " + id));
+
+        // TỰ ĐỘNG XÓA VIDEO TRÊN CLOUDFLARE R2 KHI BÀI HỌC BỊ XÓA
+        String oldVideoUrl = extractVideoUrl(lesson.getContentBlocks());
+        if (StringUtils.hasText(oldVideoUrl) && videoStorageService != null) {
+            log.info("Bài học ID {} bị xóa. Dọn dẹp video tương ứng trên Cloudflare R2: {}", id, oldVideoUrl);
+            try {
+                videoStorageService.deleteVideo(oldVideoUrl);
+            } catch (Exception e) {
+                log.warn("Không thể xóa video khi xóa bài học: {}", e.getMessage());
+            }
+        }
+
         Course course = lesson.getCourse();
         lessonRepository.delete(lesson);
 
@@ -127,22 +172,58 @@ public class LessonServiceImpl implements LessonService {
         }
     }
 
+    /**
+     * Trích xuất đường dẫn videoUrl từ trường contentBlocks (hỗ trợ cả JSON String và JsonNode/Object)
+     */
+    private String extractVideoUrl(Object contentBlocks) {
+        if (contentBlocks == null) return null;
+        try {
+            JsonNode root;
+            if (contentBlocks instanceof String str) {
+                if (!StringUtils.hasText(str) || !str.trim().startsWith("[")) {
+                    return null;
+                }
+                root = objectMapper.readTree(str);
+            } else {
+                root = objectMapper.valueToTree(contentBlocks);
+            }
+
+            if (root != null && root.isArray()) {
+                for (JsonNode block : root) {
+                    String type = block.path("type").asText("");
+                    if ("video".equalsIgnoreCase(type)) {
+                        String url = block.path("videoUrl").asText(null);
+                        if (StringUtils.hasText(url)) {
+                            return url.trim();
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Không thể parse videoUrl từ contentBlocks: {}", e.getMessage());
+        }
+        return null;
+    }
+
+    /**
+     * Ánh xạ từ Entity Lesson sang LessonResponseDTO sử dụng ModelMapper và bổ sung các trường liên kết
+     */
     private LessonResponseDTO mapToLessonResponse(Lesson l, Course course) {
-        return LessonResponseDTO.builder()
-                .id(l.getId())
-                .courseId(course != null ? course.getId() : null)
-                .courseTitleVi(course != null ? course.getTitleVi() : null)
-                .courseTitleEn(course != null ? course.getTitleEn() : null)
-                .titleVi(l.getTitleVi())
-                .titleEn(l.getTitleEn())
-                .lessonType(l.getLessonType())
-                .position(l.getPosition())
-                .contentBlocks(l.getContentBlocks())
-                .vocabWordIds(l.getVocabWordIds())
-                .xpReward(l.getXpReward() != null ? l.getXpReward() : 30)
-                .prerequisiteLessonId(l.getPrerequisiteLesson() != null ? l.getPrerequisiteLesson().getId() : null)
-                .estimatedMin(l.getEstimatedMin() != null ? l.getEstimatedMin() : 10)
-                .isFreePreview(l.getIsFreePreview())
-                .build();
+        LessonResponseDTO dto = modelMapper.map(l, LessonResponseDTO.class);
+        if (course != null) {
+            dto.setCourseId(course.getId());
+            dto.setCourseTitleVi(course.getTitleVi());
+            dto.setCourseTitleEn(course.getTitleEn());
+        }
+        if (l.getPrerequisiteLesson() != null) {
+            dto.setPrerequisiteLessonId(l.getPrerequisiteLesson().getId());
+        }
+        if (dto.getXpReward() == null) {
+            dto.setXpReward(30);
+        }
+        if (dto.getEstimatedMin() == null) {
+            dto.setEstimatedMin((short) 10);
+        }
+        return dto;
     }
 }

@@ -51,7 +51,7 @@ public class AdminReadingPassageController {
 
     @Operation(summary = "Tạo bài luyện đọc mới")
     @PostMapping
-    public ResponseEntity<ApiResponse<ReadingPassageResponseDTO>> createReadingPassage(@RequestBody ReadingPassageRequestDTO request) {
+    public ResponseEntity<ApiResponse<ReadingPassageResponseDTO>> createReadingPassage(@jakarta.validation.Valid @RequestBody ReadingPassageRequestDTO request) {
         ReadingPassageResponseDTO created = readingListeningService.createReadingPassage(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.<ReadingPassageResponseDTO>builder()
                 .status(HttpStatus.CREATED.value())
@@ -64,7 +64,7 @@ public class AdminReadingPassageController {
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<ReadingPassageResponseDTO>> updateReadingPassage(
             @PathVariable("id") Long id,
-            @RequestBody ReadingPassageRequestDTO request
+            @jakarta.validation.Valid @RequestBody ReadingPassageRequestDTO request
     ) {
         ReadingPassageResponseDTO updated = readingListeningService.updateReadingPassage(id, request);
         return ResponseEntity.ok(ApiResponse.<ReadingPassageResponseDTO>builder()

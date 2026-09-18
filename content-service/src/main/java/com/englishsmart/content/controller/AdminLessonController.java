@@ -30,7 +30,7 @@ public class AdminLessonController {
 
     @Operation(summary = "Sinh nội dung bài học tự động bằng Google Gemini AI")
     @PostMapping("/generate-ai")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> generateLessonWithAi(@RequestBody AiLessonPromptRequest request) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> generateLessonWithAi(@jakarta.validation.Valid @RequestBody AiLessonPromptRequest request) {
         log.info("API /admin/lessons/generate-ai gọi với prompt: {}", request.getPrompt());
         Map<String, Object> result = geminiAiService.generateLessonBlocks(
                 request.getPrompt(),
@@ -68,7 +68,7 @@ public class AdminLessonController {
 
     @Operation(summary = "Tạo bài học mới")
     @PostMapping
-    public ResponseEntity<ApiResponse<LessonResponseDTO>> createLesson(@RequestBody LessonRequestDTO request) {
+    public ResponseEntity<ApiResponse<LessonResponseDTO>> createLesson(@jakarta.validation.Valid @RequestBody LessonRequestDTO request) {
         LessonResponseDTO created = lessonService.createLesson(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.<LessonResponseDTO>builder()
                 .status(HttpStatus.CREATED.value())
@@ -81,7 +81,7 @@ public class AdminLessonController {
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<LessonResponseDTO>> updateLesson(
             @PathVariable("id") Long id,
-            @RequestBody LessonRequestDTO request
+            @jakarta.validation.Valid @RequestBody LessonRequestDTO request
     ) {
         LessonResponseDTO updated = lessonService.updateLesson(id, request);
         return ResponseEntity.ok(ApiResponse.<LessonResponseDTO>builder()
