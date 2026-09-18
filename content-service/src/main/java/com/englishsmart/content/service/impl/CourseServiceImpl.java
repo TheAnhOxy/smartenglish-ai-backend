@@ -148,21 +148,21 @@ public class CourseServiceImpl implements CourseService {
     }
 
     private LessonResponseDTO mapToLessonResponse(Lesson l, Course course) {
-        return LessonResponseDTO.builder()
-                .id(l.getId())
-                .courseId(course.getId())
-                .courseTitleVi(course.getTitleVi())
-                .courseTitleEn(course.getTitleEn())
-                .titleVi(l.getTitleVi())
-                .titleEn(l.getTitleEn())
-                .lessonType(l.getLessonType())
-                .position(l.getPosition())
-                .contentBlocks(l.getContentBlocks())
-                .vocabWordIds(l.getVocabWordIds())
-                .xpReward(l.getXpReward() != null ? l.getXpReward() : 30)
-                .prerequisiteLessonId(l.getPrerequisiteLesson() != null ? l.getPrerequisiteLesson().getId() : null)
-                .estimatedMin(l.getEstimatedMin() != null ? l.getEstimatedMin() : 10)
-                .isFreePreview(l.getIsFreePreview())
-                .build();
+        LessonResponseDTO dto = modelMapper.map(l, LessonResponseDTO.class);
+        if (course != null) {
+            dto.setCourseId(course.getId());
+            dto.setCourseTitleVi(course.getTitleVi());
+            dto.setCourseTitleEn(course.getTitleEn());
+        }
+        if (l.getPrerequisiteLesson() != null) {
+            dto.setPrerequisiteLessonId(l.getPrerequisiteLesson().getId());
+        }
+        if (dto.getXpReward() == null) {
+            dto.setXpReward(30);
+        }
+        if (dto.getEstimatedMin() == null) {
+            dto.setEstimatedMin((short) 10);
+        }
+        return dto;
     }
 }
