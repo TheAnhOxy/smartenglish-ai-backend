@@ -1,0 +1,28 @@
+﻿# Git
+.git
+.gitignore
+
+# IDE files
+.idea
+*.iml
+.vscode
+
+# Maven target (chỉ cần src/, pom.xml, .mvn/)
+target/
+
+# Docker files
+Dockerfile
+.dockerignore
+docker-compose.yml
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Test reports
+**/*-tests.xml
+**/*-test.xml
