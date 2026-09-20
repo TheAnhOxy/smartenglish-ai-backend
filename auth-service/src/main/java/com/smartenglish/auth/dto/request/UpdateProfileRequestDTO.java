@@ -16,4 +16,9 @@ public class UpdateProfileRequestDTO {
     private String phone;
     private String bio;
     private String countryCode;
+    private String username;
+    private String cefrLevel;
+    private String targetGoal;
+    private Short dailyGoalXp;
+    private String uiLanguage;
 }

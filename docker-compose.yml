@@ -136,9 +136,11 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - CONTENT_SERVICE_URL=http://smartenglish-content-service:8082
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
+      - content-service
     networks:
       - smartenglish-net
 

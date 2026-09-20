@@ -39,19 +39,40 @@ public class UserProfileServiceImpl implements UserProfileService {
         User user = findUserById(userId);
 
         if (request.getDisplayName() != null && !request.getDisplayName().isBlank()) {
-            user.setDisplayName(request.getDisplayName());
+            user.setDisplayName(request.getDisplayName().trim());
         }
-        if (request.getAvatarUrl() != null) {
-            user.setAvatarUrl(request.getAvatarUrl());
+        if (request.getAvatarUrl() != null && !request.getAvatarUrl().isBlank()) {
+            user.setAvatarUrl(request.getAvatarUrl().trim());
         }
         if (request.getPhone() != null) {
-            user.setPhone(request.getPhone());
+            user.setPhone(request.getPhone().trim());
         }
         if (request.getBio() != null) {
-            user.setBio(request.getBio());
+            user.setBio(request.getBio().trim());
         }
-        if (request.getCountryCode() != null) {
-            user.setCountryCode(request.getCountryCode());
+        if (request.getCountryCode() != null && !request.getCountryCode().isBlank()) {
+            user.setCountryCode(request.getCountryCode().trim().toUpperCase());
+        }
+        if (request.getUsername() != null && !request.getUsername().isBlank()) {
+            String cleanUsername = request.getUsername().trim();
+            if (!cleanUsername.equalsIgnoreCase(user.getUsername())) {
+                if (userRepository.existsByUsername(cleanUsername)) {
+                    throw new InvalidDataException("Tên người dùng @" + cleanUsername + " đã được sử dụng");
+                }
+                user.setUsername(cleanUsername);
+            }
+        }
+        if (request.getCefrLevel() != null && !request.getCefrLevel().isBlank()) {
+            user.setCefrLevel(request.getCefrLevel().trim().toUpperCase());
+        }
+        if (request.getTargetGoal() != null && !request.getTargetGoal().isBlank()) {
+            user.setTargetGoal(request.getTargetGoal().trim());
+        }
+        if (request.getDailyGoalXp() != null && request.getDailyGoalXp() > 0) {
+            user.setDailyGoalXp(request.getDailyGoalXp());
+        }
+        if (request.getUiLanguage() != null && !request.getUiLanguage().isBlank()) {
+            user.setUiLanguage(request.getUiLanguage().trim().toLowerCase());
         }
 
         user = userRepository.save(user);

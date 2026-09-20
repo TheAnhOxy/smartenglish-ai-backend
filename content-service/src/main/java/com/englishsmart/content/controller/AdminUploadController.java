@@ -20,7 +20,7 @@ import java.util.Map;
 
 @Slf4j
 @RestController
-@RequestMapping({"/admin/upload", "/admin/courses/upload"})
+@RequestMapping({"/admin/upload", "/admin/courses/upload", "/content/upload", "/upload"})
 @CrossOrigin(origins = "*", allowedHeaders = "*")
 @RequiredArgsConstructor
 @Tag(name = "Admin Upload Controller", description = "APIs Quản trị viên upload tài nguyên đa phương tiện (AWS S3 & Cloudflare R2)")
