@@ -30,4 +30,5 @@ public class LessonDetailResponseDTO {
     private List<Map<String, Object>> vocabularyList;
     private List<Map<String, Object>> dialogues;
     private List<Map<String, Object>> practiceQuestions;
+    private List<Map<String, Object>> videos;
 }

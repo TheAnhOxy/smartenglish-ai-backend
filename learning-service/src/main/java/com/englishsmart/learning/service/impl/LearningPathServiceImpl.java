@@ -244,35 +244,70 @@ public class LearningPathServiceImpl implements LearningPathService {
             List<Map<String, Object>> vocabularyList = new ArrayList<>();
             List<Map<String, Object>> dialogues = new ArrayList<>();
             List<Map<String, Object>> practiceQuestions = new ArrayList<>();
+            List<Map<String, Object>> videos = new ArrayList<>();
             String theorySummary = "";
 
             if (lessonData.getContentBlocks() != null) {
                 try {
-                    List<Map<String, Object>> blocks;
-                    if (lessonData.getContentBlocks() instanceof List) {
-                        blocks = (List<Map<String, Object>>) lessonData.getContentBlocks();
+                    List<Map<String, Object>> blocks = new ArrayList<>();
+                    Object rawBlocks = lessonData.getContentBlocks();
+                    if (rawBlocks instanceof List) {
+                        blocks = (List<Map<String, Object>>) rawBlocks;
+                    } else if (rawBlocks instanceof String) {
+                        String strBlocks = (String) rawBlocks;
+                        if (!strBlocks.isBlank()) {
+                            blocks = objectMapper.readValue(strBlocks, new TypeReference<List<Map<String, Object>>>() {});
+                        }
                     } else {
-                        String jsonStr = objectMapper.writeValueAsString(lessonData.getContentBlocks());
+                        String jsonStr = objectMapper.writeValueAsString(rawBlocks);
                         blocks = objectMapper.readValue(jsonStr, new TypeReference<List<Map<String, Object>>>() {});
                     }
 
                     for (Map<String, Object> block : blocks) {
                         String type = (String) block.get("type");
-                        if ("theory".equals(type)) {
+                        if ("theory".equals(type) || "grammar".equals(type)) {
                             theorySummary = (String) block.get("content");
-                            grammarNotes.add(block);
+                            Map<String, Object> note = new HashMap<>(block);
+                            if (note.get("explanation") == null && note.get("content") != null) {
+                                note.put("explanation", note.get("content"));
+                            }
+                            grammarNotes.add(note);
                         } else if ("vocabulary".equals(type)) {
                             Object items = block.get("items");
                             if (items instanceof List) {
                                 vocabularyList.addAll((List<Map<String, Object>>) items);
                             }
                         } else if ("dialogue".equals(type)) {
-                            dialogues.add(block);
+                            Object lines = block.get("lines");
+                            if (lines instanceof List) {
+                                for (Object lineObj : (List<?>) lines) {
+                                    if (lineObj instanceof Map) {
+                                        Map<String, Object> lineMap = (Map<String, Object>) lineObj;
+                                        Map<String, Object> turn = new HashMap<>();
+                                        turn.put("speaker", lineMap.getOrDefault("speaker", "A"));
+                                        turn.put("textEn", lineMap.getOrDefault("text", lineMap.get("textEn")));
+                                        turn.put("textVi", lineMap.getOrDefault("translation", lineMap.get("textVi")));
+                                        dialogues.add(turn);
+                                    }
+                                }
+                            } else {
+                                dialogues.add(block);
+                            }
                         } else if ("quiz".equals(type)) {
                             Object qs = block.get("questions");
                             if (qs instanceof List) {
-                                practiceQuestions.addAll((List<Map<String, Object>>) qs);
+                                for (Object qObj : (List<?>) qs) {
+                                    if (qObj instanceof Map) {
+                                        Map<String, Object> qMap = (Map<String, Object>) qObj;
+                                        Map<String, Object> question = new HashMap<>(qMap);
+                                        question.put("questionText", qMap.getOrDefault("question", qMap.get("questionText")));
+                                        question.put("explanationVi", qMap.getOrDefault("explanation", qMap.get("explanationVi")));
+                                        practiceQuestions.add(question);
+                                    }
+                                }
                             }
+                        } else if ("video".equals(type)) {
+                            videos.add(block);
                         }
                     }
                 } catch (Exception e) {
@@ -291,11 +326,12 @@ public class LearningPathServiceImpl implements LearningPathService {
                     .xpReward(lessonData.getXpReward() != null ? lessonData.getXpReward() : 30)
                     .estimatedMin(lessonData.getEstimatedMin() != null ? lessonData.getEstimatedMin().intValue() : 10)
                     .isCompleted(isCompleted)
-                    .summaryVi(!theorySummary.isEmpty() ? theorySummary : "Bài học luyện tập cấu trúc ngữ pháp và từ vựng thông dụng.")
+                    .summaryVi(theorySummary != null && !theorySummary.isEmpty() ? theorySummary : "Bài học luyện tập cấu trúc ngữ pháp và từ vựng thông dụng.")
                     .grammarNotes(grammarNotes)
                     .vocabularyList(vocabularyList)
                     .dialogues(dialogues)
                     .practiceQuestions(practiceQuestions)
+                    .videos(videos)
                     .build();
         }
 
@@ -316,6 +352,7 @@ public class LearningPathServiceImpl implements LearningPathService {
                 .vocabularyList(List.of())
                 .dialogues(List.of())
                 .practiceQuestions(List.of())
+                .videos(List.of())
                 .build();
     }
 
@@ -323,27 +360,14 @@ public class LearningPathServiceImpl implements LearningPathService {
     @Transactional
     public LessonCompletionResponseDTO completeLesson(Long userId, String lessonId) {
         long numericId = parseLessonNumber(lessonId);
-        int xpEarned = 30;
-        int coinsEarned = 10;
-
         log.info("Ghi nhận hoàn thành bài học vào CSDL PostgreSQL cho userId={}, lessonId={} (numeric={})", userId, lessonId, numericId);
 
-        // 1. Lưu tiến độ vào bảng learning.lesson_progress
-        LessonProgress progress = lessonProgressRepository.findByUserIdAndLessonId(userId, numericId)
-                .orElse(LessonProgress.builder()
-                        .userId(userId)
-                        .lessonId(numericId)
-                        .startedAt(OffsetDateTime.now().minusMinutes(10))
-                        .build());
+        // 1. Kiểm tra xem người dùng đã từng hoàn thành bài này chưa trong CSDL PostgreSQL
+        Optional<LessonProgress> existingProgressOpt = lessonProgressRepository.findByUserIdAndLessonId(userId, numericId);
+        boolean isAlreadyCompleted = existingProgressOpt.isPresent() &&
+                existingProgressOpt.get().getStatus() == LessonProgressStatus.COMPLETED;
 
-        progress.setStatus(LessonProgressStatus.COMPLETED);
-        progress.setProgressPct(BigDecimal.valueOf(100.0));
-        progress.setScore(BigDecimal.valueOf(95.0));
-        progress.setCompletedAt(OffsetDateTime.now());
-        progress.setXpEarned(xpEarned);
-        lessonProgressRepository.save(progress);
-
-        // 2. Cập nhật chỉ số người học trong bảng learning.user_stats
+        // 2. Lấy UserStat hiện tại
         UserStat stat = userStatRepository.findById(userId)
                 .orElse(UserStat.builder()
                         .userId(userId)
@@ -361,6 +385,57 @@ public class LearningPathServiceImpl implements LearningPathService {
                         .longestSessionMin(15)
                         .build());
 
+        // Nếu đã hoàn thành trước đó rồi: KHÔNG cộng thêm XP và Coin, chỉ cập nhật thời gian hoàn thành
+        if (isAlreadyCompleted) {
+            log.info("User {} đã hoàn thành bài học {} trước đó. Giữ nguyên XP và Coin, không cộng thêm.", userId, numericId);
+            LessonProgress progress = existingProgressOpt.get();
+            progress.setProgressPct(BigDecimal.valueOf(100.0));
+            progress.setCompletedAt(OffsetDateTime.now());
+            lessonProgressRepository.save(progress);
+
+            long totalXp = stat.getXpTotal() != null ? stat.getXpTotal() : 0L;
+            int level = stat.getLevel() != null ? stat.getLevel() : 1;
+
+            return LessonCompletionResponseDTO.builder()
+                    .lessonId(lessonId)
+                    .isCompleted(true)
+                    .xpEarned(0)
+                    .newTotalXp(totalXp)
+                    .newLevel(level)
+                    .coinsEarned(0)
+                    .streakCurrent(stat.getStreakCurrent() != null ? stat.getStreakCurrent() : 1)
+                    .congratulationMessage("Bạn đã hoàn thành bài học này trước đó rồi! Hãy tiếp tục ôn tập và mở khóa các bài học tiếp theo.")
+                    .build();
+        }
+
+        // 3. Lần đầu hoàn thành bài học:
+        // Lấy đúng số XP cấu hình của bài học từ content-service
+        int xpEarned = 30;
+        try {
+            ClientApiResponse<LessonClientDTO> lessonRes = contentServiceClient.getLessonById(numericId);
+            if (lessonRes != null && lessonRes.getData() != null && lessonRes.getData().getXpReward() != null) {
+                xpEarned = lessonRes.getData().getXpReward();
+            }
+        } catch (Exception e) {
+            log.warn("Không thể lấy XP từ contentServiceClient cho lesson {}: {}", numericId, e.getMessage());
+        }
+        int coinsEarned = Math.max(10, xpEarned / 3);
+
+        // Lưu tiến độ hoàn thành vào learning.lesson_progress
+        LessonProgress progress = existingProgressOpt.orElse(LessonProgress.builder()
+                .userId(userId)
+                .lessonId(numericId)
+                .startedAt(OffsetDateTime.now().minusMinutes(10))
+                .build());
+
+        progress.setStatus(LessonProgressStatus.COMPLETED);
+        progress.setProgressPct(BigDecimal.valueOf(100.0));
+        progress.setScore(BigDecimal.valueOf(95.0));
+        progress.setCompletedAt(OffsetDateTime.now());
+        progress.setXpEarned(xpEarned);
+        lessonProgressRepository.save(progress);
+
+        // 4. Cộng dồn XP và Coin vào learning.user_stats
         long newTotalXp = (stat.getXpTotal() != null ? stat.getXpTotal() : 0L) + xpEarned;
         int newWeekXp = (stat.getXpThisWeek() != null ? stat.getXpThisWeek() : 0) + xpEarned;
         int newCoins = (stat.getCoins() != null ? stat.getCoins() : 0) + coinsEarned;
@@ -372,7 +447,7 @@ public class LearningPathServiceImpl implements LearningPathService {
         stat.setLevel(newLevel);
         userStatRepository.save(stat);
 
-        // 3. Phát sự kiện Kafka lesson-completed-topic
+        // 5. Phát sự kiện Kafka lesson-completed-topic
         try {
             LessonCompletedEvent event = LessonCompletedEvent.builder()
                     .userId(userId)
@@ -420,11 +495,16 @@ public class LearningPathServiceImpl implements LearningPathService {
                         .titleEn("Chapter 1: Daily Conversation & Life")
                         .descriptionVi("Lộ trình nền tảng giúp bạn tự tin chào hỏi, giới thiệu bản thân và giao tiếp trong các tình huống thường ngày.")
                         .isPremium(false)
+                        .totalLessons(8)
                         .lessons(List.of(
                                 LessonClientDTO.builder().id(1L).position((short) 1).titleVi("Unit 1: Chào Hỏi & Giới Thiệu Bản Thân").titleEn("Greetings & Self-Introduction").xpReward(30).isFreePreview(true).build(),
                                 LessonClientDTO.builder().id(2L).position((short) 2).titleVi("Unit 2: Gia Đình & Bạn Bè").titleEn("Family & Friends").xpReward(30).isFreePreview(true).build(),
                                 LessonClientDTO.builder().id(3L).position((short) 3).titleVi("Unit 3: Mua Sắm & Giá Cả").titleEn("Shopping & Bargaining").xpReward(30).isFreePreview(true).build(),
-                                LessonClientDTO.builder().id(4L).position((short) 4).titleVi("Unit 4: Đi Lại & Hỏi Đường").titleEn("Directions & Getting Around").xpReward(35).isFreePreview(true).build()
+                                LessonClientDTO.builder().id(4L).position((short) 4).titleVi("Unit 4: Đi Lại & Hỏi Đường").titleEn("Directions & Getting Around").xpReward(35).isFreePreview(true).build(),
+                                LessonClientDTO.builder().id(14L).position((short) 5).titleVi("Unit 5: Phỏng Vấn Xin Việc Thành Công").titleEn("Job Interview Success").xpReward(40).isFreePreview(false).build(),
+                                LessonClientDTO.builder().id(15L).position((short) 6).titleVi("Unit 6: Mở Rộng Từ Vựng & Kỹ Năng Tổng Hợp").titleEn("Vocabulary Expansion & Mixed Skills").xpReward(50).isFreePreview(true).build(),
+                                LessonClientDTO.builder().id(20L).position((short) 7).titleVi("Unit 7: Video & Luyện Phản Xạ Nâng Cao").titleEn("Video & Advanced Fluency").xpReward(100).isFreePreview(true).build(),
+                                LessonClientDTO.builder().id(21L).position((short) 8).titleVi("Unit 8: Video & Đánh Giá Tổng Hợp").titleEn("Video & Comprehensive Review").xpReward(30).isFreePreview(false).build()
                         ))
                         .build(),
                 CourseTreeClientDTO.builder()
@@ -434,11 +514,55 @@ public class LearningPathServiceImpl implements LearningPathService {
                         .titleEn("Chapter 2: Workplace & Business English")
                         .descriptionVi("Nâng cao kỹ năng làm việc trong môi trường quốc tế, phỏng vấn, viết email và đàm phán.")
                         .isPremium(false)
+                        .totalLessons(5)
                         .lessons(List.of(
                                 LessonClientDTO.builder().id(5L).position((short) 1).titleVi("Unit 5: Phỏng Vấn & CV").titleEn("Job Interview & Resume").xpReward(40).isFreePreview(true).build(),
                                 LessonClientDTO.builder().id(6L).position((short) 2).titleVi("Unit 6: Họp & Thuyết Trình").titleEn("Meetings & Presentations").xpReward(40).isFreePreview(true).build(),
                                 LessonClientDTO.builder().id(7L).position((short) 3).titleVi("Unit 7: Soạn Thảo Email Chuyên Nghiệp").titleEn("Professional Email Writing").xpReward(45).isFreePreview(false).build(),
-                                LessonClientDTO.builder().id(8L).position((short) 4).titleVi("Unit 8: Đàm Phán & Hợp Đồng").titleEn("Negotiation & Contracts").xpReward(50).isFreePreview(false).build()
+                                LessonClientDTO.builder().id(8L).position((short) 4).titleVi("Unit 8: Đàm Phán & Hợp Đồng").titleEn("Negotiation & Contracts").xpReward(50).isFreePreview(false).build(),
+                                LessonClientDTO.builder().id(14L).position((short) 5).titleVi("Unit 5: Từ Vựng Về Môi Trường").titleEn("Environmental Vocabulary").xpReward(40).isFreePreview(true).build()
+                        ))
+                        .build(),
+                CourseTreeClientDTO.builder()
+                        .id(3L)
+                        .chapterNumber(3)
+                        .titleVi("Chương 3: Du Lịch & Khám Phá Thế Giới")
+                        .titleEn("Chapter 3: Travel & Global Exploration")
+                        .descriptionVi("Tự tin xách ba lô đi khắp thế giới với vốn từ vựng sân bay, khách sạn, nhà hàng và giải quyết sự cố.")
+                        .isPremium(false)
+                        .totalLessons(3)
+                        .lessons(List.of(
+                                LessonClientDTO.builder().id(9L).position((short) 1).titleVi("Unit 9: Sân Bay & Thủ Tục Nhập Cảnh").titleEn("Airport & Immigration").xpReward(40).isFreePreview(true).build(),
+                                LessonClientDTO.builder().id(10L).position((short) 2).titleVi("Unit 10: Khách Sạn & Đặt Phòng").titleEn("Hotel & Booking").xpReward(40).isFreePreview(true).build(),
+                                LessonClientDTO.builder().id(11L).position((short) 3).titleVi("Unit 11: Nhà Hàng & Ẩm Thực").titleEn("Restaurant & Dining").xpReward(40).isFreePreview(true).build()
+                        ))
+                        .build(),
+                CourseTreeClientDTO.builder()
+                        .id(4L)
+                        .chapterNumber(4)
+                        .titleVi("Chương 4: Chinh Phục Kỳ Thi & Học Thuật")
+                        .titleEn("Chapter 4: Academic & Exam Mastery")
+                        .descriptionVi("Luyện tư duy phản biện, tranh luận chuyên sâu và cấu trúc câu phức tạp cho mục tiêu IELTS 7.0+.")
+                        .isPremium(true)
+                        .totalLessons(2)
+                        .lessons(List.of(
+                                LessonClientDTO.builder().id(12L).position((short) 1).titleVi("Unit 12: Kỹ Năng Tư Duy Phản Biện").titleEn("Critical Thinking in English").xpReward(50).isFreePreview(false).build(),
+                                LessonClientDTO.builder().id(13L).position((short) 2).titleVi("Unit 13: Thảo Luận & Tranh Luận Chuyên Sâu").titleEn("Academic Debates & Arguments").xpReward(50).isFreePreview(false).build()
+                        ))
+                        .build(),
+                CourseTreeClientDTO.builder()
+                        .id(5L)
+                        .chapterNumber(5)
+                        .titleVi("Chương 5: Cuộc sống lành mạnh")
+                        .titleEn("Chapter 5: Healthy Lifestyle")
+                        .descriptionVi("Khám phá các khía cạnh của cuộc sống lành mạnh, từ chế độ ăn uống đến tập luyện và tinh thần.")
+                        .isPremium(true)
+                        .totalLessons(4)
+                        .lessons(List.of(
+                                LessonClientDTO.builder().id(16L).position((short) 1).titleVi("Unit 1: Khởi động & Từ vựng căn bản về Sức khỏe").titleEn("Warm-up & Health Basics").xpReward(30).isFreePreview(true).build(),
+                                LessonClientDTO.builder().id(17L).position((short) 2).titleVi("Unit 2: Luyện Nghe & Đàm Thoại về Thói quen Lành mạnh").titleEn("Listening & Daily Healthy Habits").xpReward(30).isFreePreview(true).build(),
+                                LessonClientDTO.builder().id(18L).position((short) 3).titleVi("Unit 3: Đọc hiểu & Ứng dụng Thực Tế về Lợi ích Sức khỏe").titleEn("Reading & Practical Health Benefits").xpReward(30).isFreePreview(false).build(),
+                                LessonClientDTO.builder().id(19L).position((short) 4).titleVi("Unit 4: Luyện Nói AI & Đánh Giá Tổng Hợp về Lối sống").titleEn("AI Speaking Practice & Lifestyle Review").xpReward(30).isFreePreview(false).build()
                         ))
                         .build()
         );
