@@ -18,6 +18,7 @@ import com.englishsmart.aipractice.service.GeminiChatService;
 import com.englishsmart.aipractice.service.SpeakingPracticeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +37,7 @@ public class SpeakingPracticeServiceImpl implements SpeakingPracticeService {
     private final RoleplaySessionRepository roleplaySessionRepository;
     private final AiPracticeConverter aiPracticeConverter;
     private final GeminiChatService geminiChatService;
+    private final ModelMapper modelMapper;
 
     @Override
     @Transactional
@@ -149,5 +151,94 @@ public class SpeakingPracticeServiceImpl implements SpeakingPracticeService {
             "3. Keep replies concise (2-4 sentences).",
             "4. Gently correct learner's English if there are errors, then continue the scenario."
         );
+    }
+
+    // ================= ADMIN SCENARIO APIS =================
+
+    @Override
+    @Transactional(readOnly = true)
+    public org.springframework.data.domain.Page<RoleplayScenarioResponseDTO> getAdminScenarios(
+            String cefrLevel, String category, String search, org.springframework.data.domain.Pageable pageable) {
+        log.info("Admin lấy danh sách kịch bản Speaking: level='{}', category='{}', search='{}'", cefrLevel, category, search);
+        org.springframework.data.domain.Page<RoleplayScenario> page = roleplayScenarioRepository.findScenariosWithFilter(cefrLevel, category, search, pageable);
+        return page.map(aiPracticeConverter::toRoleplayScenarioResponse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RoleplayScenarioResponseDTO getScenarioById(Long id) {
+        RoleplayScenario scenario = roleplayScenarioRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy kịch bản với ID: " + id));
+        return aiPracticeConverter.toRoleplayScenarioResponse(scenario);
+    }
+
+    @Override
+    @Transactional
+    public RoleplayScenarioResponseDTO createScenario(com.englishsmart.aipractice.dto.request.RoleplayScenarioRequestDTO request) {
+        log.info("Admin tạo kịch bản Speaking mới: {}", request.getTitleEn());
+        RoleplayScenario scenario = modelMapper.map(request, RoleplayScenario.class);
+        if (scenario.getCategory() == null || scenario.getCategory().isBlank()) {
+            scenario.setCategory("Giao tiếp");
+        }
+        if (scenario.getCefrLevel() != null) {
+            scenario.setCefrLevel(scenario.getCefrLevel().toUpperCase());
+        } else {
+            scenario.setCefrLevel("B1");
+        }
+        if ((scenario.getAiPersona() == null || scenario.getAiPersona().isBlank()) && scenario.getPartnerName() != null) {
+            scenario.setAiPersona(scenario.getPartnerName());
+        }
+        if (scenario.getDefaultVoice() == null) {
+            scenario.setDefaultVoice("us_harper");
+        }
+        if (scenario.getDefaultSpeed() == null) {
+            scenario.setDefaultSpeed("normal");
+        }
+        if (scenario.getAllowAutoEnd() == null) {
+            scenario.setAllowAutoEnd(true);
+        }
+        if (scenario.getIsPublished() == null) {
+            scenario.setIsPublished(true);
+        }
+        if (scenario.getIsPremium() == null) {
+            scenario.setIsPremium(false);
+        }
+
+        scenario = roleplayScenarioRepository.save(scenario);
+        return aiPracticeConverter.toRoleplayScenarioResponse(scenario);
+    }
+
+    @Override
+    @Transactional
+    public RoleplayScenarioResponseDTO updateScenario(Long id, com.englishsmart.aipractice.dto.request.RoleplayScenarioRequestDTO request) {
+        log.info("Admin cập nhật kịch bản Speaking ID: {}", id);
+        RoleplayScenario scenario = roleplayScenarioRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy kịch bản với ID: " + id));
+
+        modelMapper.map(request, scenario);
+        if (request.getCefrLevel() != null) {
+            scenario.setCefrLevel(request.getCefrLevel().toUpperCase());
+        }
+        if (request.getPartnerName() != null && (scenario.getAiPersona() == null || scenario.getAiPersona().isBlank())) {
+            scenario.setAiPersona(request.getPartnerName());
+        }
+
+        scenario = roleplayScenarioRepository.save(scenario);
+        return aiPracticeConverter.toRoleplayScenarioResponse(scenario);
+    }
+
+    @Override
+    @Transactional
+    public void deleteScenario(Long id) {
+        log.info("Admin xóa kịch bản Speaking ID: {}", id);
+        RoleplayScenario scenario = roleplayScenarioRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy kịch bản với ID: " + id));
+        roleplayScenarioRepository.delete(scenario);
+    }
+
+    @Override
+    public Map<String, Object> generateScenarioWithAi(com.englishsmart.aipractice.dto.request.AiGenerateScenarioRequestDTO request) {
+        log.info("Trợ lý AI Gemini sinh kịch bản cho topic: '{}', level: '{}'", request.getTopicPrompt(), request.getCefrLevel());
+        return geminiChatService.generateRoleplayScenario(request.getTopicPrompt(), request.getCefrLevel(), request.getCategory());
     }
 }
