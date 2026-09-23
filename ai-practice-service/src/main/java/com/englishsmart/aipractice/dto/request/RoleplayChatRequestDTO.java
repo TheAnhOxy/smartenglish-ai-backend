@@ -22,4 +22,6 @@ public class RoleplayChatRequestDTO {
     private String userText;
 
     private String userAudioBase64;
+
+    private Boolean isPremium;
 }

@@ -47,3 +47,8 @@ springdoc:
     path: /v3/api-docs
   swagger-ui:
     path: /swagger-ui.html
+
+# Cấu hình JWT & Thời gian sống token
+jwt:
+  secret: ${JWT_SECRET:SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
+  expiration-ms: ${JWT_EXPIRATION_MS:86400000} # 24 giờ (86.400.000 ms = 86400 giây)

@@ -64,4 +64,19 @@ public class SpeakingPracticeController {
                 .data(response)
                 .build());
     }
+
+    @Operation(summary = "Lấy hạn mức lượt chat luyện nói AI hôm nay (20 lượt/ngày cho Free)")
+    @GetMapping("/roleplay/quota")
+    public ResponseEntity<ApiResponse> getRoleplayQuota(
+            @RequestParam(defaultValue = "1") Long userId,
+            @RequestParam(defaultValue = "false") Boolean isPremium
+    ) {
+        var quota = speakingPracticeService.getRoleplayQuota(userId, isPremium);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy thông tin hạn mức luyện nói thành công")
+                .data(quota)
+                .build());
+    }
 }
+
