@@ -4,12 +4,15 @@ import com.englishsmart.aipractice.converter.AiPracticeConverter;
 import com.englishsmart.aipractice.dto.request.PronunciationEvaluateRequestDTO;
 import com.englishsmart.aipractice.dto.request.RoleplayChatRequestDTO;
 import com.englishsmart.aipractice.dto.response.PronunciationResultResponseDTO;
+import com.englishsmart.aipractice.dto.response.RoleplayQuotaResponseDTO;
 import com.englishsmart.aipractice.dto.response.RoleplayChatResponseDTO;
+
 import com.englishsmart.aipractice.dto.response.RoleplayScenarioResponseDTO;
 import com.englishsmart.aipractice.entity.PronunciationSession;
 import com.englishsmart.aipractice.entity.RoleplayScenario;
 import com.englishsmart.aipractice.entity.RoleplaySession;
 import com.englishsmart.aipractice.enums.SpeakingSessionType;
+import com.englishsmart.aipractice.exception.ForBiddenException;
 import com.englishsmart.aipractice.exception.ResourceNotFoundException;
 import com.englishsmart.aipractice.repository.PronunciationSessionRepository;
 import com.englishsmart.aipractice.repository.RoleplayScenarioRepository;
@@ -23,9 +26,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
+
 
 @Slf4j
 @Service
@@ -96,10 +103,36 @@ public class SpeakingPracticeServiceImpl implements SpeakingPracticeService {
                 .collect(Collectors.toList());
     }
 
+    public static final int MAX_FREE_DAILY_CHAT_TURNS = 20;
+    private final ConcurrentHashMap<String, AtomicInteger> dailySpeakingChatCounts = new ConcurrentHashMap<>();
+
+    private String getDailyKey(Long userId) {
+        return (userId != null ? userId : 1L) + ":" + LocalDate.now();
+    }
+
+    private int getDailyChatCount(Long userId) {
+        String key = getDailyKey(userId);
+        return dailySpeakingChatCounts.computeIfAbsent(key, k -> new AtomicInteger(0)).get();
+    }
+
+    private int incrementDailyChatCount(Long userId) {
+        String key = getDailyKey(userId);
+        return dailySpeakingChatCounts.computeIfAbsent(key, k -> new AtomicInteger(0)).incrementAndGet();
+    }
+
     @Override
     @Transactional
     public RoleplayChatResponseDTO chatRoleplayTurn(Long userId, RoleplayChatRequestDTO request) {
         log.info("Luyện thoại AI Roleplay với scenarioId: {} cho userId: {}", request.getScenarioId(), userId);
+
+        boolean isPremium = Boolean.TRUE.equals(request.getIsPremium());
+        int currentUsed = getDailyChatCount(userId);
+
+        // Giới hạn người dùng Free chỉ được dùng tối đa 20 lượt chat AI / ngày cho tất cả các bài
+        if (!isPremium && currentUsed >= MAX_FREE_DAILY_CHAT_TURNS) {
+            log.warn("UserId {} đã dùng hết {} lượt chat AI luyện nói miễn phí trong ngày", userId, MAX_FREE_DAILY_CHAT_TURNS);
+            throw new ForBiddenException("Bạn đã dùng hết 20 lượt chat AI luyện nói miễn phí trong ngày (áp dụng cho tất cả bài học). Hãy nâng cấp Premium để đàm thoại không giới hạn!");
+        }
 
         RoleplayScenario scenario = roleplayScenarioRepository.findById(request.getScenarioId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy kịch bản AI Roleplay với ID: " + request.getScenarioId()));
@@ -137,8 +170,30 @@ public class SpeakingPracticeServiceImpl implements SpeakingPracticeService {
                     : "Thank you for your message! How can I help you today?";
         }
 
-        return aiPracticeConverter.toRoleplayChatResponse(session, aiResponseText);
+        int updatedUsed = isPremium ? currentUsed : incrementDailyChatCount(userId);
+        RoleplayChatResponseDTO response = aiPracticeConverter.toRoleplayChatResponse(session, aiResponseText);
+        response.setDailyLimit(isPremium ? 9999 : MAX_FREE_DAILY_CHAT_TURNS);
+        response.setUsedDailyChats(updatedUsed);
+        response.setRemainingDailyChats(isPremium ? 9999 : Math.max(0, MAX_FREE_DAILY_CHAT_TURNS - updatedUsed));
+        return response;
     }
+
+    @Override
+    public RoleplayQuotaResponseDTO getRoleplayQuota(Long userId, Boolean isPremium) {
+        boolean premium = Boolean.TRUE.equals(isPremium);
+        int used = getDailyChatCount(userId);
+        int limit = premium ? 9999 : MAX_FREE_DAILY_CHAT_TURNS;
+        int remaining = premium ? 9999 : Math.max(0, limit - used);
+
+        return RoleplayQuotaResponseDTO.builder()
+                .userId(userId)
+                .dailyLimit(limit)
+                .usedDailyChats(used)
+                .remainingDailyChats(remaining)
+                .isPremium(premium)
+                .build();
+    }
+
 
     private String buildRoleplaySystemInstruction(RoleplayScenario scenario) {
         return String.join("\n",

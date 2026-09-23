@@ -19,7 +19,25 @@ class PronunciationEvaluateRequest(BaseModel):
 class RoleplayChatRequest(BaseModel):
     scenarioId: int
     userMessage: str
+    userText: Optional[str] = None
     history: Optional[List[Dict[str, Any]]] = []
+    isPremium: Optional[bool] = False
+
+# In-memory daily counter keyed by user_id:YYYY-MM-DD
+import datetime
+_DAILY_CHAT_COUNTS = {}
+
+def _get_daily_key(user_id: int) -> str:
+    return f"{user_id}:{datetime.date.today().isoformat()}"
+
+def _get_daily_chats(user_id: int) -> int:
+    return _DAILY_CHAT_COUNTS.get(_get_daily_key(user_id), 0)
+
+def _inc_daily_chats(user_id: int) -> int:
+    key = _get_daily_key(user_id)
+    _DAILY_CHAT_COUNTS[key] = _DAILY_CHAT_COUNTS.get(key, 0) + 1
+    return _DAILY_CHAT_COUNTS[key]
+
 
 @router.post("/pronunciation/evaluate", status_code=status.HTTP_201_CREATED)
 def evaluate_pronunciation(request: PronunciationEvaluateRequest, userId: int = Query(1)):
@@ -110,6 +128,17 @@ def get_roleplay_scenarios(cefrLevel: Optional[str] = None):
 def chat_roleplay_turn(request: RoleplayChatRequest, userId: int = Query(1)):
     logger.info(f"🎭 [Roleplay] scenarioId={request.scenarioId} userId={userId}")
 
+    is_premium = bool(request.isPremium)
+    used_today = _get_daily_chats(userId)
+
+    if not is_premium and used_today >= 20:
+        logger.warning(f"UserId {userId} reached free daily limit of 20 chats")
+        from fastapi import HTTPException
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn đã dùng hết 20 lượt chat AI luyện nói miễn phí trong ngày (áp dụng cho tất cả bài học). Hãy nâng cấp Premium để đàm thoại không giới hạn!"
+        )
+
     scenario_row = execute_query(
         "SELECT * FROM ai_practice.roleplay_scenarios WHERE id = %s;",
         (request.scenarioId,),
@@ -125,18 +154,26 @@ def chat_roleplay_turn(request: RoleplayChatRequest, userId: int = Query(1)):
         "Keep your response natural, short, engaging, and in character. Always end with a question or statement that prompts the learner to reply."
     )
 
+    msg_to_send = request.userText or request.userMessage
     reply = gemini_service.chat(
-        user_message=request.userMessage,
+        user_message=msg_to_send,
         system_instruction=system_instruction,
         history=request.history
     )
+
+    new_used = used_today if is_premium else _inc_daily_chats(userId)
+    daily_limit = 9999 if is_premium else 20
+    remaining = 9999 if is_premium else max(0, daily_limit - new_used)
 
     res = {
         "scenarioId": request.scenarioId,
         "aiPersona": ai_persona,
         "reply": reply or "That sounds interesting! Tell me more about it.",
         "grammarCorrection": None,
-        "betterPhrasing": None
+        "betterPhrasing": None,
+        "dailyLimit": daily_limit,
+        "usedDailyChats": new_used,
+        "remainingDailyChats": remaining
     }
 
     return {
@@ -144,3 +181,22 @@ def chat_roleplay_turn(request: RoleplayChatRequest, userId: int = Query(1)):
         "message": "Phản hồi hội thoại AI Roleplay thành công",
         "data": res
     }
+
+@router.get("/roleplay/quota")
+def get_roleplay_quota(userId: int = Query(1), isPremium: bool = Query(False)):
+    used = _get_daily_chats(userId)
+    limit = 9999 if isPremium else 20
+    remaining = 9999 if isPremium else max(0, limit - used)
+
+    return {
+        "status": 200,
+        "message": "Lấy thông tin hạn mức luyện nói thành công",
+        "data": {
+            "userId": userId,
+            "dailyLimit": limit,
+            "usedDailyChats": used,
+            "remainingDailyChats": remaining,
+            "isPremium": isPremium
+        }
+    }
+

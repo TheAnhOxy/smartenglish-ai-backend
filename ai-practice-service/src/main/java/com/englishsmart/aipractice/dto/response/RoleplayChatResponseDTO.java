@@ -24,4 +24,9 @@ public class RoleplayChatResponseDTO {
     private Integer vocabSuggestions;
     private List<String> feedbackPoints;
     private BigDecimal completionRate;
+
+    // Daily speaking quota fields (max 20 chats/day for free learners across all scenarios)
+    private Integer dailyLimit;
+    private Integer usedDailyChats;
+    private Integer remainingDailyChats;
 }
