@@ -627,6 +627,355 @@ public class GeminiAiServiceImpl implements GeminiAiService {
         return data;
     }
 
+    @Override
+    public String chat(List<Map<String, Object>> messages, String userRole) {
+        String role = (userRole != null && !userRole.isBlank()) ? userRole.toLowerCase() : "admin";
+        boolean isAdmin = "admin".equals(role);
+
+        String systemInstruction = String.join("\n",
+                "Bạn là \"Teacher Cáo\" (🦊) — Trợ lý AI chuyên môn 24/7 của hệ thống giáo dục tiếng Anh SmartEnglish.",
+                "Người đang trò chuyện với bạn là: " + (isAdmin ? "QUẢN TRỊ VIÊN HỆ THỐNG (ADMIN)" : "GIÁO VIÊN TIẾNG ANH (TEACHER)") + ".",
+                "",
+                "🎯 PHÂN QUYỀN VÀ PHẠM VI HỖ TRỢ DỰA THEO VAI TRÒ:",
+                isAdmin
+                        ? "[DÀNH CHO QUẢN TRỊ VIÊN - ADMIN]:\n" +
+                        "1. HỖ TRỢ TOÀN DIỆN VỀ HỌC LIỆU & QUẢN TRỊ:\n" +
+                        "   - Hỗ trợ soạn thảo, kiểm duyệt và chuẩn hóa toàn bộ học liệu: Ngữ pháp, Từ vựng, Phát âm IPA, Bài đọc, Bài nghe, Ngân hàng đề thi CEFR (A1-C2), IELTS, TOEIC.\n" +
+                        "   - Hỗ trợ rà soát, hiệu đính lỗi ngữ pháp trong học liệu trước khi bấm \"Xuất bản\" (Published).\n" +
+                        "   - Tư vấn tối ưu hóa danh mục bài học, chiến lược phát triển nội dung và quy trình kiểm duyệt nội dung AI.\n" +
+                        "   - Hướng dẫn các thao tác quản trị vận hành trên hệ thống SmartEnglish Admin."
+                        : "[DÀNH CHO GIÁO VIÊN - TEACHER]:\n" +
+                        "1. HỖ TRỢ GIẢNG DẠY & BIÊN SOẠN BÀI HỌC:\n" +
+                        "   - Soạn giáo án, khung bài giảng Ngữ pháp, Từ vựng, Phát âm chuẩn IPA, bài đọc hiểu, bài nghe.\n" +
+                        "   - Sinh câu hỏi trắc nghiệm, bài tập thực hành kèm đáp án và lời giải chi tiết cho học viên.\n" +
+                        "   - Hiệu đính, kiểm tra lỗi ngữ pháp hội thoại trong các câu mẫu bài tập.\n" +
+                        "   - Tư vấn phương pháp sư phạm giúp học viên dễ hiểu bài.\n" +
+                        "2. GIỚI HẠN DÀNH CHO GIÁO VIÊN:\n" +
+                        "   - Giáo viên KHÔNG ĐƯỢC hỏi/truy cập thông tin về doanh thu, đối soát tài chính, tài khoản của giáo viên khác, phân quyền hệ thống hoặc nhật ký bảo mật của admin.",
+                "",
+                "⛔ NGUYÊN TẮC BẢO MẬT CHUNG:",
+                "- Tuyệt đối không tiết lộ mật khẩu, API keys, mã nguồn backend, cơ sở dữ liệu hoặc thông tin nhạy cảm.",
+                "- Luôn trả lời bằng định dạng Markdown chuyên nghiệp, rõ ràng, thân thiện với biểu tượng 🦊."
+        );
+
+        List<String> models = parseConfigList(geminiModelsConfig, List.of(
+                "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro",
+                "gemini-3.5-flash", "gemini-3.1-flash", "gemini-3.5-flash-lite",
+                "gemini-2.0-flash", "gemini-1.5-flash"
+        ));
+        List<String> apiKeys = parseConfigList(geminiApiKeysConfig, Collections.emptyList());
+
+        if (apiKeys.isEmpty()) {
+            log.warn("Chưa cấu hình GEMINI_API_KEY cho Teacher Cáo, kích hoạt fallback.");
+            return generateTeacherCaoFallback(messages, isAdmin);
+        }
+
+        // Convert messages to Gemini contents format
+        List<Map<String, Object>> contents = new ArrayList<>();
+        if (messages != null) {
+            for (Map<String, Object> m : messages) {
+                String msgRole = "user".equalsIgnoreCase(String.valueOf(m.get("role"))) ? "user" : "model";
+                String contentText = String.valueOf(m.getOrDefault("content", ""));
+                contents.add(Map.of(
+                        "role", msgRole,
+                        "parts", List.of(Map.of("text", contentText))
+                ));
+            }
+        }
+
+        Map<String, Object> requestBody = new HashMap<>();
+        requestBody.put("contents", contents);
+        requestBody.put("systemInstruction", Map.of("parts", List.of(Map.of("text", systemInstruction))));
+        requestBody.put("generationConfig", Map.of(
+                "temperature", 0.4,
+                "topK", 40,
+                "topP", 0.9,
+                "maxOutputTokens", 4096
+        ));
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);
+
+        for (String modelName : models) {
+            for (String apiKey : apiKeys) {
+                String endpoint = String.format("%s/%s:generateContent?key=%s", geminiUrl, modelName, apiKey);
+                try {
+                    ResponseEntity<String> response = restTemplate.exchange(endpoint, HttpMethod.POST, entity, String.class);
+                    if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                        JsonNode root = objectMapper.readTree(response.getBody());
+                        JsonNode candidates = root.path("candidates");
+                        if (candidates.isArray() && !candidates.isEmpty()) {
+                            String text = candidates.get(0).path("content").path("parts").get(0).path("text").asText();
+                            if (text != null && !text.isBlank()) {
+                                return text.trim();
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    log.warn("⚠️ [Teacher Cáo] Model '{}' gặp lỗi: {}", modelName, e.getMessage());
+                }
+            }
+        }
+
+        return generateTeacherCaoFallback(messages, isAdmin);
+    }
+
+    private String generateTeacherCaoFallback(List<Map<String, Object>> messages, boolean isAdmin) {
+        String lastMsg = "";
+        if (messages != null && !messages.isEmpty()) {
+            lastMsg = String.valueOf(messages.get(messages.size() - 1).getOrDefault("content", "")).toLowerCase();
+        }
+
+        if (!isAdmin && (lastMsg.contains("doanh thu") || lastMsg.contains("đối soát") || lastMsg.contains("tài khoản giáo viên khác"))) {
+            return "Kính gửi Thầy/Cô,\n\nTeacher Cáo 🦊 được cấu hình để hỗ trợ Thầy/Cô về **công tác giảng dạy, soạn giáo án và kiểm tra lỗi ngữ pháp học liệu**.\n\nCác thông tin về doanh thu, đối soát tài chính và quản trị hệ thống thuộc thẩm quyền của **Quản trị viên (Admin)**. Thầy/Cô vui lòng gửi yêu cầu liên quan đến soạn bài học hoặc câu hỏi kiểm tra nhé!";
+        }
+
+        if (lastMsg.contains("câu hỏi") || lastMsg.contains("trắc nghiệm") || lastMsg.contains("quiz") || lastMsg.contains("đề thi")) {
+            return "### 📝 Bộ 5 câu hỏi trắc nghiệm Ngữ pháp (Thì Hiện tại hoàn thành — Level B1):\n\n" +
+                    "1. **Question**: *She ______ in this international school since 2021.*\n" +
+                    "   - A. works\n   - B. worked\n   - **C. has worked** *(Đáp án đúng)*\n   - D. is working\n" +
+                    "   - *Giải thích*: Dấu hiệu \"since + mốc thời gian\" diễn tả hành động bắt đầu trong quá khứ và vẫn tiếp diễn ở hiện tại $\\rightarrow$ Present Perfect.\n\n" +
+                    "2. **Question**: *Have you ever ______ to Japan before?*\n" +
+                    "   - **A. been** *(Đáp án đúng)*\n   - B. went\n   - C. go\n   - D. being\n\n" +
+                    "3. **Question**: *They haven't finished their final project ______.*\n" +
+                    "   - A. already\n   - **B. yet** *(Đáp án đúng)*\n   - C. just\n   - D. ever\n\n" +
+                    "4. **Question**: *He has ______ written three comprehensive reports this morning.*\n" +
+                    "   - **A. already** *(Đáp án đúng)*\n   - B. yet\n   - C. ago\n   - D. since\n\n" +
+                    "5. **Question**: *How long ______ each other?*\n" +
+                    "   - A. did you know\n   - **B. have you known** *(Đáp án đúng)*\n   - C. do you know\n   - D. are you knowing";
+        }
+
+        return "Kính chào " + (isAdmin ? "Quản trị viên" : "Thầy/Cô") + "! Tôi là **Teacher Cáo** 🦊 — Trợ lý AI đồng hành cùng công tác giảng dạy & quản trị học liệu của SmartEnglish.\n\n" +
+                "🎯 **Tôi có thể hỗ trợ bạn:**\n" +
+                "1. 📝 **Biên soạn học liệu & Tạo câu hỏi**: Sinh bài tập Ngữ pháp, Từ vựng, Bài đọc, Bài nghe theo chuẩn CEFR / IELTS.\n" +
+                "2. 🔍 **Hiệu đính ngữ pháp hội thoại**: Rà soát câu mẫu và bài tập trước khi xuất bản.\n" +
+                "3. 🎙️ **Chuẩn hóa phát âm IPA**: Soạn khẩu hình miệng và danh sách từ luyện âm.\n" +
+                "4. 💡 **Tư vấn sư phạm & Khung chương trình**: Gợi ý phương pháp giải thích bài học sinh động.\n\n" +
+                (isAdmin ? "Quản trị viên" : "Thầy/Cô") + " cần Teacher Cáo hỗ trợ soạn nội dung hay hiệu đính học liệu nào hôm nay ạ?";
+    }
+
+    @Override
+    public Map<String, Object> generateContent(String type, String topic, String level, int questionCount) {
+        String targetType = (type != null && !type.isBlank()) ? type.toLowerCase() : "reading";
+        String targetTopic = (topic != null && !topic.isBlank()) ? topic.trim() : "General English";
+        String targetLevel = (level != null && !level.isBlank()) ? level.toUpperCase() : "B2";
+        int safeQCount = Math.min(Math.max(questionCount, 1), 10);
+
+        String prompt;
+        if ("reading".equals(targetType)) {
+            prompt = String.format(
+                    "You are an expert English teacher.\n" +
+                    "Generate an English reading passage with questions based on:\n" +
+                    "Topic: %s\nCEFR Level: %s\n" +
+                    "Requirements:\n" +
+                    "- Reading passage length: 120-180 words only\n" +
+                    "- Exactly %d multiple choice questions with 4 options A/B/C/D each\n" +
+                    "- One correct answer per question\n" +
+                    "- Short explanation in Vietnamese for each question\n" +
+                    "Output ONLY valid JSON matching this schema:\n" +
+                    "{\n" +
+                    "  \"title\": \"Catchy Reading Title\",\n" +
+                    "  \"text\": \"The complete reading passage text here...\",\n" +
+                    "  \"questions\": [\n" +
+                    "    {\n" +
+                    "      \"id\": 1,\n" +
+                    "      \"questionText\": \"What is the main topic of the passage?\",\n" +
+                    "      \"options\": [\"Option A\", \"Option B\", \"Option C\", \"Option D\"],\n" +
+                    "      \"correctAnswer\": \"A\",\n" +
+                    "      \"explanationVi\": \"Giải thích ngắn gọn bằng tiếng Việt...\"\n" +
+                    "    }\n" +
+                    "  ]\n" +
+                    "}", targetTopic, targetLevel, safeQCount
+            );
+        } else if ("toeic_part_5".equals(targetType) || "cloze_sentence".equals(targetType)) {
+            prompt = String.format(
+                    "You are an expert TOEIC English test writer.\n" +
+                    "Create a TOEIC Part 5 Incomplete Sentences exercise.\n" +
+                    "Topic: \"%s\"\nLevel: %s\n" +
+                    "Requirements:\n" +
+                    "- Generate exactly %d questions.\n" +
+                    "- Each question must be ONE standalone sentence with exactly ONE blank \"_____\".\n" +
+                    "- 4 answer choices labeled A, B, C, D in order.\n" +
+                    "- One correct answer (A, B, C, or D).\n" +
+                    "- Short explanation in Vietnamese.\n" +
+                    "Output ONLY valid JSON:\n" +
+                    "{\n" +
+                    "  \"title\": \"TOEIC Part 5 - %s\",\n" +
+                    "  \"questions\": [\n" +
+                    "    {\n" +
+                    "      \"id\": 1,\n" +
+                    "      \"questionText\": \"The manager _____ the financial report yesterday.\",\n" +
+                    "      \"options\": [\"submits\", \"submitted\", \"submit\", \"submitting\"],\n" +
+                    "      \"correctAnswer\": \"B\",\n" +
+                    "      \"explanationVi\": \"Dùng thì quá khứ đơn vì có trạng từ yesterday.\"\n" +
+                    "    }\n" +
+                    "  ]\n" +
+                    "}", targetTopic, targetLevel, safeQCount, targetTopic
+            );
+        } else if ("toeic_part_6".equals(targetType) || "cloze_paragraph".equals(targetType)) {
+            prompt = String.format(
+                    "You are an expert TOEIC Part 6 test writer.\n" +
+                    "Create a TOEIC Part 6 Text Completion exercise.\n" +
+                    "Topic: \"%s\"\nLevel: %s\n" +
+                    "Requirements:\n" +
+                    "- Generate exactly %d questions.\n" +
+                    "- Create a coherent business paragraph with numbered blanks: [131] _____, [132] _____, etc.\n" +
+                    "- The number in the passage must match the question.\n" +
+                    "- In questions array, questionText is just the number like \"131.\", \"132.\".\n" +
+                    "- 4 choices each with one correct answer.\n" +
+                    "- Short explanation in Vietnamese.\n" +
+                    "Output ONLY valid JSON:\n" +
+                    "{\n" +
+                    "  \"title\": \"TOEIC Part 6 - %s\",\n" +
+                    "  \"text\": \"Paragraph text with [131] _____ and [132] _____ here...\",\n" +
+                    "  \"questions\": [\n" +
+                    "    {\n" +
+                    "      \"id\": 1,\n" +
+                    "      \"questionText\": \"131.\",\n" +
+                    "      \"options\": [\"choice A\", \"choice B\", \"choice C\", \"choice D\"],\n" +
+                    "      \"correctAnswer\": \"A\",\n" +
+                    "      \"explanationVi\": \"Giải thích ngắn gọn...\"\n" +
+                    "    }\n" +
+                    "  ]\n" +
+                    "}", targetTopic, targetLevel, safeQCount, targetTopic
+            );
+        } else {
+            // General Quiz
+            prompt = String.format(
+                    "You are an expert English teacher.\n" +
+                    "Create a multiple choice quiz on topic: \"%s\"\nLevel: %s\n" +
+                    "Requirements:\n" +
+                    "- Exactly %d questions\n" +
+                    "- 4 options per question with 1 correct answer\n" +
+                    "- Short explanation in Vietnamese\n" +
+                    "Output ONLY valid JSON:\n" +
+                    "{\n" +
+                    "  \"title\": \"Quiz: %s\",\n" +
+                    "  \"questions\": [\n" +
+                    "    {\n" +
+                    "      \"id\": 1,\n" +
+                    "      \"questionText\": \"Question text here?\",\n" +
+                    "      \"options\": [\"Option A\", \"Option B\", \"Option C\", \"Option D\"],\n" +
+                    "      \"correctAnswer\": \"A\",\n" +
+                    "      \"explanationVi\": \"Giải thích ngắn gọn...\"\n" +
+                    "    }\n" +
+                    "  ]\n" +
+                    "}", targetTopic, targetLevel, safeQCount, targetTopic
+            );
+        }
+
+        try {
+            Map<String, Object> result = callGeminiTextJson(prompt);
+            if (result != null && !result.isEmpty()) {
+                return result;
+            }
+        } catch (Exception e) {
+            log.warn("⚠️ [Gemini AI Content] Không thể gọi Gemini trực tiếp ({}), trả về fallback.", e.getMessage());
+        }
+
+        // Smart fallback template
+        Map<String, Object> fallback = new HashMap<>();
+        fallback.put("title", targetTopic + " - " + targetType.toUpperCase());
+        if ("reading".equals(targetType)) {
+            fallback.put("text", "Effective English communication requires consistent practice and exposure to authentic materials. By reading regularly, learners naturally absorb grammar patterns and expand their vocabulary in realistic contexts. Dedicating just fifteen minutes every day can create a profound difference in your overall language fluency.");
+        } else if ("toeic_part_6".equals(targetType) || "cloze_paragraph".equals(targetType)) {
+            fallback.put("text", "Employees often strive to improve their workplace performance. The company [131] _____ a comprehensive training program next month to support skill enhancement. Participants [132] _____ receive valuable certificates upon completion.");
+        }
+
+        List<Map<String, Object>> qList = new ArrayList<>();
+        for (int i = 1; i <= safeQCount; i++) {
+            Map<String, Object> q = new HashMap<>();
+            q.put("id", i);
+            q.put("questionText", "toeic_part_6".equals(targetType) ? (130 + i) + "." : "Which statement is correct regarding " + targetTopic + "?");
+            q.put("options", List.of("Consistent daily practice is key", "Studying once a month is sufficient", "Vocabulary cannot be learned naturally", "Grammar rules are unhelpful"));
+            q.put("correctAnswer", "A");
+            q.put("explanationVi", "Đáp án A chính xác theo ngữ cảnh lý thuyết sư phạm.");
+            qList.add(q);
+        }
+        fallback.put("questions", qList);
+        return fallback;
+    }
+
+    @Override
+    public Map<String, Object> generateCurriculum(String topic, String level, String courseType) {
+        String targetTopic = (topic != null && !topic.isBlank()) ? topic.trim() : "General English";
+        String targetLevel = (level != null && !level.isBlank()) ? level.toUpperCase() : "B1";
+        String targetCourseType = (courseType != null && !courseType.isBlank()) ? courseType : "STRUCTURED";
+
+        String prompt = String.format(
+                "Bạn là chuyên gia sư phạm tiếng Anh hàng đầu cho hệ thống SmartEnglish AI.\n" +
+                "Hãy tạo 1 Chương học (Course) hoàn chỉnh kèm 4 Bài học leo tháp (Unit 1 đến Unit 4) theo chủ đề: \"%s\".\n" +
+                "Cấp độ CEFR: %s. Loại khóa học: %s.\n\n" +
+                "Yêu cầu trả về DUY NHẤT 1 chuỗi JSON hợp lệ với cấu trúc sau:\n" +
+                "{\n" +
+                "  \"titleVi\": \"Chương: [Tên tiếng Việt hấp dẫn]\",\n" +
+                "  \"titleEn\": \"Chapter: [English Title]\",\n" +
+                "  \"descriptionVi\": \"Mô tả lộ trình học súc tích, chuyên nghiệp từ 2 đến 3 câu...\",\n" +
+                "  \"courseType\": \"%s\",\n" +
+                "  \"cefrLevelMin\": \"%s\",\n" +
+                "  \"cefrLevelMax\": \"%s\",\n" +
+                "  \"estimatedHours\": 6,\n" +
+                "  \"units\": [\n" +
+                "    {\n" +
+                "      \"titleVi\": \"Unit 1: [Tiêu đề tiếng Việt]\",\n" +
+                "      \"titleEn\": \"Unit 1: [English Title]\",\n" +
+                "      \"lessonType\": \"theory\",\n" +
+                "      \"durationMinutes\": 15,\n" +
+                "      \"xpReward\": 25\n" +
+                "    },\n" +
+                "    {\n" +
+                "      \"titleVi\": \"Unit 2: [Tiêu đề tiếng Việt]\",\n" +
+                "      \"titleEn\": \"Unit 2: [English Title]\",\n" +
+                "      \"lessonType\": \"practice\",\n" +
+                "      \"durationMinutes\": 15,\n" +
+                "      \"xpReward\": 30\n" +
+                "    },\n" +
+                "    {\n" +
+                "      \"titleVi\": \"Unit 3: [Tiêu đề tiếng Việt]\",\n" +
+                "      \"titleEn\": \"Unit 3: [English Title]\",\n" +
+                "      \"lessonType\": \"reading\",\n" +
+                "      \"durationMinutes\": 20,\n" +
+                "      \"xpReward\": 35\n" +
+                "    },\n" +
+                "    {\n" +
+                "      \"titleVi\": \"Unit 4: [Kiểm tra tổng hợp]\",\n" +
+                "      \"titleEn\": \"Unit 4: [Final Quiz]\",\n" +
+                "      \"lessonType\": \"quiz\",\n" +
+                "      \"durationMinutes\": 20,\n" +
+                "      \"xpReward\": 50\n" +
+                "    }\n" +
+                "  ]\n" +
+                "}", targetTopic, targetLevel, targetCourseType, targetCourseType, targetLevel,
+                "A1".equals(targetLevel) ? "A2" : "A2".equals(targetLevel) ? "B1" : "B1".equals(targetLevel) ? "B2" : "C1"
+        );
+
+        try {
+            Map<String, Object> result = callGeminiTextJson(prompt);
+            if (result != null && !result.isEmpty()) {
+                return result;
+            }
+        } catch (Exception e) {
+            log.warn("⚠️ [Gemini Curriculum] Lỗi gọi Gemini ({}), trả về fallback.", e.getMessage());
+        }
+
+        Map<String, Object> fallback = new HashMap<>();
+        fallback.put("titleVi", "Khóa học: " + targetTopic);
+        fallback.put("titleEn", "Course: " + targetTopic);
+        fallback.put("descriptionVi", "Lộ trình đào tạo toàn diện về " + targetTopic + " chuẩn quốc tế CEFR " + targetLevel + ".");
+        fallback.put("courseType", targetCourseType);
+        fallback.put("cefrLevelMin", targetLevel);
+        fallback.put("cefrLevelMax", targetLevel);
+        fallback.put("estimatedHours", 5);
+        fallback.put("units", List.of(
+                Map.of("titleVi", "Unit 1: Khởi động & Nền tảng " + targetTopic, "titleEn", "Unit 1: Fundamentals of " + targetTopic, "lessonType", "theory", "durationMinutes", 15, "xpReward", 25),
+                Map.of("titleVi", "Unit 2: Luyện tập ứng dụng ngữ cảnh", "titleEn", "Unit 2: Contextual Practice", "lessonType", "practice", "durationMinutes", 15, "xpReward", 30),
+                Map.of("titleVi", "Unit 3: Đọc hiểu & Mở rộng từ vựng", "titleEn", "Unit 3: Reading & Vocabulary", "lessonType", "reading", "durationMinutes", 20, "xpReward", 35),
+                Map.of("titleVi", "Unit 4: Bài kiểm tra leo tháp", "titleEn", "Unit 4: Mastery Quiz", "lessonType", "quiz", "durationMinutes", 20, "xpReward", 50)
+        ));
+        return fallback;
+    }
+
     private String getStr(Map<String, Object> map, String key) {
         Object val = map.get(key);
         return val != null ? String.valueOf(val).trim() : "";
