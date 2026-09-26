@@ -197,14 +197,13 @@ public class SpeakingPracticeServiceImpl implements SpeakingPracticeService {
 
     private String buildRoleplaySystemInstruction(RoleplayScenario scenario) {
         return String.join("\n",
-            "You are playing the role of: " + (scenario.getAiPersona() != null ? scenario.getAiPersona() : "a helpful assistant"),
+            "You are playing the role of: " + (scenario.getAiPersona() != null ? scenario.getAiPersona() : "a helpful conversational partner"),
             scenario.getSystemPrompt() != null ? scenario.getSystemPrompt() : "",
             "",
             "IMPORTANT RULES:",
-            "1. Stay in character at all times.",
-            "2. Respond naturally in English.",
-            "3. Keep replies concise (2-4 sentences).",
-            "4. Gently correct learner's English if there are errors, then continue the scenario."
+            "1. Stay in character at all times and speak naturally in English.",
+            "2. Keep your conversation reply concise and conversational (2-3 sentences).",
+            "3. VIETNAMESE FEEDBACK & CORRECTION: If the user makes grammatical, lexical, or phrasing mistakes, provide a brief, polite, and encouraging tip in Vietnamese at the end (e.g. '💡 Góp ý tiếng Việt: [giải thích lỗi và cách diễn đạt tự nhiên hơn]'). If the user speaks well, you may give a short encouraging comment in Vietnamese (e.g. '✨ Diễn đạt rất chuẩn!'). Always maintain a warm, supportive tone."
         );
     }
 
