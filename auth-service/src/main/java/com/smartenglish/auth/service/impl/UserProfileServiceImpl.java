@@ -12,6 +12,9 @@ import com.smartenglish.auth.repository.UserRepository;
 import com.smartenglish.auth.service.UserProfileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +30,7 @@ public class UserProfileServiceImpl implements UserProfileService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "user_profile", key = "#userId")
     public UserProfileResponseDTO getUserProfile(Long userId) {
         User user = findUserById(userId);
         return userAuthConverter.toProfileResponse(user);
@@ -34,6 +38,11 @@ public class UserProfileServiceImpl implements UserProfileService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "user_profile", key = "#userId"),
+            @CacheEvict(value = "users_detail", key = "#userId"),
+            @CacheEvict(value = "users_page", allEntries = true)
+    })
     public UserProfileResponseDTO updateProfile(Long userId, UpdateProfileRequestDTO request) {
         log.info("Cập nhật thông tin cá nhân cho userId: {}", userId);
         User user = findUserById(userId);
@@ -81,6 +90,7 @@ public class UserProfileServiceImpl implements UserProfileService {
 
     @Override
     @Transactional
+    @CacheEvict(value = "user_profile", key = "#userId")
     public void changePassword(Long userId, ChangePasswordRequestDTO request) {
         log.info("Đổi mật khẩu cho userId: {}", userId);
         User user = findUserById(userId);
@@ -95,6 +105,7 @@ public class UserProfileServiceImpl implements UserProfileService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "user_learning_settings", key = "#userId")
     public LearningSettingsDTO getLearningSettings(Long userId) {
         User user = findUserById(userId);
         return LearningSettingsDTO.builder()
@@ -110,6 +121,10 @@ public class UserProfileServiceImpl implements UserProfileService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "user_learning_settings", key = "#userId"),
+            @CacheEvict(value = "user_profile", key = "#userId")
+    })
     public LearningSettingsDTO updateLearningSettings(Long userId, LearningSettingsDTO request) {
         log.info("Cập nhật thiết lập học tập cho userId: {}", userId);
         User user = findUserById(userId);
