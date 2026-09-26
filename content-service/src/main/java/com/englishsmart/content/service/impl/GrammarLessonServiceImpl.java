@@ -11,6 +11,9 @@ import com.englishsmart.content.service.GrammarLessonService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -32,6 +35,7 @@ public class GrammarLessonServiceImpl implements GrammarLessonService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "grammar_page", key = "{#filter != null ? #filter.search : '', #filter != null ? #filter.topic : '', #filter != null ? #filter.cefrLevel : '', #filter != null ? #filter.status : '', #filter != null ? #filter.trash : false, #filter != null ? #filter.sortBy : '', #filter != null ? #filter.page : 1, #filter != null ? #filter.size : 8}")
     public PageResponseDTO<GrammarLessonResponseDTO> getLessons(GrammarLessonFilterDTO filter) {
         if (filter == null) {
             filter = GrammarLessonFilterDTO.builder().build();
@@ -67,6 +71,7 @@ public class GrammarLessonServiceImpl implements GrammarLessonService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "grammar_detail", key = "#id")
     public GrammarLessonResponseDTO getLessonById(Long id) {
         GrammarLesson entity = findOrThrow(id);
         return modelMapper.map(entity, GrammarLessonResponseDTO.class);
@@ -74,6 +79,12 @@ public class GrammarLessonServiceImpl implements GrammarLessonService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "grammar_page", allEntries = true),
+            @CacheEvict(value = "grammar_detail", allEntries = true),
+            @CacheEvict(value = "grammar_topics", allEntries = true),
+            @CacheEvict(value = "grammar_trash_count", allEntries = true)
+    })
     public GrammarLessonResponseDTO createLesson(GrammarLessonRequestDTO request) {
         GrammarLesson entity = modelMapper.map(request, GrammarLesson.class);
         if (entity.getStatus() == null || entity.getStatus().isBlank()) {
@@ -92,6 +103,12 @@ public class GrammarLessonServiceImpl implements GrammarLessonService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "grammar_page", allEntries = true),
+            @CacheEvict(value = "grammar_detail", allEntries = true),
+            @CacheEvict(value = "grammar_topics", allEntries = true),
+            @CacheEvict(value = "grammar_trash_count", allEntries = true)
+    })
     public GrammarLessonResponseDTO updateLesson(Long id, GrammarLessonRequestDTO request) {
         GrammarLesson entity = findOrThrow(id);
         modelMapper.map(request, entity);
@@ -105,6 +122,12 @@ public class GrammarLessonServiceImpl implements GrammarLessonService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "grammar_page", allEntries = true),
+            @CacheEvict(value = "grammar_detail", allEntries = true),
+            @CacheEvict(value = "grammar_topics", allEntries = true),
+            @CacheEvict(value = "grammar_trash_count", allEntries = true)
+    })
     public GrammarLessonResponseDTO togglePublish(Long id) {
         GrammarLesson entity = findOrThrow(id);
         String newStatus = "published".equals(entity.getStatus()) ? "draft" : "published";
@@ -116,6 +139,12 @@ public class GrammarLessonServiceImpl implements GrammarLessonService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "grammar_page", allEntries = true),
+            @CacheEvict(value = "grammar_detail", allEntries = true),
+            @CacheEvict(value = "grammar_topics", allEntries = true),
+            @CacheEvict(value = "grammar_trash_count", allEntries = true)
+    })
     public void deleteLesson(Long id) {
         GrammarLesson entity = findOrThrow(id);
         entity.setDeletedAt(OffsetDateTime.now());
@@ -125,6 +154,12 @@ public class GrammarLessonServiceImpl implements GrammarLessonService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "grammar_page", allEntries = true),
+            @CacheEvict(value = "grammar_detail", allEntries = true),
+            @CacheEvict(value = "grammar_topics", allEntries = true),
+            @CacheEvict(value = "grammar_trash_count", allEntries = true)
+    })
     public GrammarLessonResponseDTO restoreLesson(Long id) {
         GrammarLesson entity = findOrThrow(id);
         entity.setDeletedAt(null);
@@ -135,6 +170,12 @@ public class GrammarLessonServiceImpl implements GrammarLessonService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "grammar_page", allEntries = true),
+            @CacheEvict(value = "grammar_detail", allEntries = true),
+            @CacheEvict(value = "grammar_topics", allEntries = true),
+            @CacheEvict(value = "grammar_trash_count", allEntries = true)
+    })
     public void permanentDeleteLesson(Long id) {
         GrammarLesson entity = findOrThrow(id);
         repository.delete(entity);
@@ -143,6 +184,12 @@ public class GrammarLessonServiceImpl implements GrammarLessonService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "grammar_page", allEntries = true),
+            @CacheEvict(value = "grammar_detail", allEntries = true),
+            @CacheEvict(value = "grammar_topics", allEntries = true),
+            @CacheEvict(value = "grammar_trash_count", allEntries = true)
+    })
     public GrammarLessonResponseDTO duplicateLesson(Long id, String authorName, String authorEmail) {
         GrammarLesson original = findOrThrow(id);
         GrammarLesson copy = GrammarLesson.builder()
@@ -168,12 +215,14 @@ public class GrammarLessonServiceImpl implements GrammarLessonService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "grammar_topics")
     public List<String> getTopics() {
         return repository.findDistinctTopics();
     }
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "grammar_trash_count")
     public long getTrashCount() {
         return repository.countTrash();
     }

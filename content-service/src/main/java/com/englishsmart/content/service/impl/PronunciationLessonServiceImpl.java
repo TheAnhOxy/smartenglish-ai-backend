@@ -10,6 +10,9 @@ import com.englishsmart.content.service.PronunciationLessonService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -29,6 +32,7 @@ public class PronunciationLessonServiceImpl implements PronunciationLessonServic
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "pronunciation_page", key = "{#search, #category, #cefrLevel, #status, #sortBy, #page, #size}")
     public PageResponseDTO<PronunciationLessonResponseDTO> getLessons(
             String search, String category, String cefrLevel, String status,
             String sortBy, int page, int size
@@ -60,6 +64,7 @@ public class PronunciationLessonServiceImpl implements PronunciationLessonServic
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "pronunciation_detail", key = "#id")
     public PronunciationLessonResponseDTO getLessonById(Long id) {
         PronunciationLesson entity = findOrThrow(id);
         return modelMapper.map(entity, PronunciationLessonResponseDTO.class);
@@ -67,6 +72,10 @@ public class PronunciationLessonServiceImpl implements PronunciationLessonServic
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "pronunciation_page", allEntries = true),
+            @CacheEvict(value = "pronunciation_detail", allEntries = true)
+    })
     public PronunciationLessonResponseDTO createLesson(PronunciationLessonRequestDTO request) {
         PronunciationLesson entity = modelMapper.map(request, PronunciationLesson.class);
         // Ensure default status
@@ -83,6 +92,10 @@ public class PronunciationLessonServiceImpl implements PronunciationLessonServic
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "pronunciation_page", allEntries = true),
+            @CacheEvict(value = "pronunciation_detail", allEntries = true)
+    })
     public PronunciationLessonResponseDTO updateLesson(Long id, PronunciationLessonRequestDTO request) {
         PronunciationLesson entity = findOrThrow(id);
         modelMapper.map(request, entity);
@@ -93,6 +106,10 @@ public class PronunciationLessonServiceImpl implements PronunciationLessonServic
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "pronunciation_page", allEntries = true),
+            @CacheEvict(value = "pronunciation_detail", allEntries = true)
+    })
     public PronunciationLessonResponseDTO togglePublish(Long id) {
         PronunciationLesson entity = findOrThrow(id);
         String newStatus = "published".equals(entity.getStatus()) ? "draft" : "published";
@@ -104,6 +121,10 @@ public class PronunciationLessonServiceImpl implements PronunciationLessonServic
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "pronunciation_page", allEntries = true),
+            @CacheEvict(value = "pronunciation_detail", allEntries = true)
+    })
     public void deleteLesson(Long id) {
         PronunciationLesson entity = findOrThrow(id);
         repository.delete(entity);

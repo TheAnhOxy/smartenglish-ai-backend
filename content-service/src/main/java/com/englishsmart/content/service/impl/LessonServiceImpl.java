@@ -14,6 +14,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -45,6 +48,7 @@ public class LessonServiceImpl implements LessonService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "lessons_by_course", key = "#courseId")
     public List<LessonResponseDTO> getLessonsByCourseId(Long courseId) {
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khóa học với ID: " + courseId));
@@ -56,6 +60,7 @@ public class LessonServiceImpl implements LessonService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "lessons_detail", key = "#id")
     public LessonResponseDTO getLessonById(Long id) {
         Lesson lesson = lessonRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học với ID: " + id));
@@ -64,6 +69,12 @@ public class LessonServiceImpl implements LessonService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "lessons_by_course", allEntries = true),
+            @CacheEvict(value = "lessons_detail", allEntries = true),
+            @CacheEvict(value = "courses_curriculum", allEntries = true),
+            @CacheEvict(value = "courses_detail", allEntries = true)
+    })
     public LessonResponseDTO createLesson(LessonRequestDTO request) {
         log.info("Admin tạo bài học mới: {}", request.getTitleVi());
         Course course = courseRepository.findById(request.getCourseId())
@@ -105,6 +116,12 @@ public class LessonServiceImpl implements LessonService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "lessons_by_course", allEntries = true),
+            @CacheEvict(value = "lessons_detail", key = "#id"),
+            @CacheEvict(value = "courses_curriculum", allEntries = true),
+            @CacheEvict(value = "courses_detail", allEntries = true)
+    })
     public LessonResponseDTO updateLesson(Long id, LessonRequestDTO request) {
         log.info("Admin cập nhật bài học ID: {}", id);
         Lesson lesson = lessonRepository.findById(id)
@@ -146,6 +163,12 @@ public class LessonServiceImpl implements LessonService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "lessons_by_course", allEntries = true),
+            @CacheEvict(value = "lessons_detail", key = "#id"),
+            @CacheEvict(value = "courses_curriculum", allEntries = true),
+            @CacheEvict(value = "courses_detail", allEntries = true)
+    })
     public void deleteLesson(Long id) {
         log.info("Admin xóa bài học ID: {}", id);
         Lesson lesson = lessonRepository.findById(id)

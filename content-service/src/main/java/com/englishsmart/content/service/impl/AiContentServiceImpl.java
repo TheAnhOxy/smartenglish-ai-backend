@@ -10,6 +10,9 @@ import com.englishsmart.content.repository.AiContentRepository;
 import com.englishsmart.content.service.AiContentService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -29,6 +32,7 @@ public class AiContentServiceImpl implements AiContentService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "aicontent_page", key = "{#type, #status, #search, #createdBy, #trash, #pageable.pageNumber, #pageable.pageSize, #pageable.sort.toString()}")
     public PageResponseDTO<AiContentResponseDTO> findAll(
             String type,
             String status,
@@ -61,6 +65,7 @@ public class AiContentServiceImpl implements AiContentService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "aicontent_detail", key = "#id")
     public AiContentResponseDTO getById(String id) {
         AiContent entity = aiContentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy học liệu AI với ID: " + id));
@@ -69,6 +74,11 @@ public class AiContentServiceImpl implements AiContentService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "aicontent_page", allEntries = true),
+            @CacheEvict(value = "aicontent_detail", allEntries = true),
+            @CacheEvict(value = "aicontent_stats", allEntries = true)
+    })
     public AiContentResponseDTO create(AiContentRequestDTO dto, String currentUser) {
         String finalId = (dto.getId() != null && !dto.getId().isBlank())
                 ? dto.getId()
@@ -99,6 +109,11 @@ public class AiContentServiceImpl implements AiContentService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "aicontent_page", allEntries = true),
+            @CacheEvict(value = "aicontent_detail", allEntries = true),
+            @CacheEvict(value = "aicontent_stats", allEntries = true)
+    })
     public AiContentResponseDTO update(String id, AiContentUpdateDTO dto) {
         AiContent entity = aiContentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy học liệu AI với ID: " + id));
@@ -134,6 +149,11 @@ public class AiContentServiceImpl implements AiContentService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "aicontent_page", allEntries = true),
+            @CacheEvict(value = "aicontent_detail", allEntries = true),
+            @CacheEvict(value = "aicontent_stats", allEntries = true)
+    })
     public AiContentResponseDTO approve(String id, String currentUser) {
         AiContent entity = aiContentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy học liệu AI với ID: " + id));
@@ -154,6 +174,11 @@ public class AiContentServiceImpl implements AiContentService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "aicontent_page", allEntries = true),
+            @CacheEvict(value = "aicontent_detail", allEntries = true),
+            @CacheEvict(value = "aicontent_stats", allEntries = true)
+    })
     public AiContentResponseDTO reject(String id, String reason, String currentUser) {
         AiContent entity = aiContentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy học liệu AI với ID: " + id));
@@ -169,6 +194,11 @@ public class AiContentServiceImpl implements AiContentService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "aicontent_page", allEntries = true),
+            @CacheEvict(value = "aicontent_detail", allEntries = true),
+            @CacheEvict(value = "aicontent_stats", allEntries = true)
+    })
     public AiContentResponseDTO revoke(String id, String currentUser) {
         AiContent entity = aiContentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy học liệu AI với ID: " + id));
@@ -185,6 +215,11 @@ public class AiContentServiceImpl implements AiContentService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "aicontent_page", allEntries = true),
+            @CacheEvict(value = "aicontent_detail", allEntries = true),
+            @CacheEvict(value = "aicontent_stats", allEntries = true)
+    })
     public void softDelete(String id, String currentUser) {
         AiContent entity = aiContentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy học liệu AI với ID: " + id));
@@ -199,6 +234,11 @@ public class AiContentServiceImpl implements AiContentService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "aicontent_page", allEntries = true),
+            @CacheEvict(value = "aicontent_detail", allEntries = true),
+            @CacheEvict(value = "aicontent_stats", allEntries = true)
+    })
     public AiContentResponseDTO restore(String id) {
         AiContent entity = aiContentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy học liệu AI với ID: " + id));
@@ -214,6 +254,11 @@ public class AiContentServiceImpl implements AiContentService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "aicontent_page", allEntries = true),
+            @CacheEvict(value = "aicontent_detail", allEntries = true),
+            @CacheEvict(value = "aicontent_stats", allEntries = true)
+    })
     public void bulkApprove(List<String> ids, String currentUser) {
         if (ids == null || ids.isEmpty()) return;
 
@@ -236,6 +281,7 @@ public class AiContentServiceImpl implements AiContentService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "aicontent_stats")
     public Map<String, Long> getStatistics() {
         Map<String, Long> stats = new HashMap<>();
         stats.put("total", aiContentRepository.count());

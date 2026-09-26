@@ -13,6 +13,9 @@ import com.englishsmart.content.service.CourseService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,6 +34,7 @@ public class CourseServiceImpl implements CourseService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "courses_curriculum")
     public List<CourseTreeDTO> getCurriculumTree() {
         log.info("Lấy danh mục cây lộ trình khóa học và bài học cho leo tháp Duolingo từ PostgreSQL");
         List<Course> courses = courseRepository.findByIsPublishedTrueOrderByIdAsc();
@@ -67,6 +71,7 @@ public class CourseServiceImpl implements CourseService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "courses_list")
     public List<CourseResponseDTO> getAllCourses() {
         return courseRepository.findAllByOrderByIdAsc().stream()
                 .map(this::mapToCourseResponse)
@@ -75,6 +80,7 @@ public class CourseServiceImpl implements CourseService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "courses_detail", key = "#id")
     public CourseResponseDTO getCourseById(Long id) {
         Course course = courseRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khóa học với ID: " + id));
@@ -83,23 +89,19 @@ public class CourseServiceImpl implements CourseService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "courses_curriculum", allEntries = true),
+            @CacheEvict(value = "courses_list", allEntries = true),
+            @CacheEvict(value = "courses_detail", allEntries = true)
+    })
     public CourseResponseDTO createCourse(CourseRequestDTO request) {
         log.info("Admin tạo khóa học mới: {}", request.getTitleVi());
-        Course course = Course.builder()
-                .titleVi(request.getTitleVi())
-                .titleEn(request.getTitleEn())
-                .descriptionVi(request.getDescriptionVi())
-                .courseType(request.getCourseType())
-                .cefrLevelMin(request.getCefrLevelMin())
-                .cefrLevelMax(request.getCefrLevelMax())
-                .targetExam(request.getTargetExam())
-                .thumbnailUrl(request.getThumbnailUrl())
-                .totalLessons(request.getTotalLessons() != null ? request.getTotalLessons() : 0)
-                .estimatedHours(request.getEstimatedHours())
-                .isPremium(Boolean.TRUE.equals(request.getIsPremium()))
-                .createdBy(request.getCreatedBy() != null ? request.getCreatedBy() : 1L)
-                .isPublished(request.getIsPublished() != null ? request.getIsPublished() : true)
-                .build();
+        Course course = modelMapper.map(request, Course.class);
+        course.setId(null);
+        if (course.getTotalLessons() == null) course.setTotalLessons(0);
+        if (course.getCreatedBy() == null) course.setCreatedBy(request.getCreatedBy() != null ? request.getCreatedBy() : 1L);
+        if (course.getIsPublished() == null) course.setIsPublished(true);
+        if (course.getIsPremium() == null) course.setIsPremium(Boolean.TRUE.equals(request.getIsPremium()));
 
         course = courseRepository.save(course);
         return mapToCourseResponse(course);
@@ -107,24 +109,17 @@ public class CourseServiceImpl implements CourseService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "courses_curriculum", allEntries = true),
+            @CacheEvict(value = "courses_list", allEntries = true),
+            @CacheEvict(value = "courses_detail", allEntries = true)
+    })
     public CourseResponseDTO updateCourse(Long id, CourseRequestDTO request) {
         log.info("Admin cập nhật khóa học ID: {}", id);
         Course course = courseRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khóa học với ID: " + id));
 
-        if (request.getTitleVi() != null) course.setTitleVi(request.getTitleVi());
-        if (request.getTitleEn() != null) course.setTitleEn(request.getTitleEn());
-        if (request.getDescriptionVi() != null) course.setDescriptionVi(request.getDescriptionVi());
-        if (request.getCourseType() != null) course.setCourseType(request.getCourseType());
-        if (request.getCefrLevelMin() != null) course.setCefrLevelMin(request.getCefrLevelMin());
-        if (request.getCefrLevelMax() != null) course.setCefrLevelMax(request.getCefrLevelMax());
-        if (request.getTargetExam() != null) course.setTargetExam(request.getTargetExam());
-        if (request.getThumbnailUrl() != null) course.setThumbnailUrl(request.getThumbnailUrl());
-        if (request.getTotalLessons() != null) course.setTotalLessons(request.getTotalLessons());
-        if (request.getEstimatedHours() != null) course.setEstimatedHours(request.getEstimatedHours());
-        if (request.getIsPremium() != null) course.setIsPremium(request.getIsPremium());
-        if (request.getCreatedBy() != null) course.setCreatedBy(request.getCreatedBy());
-        if (request.getIsPublished() != null) course.setIsPublished(request.getIsPublished());
+        modelMapper.map(request, course);
 
         course = courseRepository.save(course);
         return mapToCourseResponse(course);
@@ -132,6 +127,11 @@ public class CourseServiceImpl implements CourseService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "courses_curriculum", allEntries = true),
+            @CacheEvict(value = "courses_list", allEntries = true),
+            @CacheEvict(value = "courses_detail", allEntries = true)
+    })
     public void deleteCourse(Long id) {
         log.info("Admin xóa khóa học ID: {}", id);
         Course course = courseRepository.findById(id)
