@@ -215,7 +215,7 @@ public class ReadingListeningServiceImpl implements ReadingListeningService {
     private ReadingPassageResponseDTO mapToReadingPassageDTO(Lesson lesson) {
         ReadingPassageResponseDTO dto = modelMapper.map(lesson, ReadingPassageResponseDTO.class);
         dto.setCefrLevel("B1");
-        dto.setTopicName("General English");
+        dto.setTopic("General English");
         dto.setPassageText("Artificial Intelligence is transforming how we communicate and learn languages globally.");
         dto.setKeyVocabulary(List.of(
                 Map.of("word", "Artificial Intelligence", "meaningVi", "Trí tuệ nhân tạo", "ipaUs", "/ˌɑːrtɪˈfɪʃl ɪnˈtelɪdʒəns/"),
