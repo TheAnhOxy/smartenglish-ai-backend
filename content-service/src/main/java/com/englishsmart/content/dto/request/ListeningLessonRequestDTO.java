@@ -1,7 +1,10 @@
 package com.englishsmart.content.dto.request;
 
-import jakarta.validation.constraints.*;
-import lombok.*;
+import jakarta.validation.constraints.Size;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
 import java.util.List;
 import java.util.Map;
@@ -12,36 +15,66 @@ import java.util.Map;
 @Builder
 public class ListeningLessonRequestDTO {
 
-    @NotBlank(message = "Tiêu đề bài nghe tiếng Việt không được để trống")
-    @Size(max = 200, message = "Tiêu đề tiếng Việt không được vượt quá 200 ký tự")
+    @Size(max = 300, message = "Tiêu đề không được vượt quá 300 ký tự")
+    private String title;
+
     private String titleVi;
 
-    @NotBlank(message = "Tiêu đề bài nghe tiếng Anh không được để trống")
-    @Size(max = 200, message = "Tiêu đề tiếng Anh không được vượt quá 200 ký tự")
     private String titleEn;
 
-    @Pattern(regexp = "^(A1|A2|B1|B2|C1|C2)?$", message = "Trình độ CEFR phải là A1, A2, B1, B2, C1 hoặc C2")
-    private String cefrLevel;
+    private String description;
 
-    private Long topicId;
+    @Builder.Default
+    private String cefrLevel = "B1";
 
-    @NotBlank(message = "Đường dẫn file âm thanh không được để trống")
-    private String audioUrl;
+    @Builder.Default
+    private String topic = "Kinh doanh";
 
-    @Min(value = 1, message = "Thời lượng file nghe phải lớn hơn 0 giây")
+    @Builder.Default
+    private String category = "CONVERSATION"; // TOEIC_PART_1, TOEIC_PART_2, TOEIC_PART_3, TOEIC_PART_4, CONVERSATION, SHORT_TALK, NEWS_PODCAST, DICTATION
+
+    @Builder.Default
+    private String accent = "US Accent";
+
     private Integer durationSec;
 
-    @DecimalMin(value = "0.25", message = "Tốc độ phát tối thiểu là 0.25x")
-    @DecimalMax(value = "2.0", message = "Tốc độ phát tối đa là 2.0x")
+    @Builder.Default
+    private String duration = "01:00";
+
     private Double defaultPlaybackSpeed;
 
-    private List<Map<String, Object>> syncedTranscripts;
-
-    private List<Map<String, Object>> questions;
-
-    @Min(value = 1, message = "Thời lượng ước tính tối thiểu 1 phút")
     private Short estimatedMin;
 
-    @Min(value = 0, message = "Điểm thưởng XP không được âm")
     private Integer xpReward;
+
+    /** URL file audio thực tế (Tầng 1) */
+    private String audioUrl;
+
+    /** URL ảnh mô tả (Đặc biệt cho TOEIC Part 1 - Mô tả tranh) */
+    private String imageUrl;
+
+    private String transcript;
+
+    /** Danh sách câu thoại có mốc thời gian */
+    private List<Map<String, Object>> syncedTranscripts;
+
+    /** Cấu hình giọng đọc tổng hợp (Tầng 2) */
+    private Map<String, Object> voiceConfig;
+
+    /** Danh sách câu hỏi trắc nghiệm */
+    private List<Map<String, Object>> questions;
+
+    @Builder.Default
+    private String status = "published";
+
+    private String authorName;
+
+    private String authorEmail;
+
+    public String getTitle() {
+        if (title != null && !title.isBlank()) return title;
+        if (titleEn != null && !titleEn.isBlank()) return titleEn;
+        if (titleVi != null && !titleVi.isBlank()) return titleVi;
+        return "Bài luyện nghe mới";
+    }
 }

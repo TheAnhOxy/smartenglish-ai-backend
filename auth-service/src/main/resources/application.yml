@@ -31,6 +31,13 @@ spring:
     schemas: auth
     locations: classpath:db/migration
 
+  # Cấu hình Redis Cache
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      timeout: 3000ms
+
 openapi:
   service:
     title: Auth Service API
@@ -47,3 +54,8 @@ springdoc:
     path: /v3/api-docs
   swagger-ui:
     path: /swagger-ui.html
+
+# Cấu hình JWT & Thời gian sống token
+jwt:
+  secret: ${JWT_SECRET:SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
+  expiration-ms: ${JWT_EXPIRATION_MS:86400000} # 24 giờ (86.400.000 ms = 86400 giây)

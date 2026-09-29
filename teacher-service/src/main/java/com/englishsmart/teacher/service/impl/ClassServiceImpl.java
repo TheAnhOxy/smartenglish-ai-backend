@@ -24,6 +24,9 @@ import com.englishsmart.teacher.service.ClassService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,6 +53,7 @@ public class ClassServiceImpl implements ClassService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "classes_list", key = "{#teacherId, #search, #status}")
     public List<ClassResponse> getTeacherClasses(Long teacherId, String search, ClassStatus status) {
         String cleanSearch = (search != null && !search.trim().isEmpty()) ? search.trim().toLowerCase(Locale.ROOT) : null;
         List<ClassEntity> entities;
@@ -64,6 +68,7 @@ public class ClassServiceImpl implements ClassService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "classes_detail", key = "#classId")
     public ClassResponse getClassById(Long classId) {
         ClassEntity entity = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
@@ -72,6 +77,9 @@ public class ClassServiceImpl implements ClassService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "classes_list", allEntries = true)
+    })
     public ClassResponse createClass(ClassCreateRequest request) {
         String joinCode = request.getJoinCode();
         if (joinCode == null || joinCode.trim().isEmpty()) {
@@ -104,6 +112,10 @@ public class ClassServiceImpl implements ClassService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "classes_list", allEntries = true),
+            @CacheEvict(value = "classes_detail", key = "#classId")
+    })
     public ClassResponse updateClass(Long classId, ClassUpdateRequest request) {
         ClassEntity entity = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
@@ -124,6 +136,12 @@ public class ClassServiceImpl implements ClassService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "classes_list", allEntries = true),
+            @CacheEvict(value = "classes_detail", key = "#classId"),
+            @CacheEvict(value = "class_members", key = "#classId"),
+            @CacheEvict(value = "class_assignments", key = "#classId")
+    })
     public void deleteClass(Long classId) {
         ClassEntity entity = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
@@ -133,6 +151,7 @@ public class ClassServiceImpl implements ClassService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "class_members", key = "#classId")
     public List<ClassMemberResponse> getClassMembers(Long classId) {
         if (!classRepository.existsById(classId)) {
             throw new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId);
@@ -143,6 +162,11 @@ public class ClassServiceImpl implements ClassService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "classes_list", allEntries = true),
+            @CacheEvict(value = "classes_detail", key = "#classId"),
+            @CacheEvict(value = "class_members", key = "#classId")
+    })
     public ClassMemberResponse addMemberToClass(Long classId, ClassMemberAddRequest request) {
         ClassEntity clazz = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
@@ -174,6 +198,11 @@ public class ClassServiceImpl implements ClassService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "classes_list", allEntries = true),
+            @CacheEvict(value = "classes_detail", key = "#classId"),
+            @CacheEvict(value = "class_members", key = "#classId")
+    })
     public void removeMemberFromClass(Long classId, Long userId) {
         if (!classMemberRepository.existsByClassIdAndUserId(classId, userId)) {
             throw new ResourceNotFoundException("Không tìm thấy thành viên trong lớp học này!");
@@ -184,6 +213,7 @@ public class ClassServiceImpl implements ClassService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "class_assignments", key = "#classId")
     public List<AssignmentResponse> getClassAssignments(Long classId) {
         if (!classRepository.existsById(classId)) {
             throw new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId);
@@ -194,6 +224,11 @@ public class ClassServiceImpl implements ClassService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "classes_list", allEntries = true),
+            @CacheEvict(value = "classes_detail", key = "#classId"),
+            @CacheEvict(value = "class_assignments", key = "#classId")
+    })
     public AssignmentResponse createAssignment(Long classId, Long teacherId, AssignmentCreateRequest request) {
         ClassEntity clazz = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));

@@ -190,6 +190,103 @@ public class GeminiChatService {
         return null;
     }
 
+    /**
+     * Generate complete Speaking / Roleplay scenario using Gemini AI in JSON format.
+     */
+    public Map<String, Object> generateRoleplayScenario(String topicPrompt, String cefrLevel, String category) {
+        String targetLevel = (cefrLevel != null && !cefrLevel.isBlank()) ? cefrLevel.toUpperCase() : "B1";
+        String targetCategory = (category != null && !category.isBlank()) ? category : "Giao tiếp";
+
+        String systemInstruction = "You are an expert curriculum developer for an English learning application like SEnglish. " +
+                "You generate practical, interactive speaking scenarios with AI roleplay dialogue appropriate for CEFR level " + targetLevel + ". " +
+                "Output MUST be valid JSON only.";
+
+        String prompt = String.format(
+                "Create a complete English Speaking / Roleplay Scenario based on this topic: '%s'.\n" +
+                "CEFR Level: %s\nCategory: %s\n\n" +
+                "Generate a JSON object matching this schema exactly:\n" +
+                "{\n" +
+                "  \"titleEn\": \"Short catchy English title (max 50 chars)\",\n" +
+                "  \"titleVi\": \"Vietnamese title translation\",\n" +
+                "  \"descriptionEn\": \"Detailed 2-3 sentence context description in English explaining who the user is and what the situation is\",\n" +
+                "  \"descriptionVi\": \"Vietnamese translation of the context description\",\n" +
+                "  \"category\": \"%s\",\n" +
+                "  \"cefrLevel\": \"%s\",\n" +
+                "  \"partnerName\": \"Natural first name for the AI partner (e.g. Patricia, Alex, Sarah, David)\",\n" +
+                "  \"partnerRole\": \"Clear role description (e.g. New Colleague at your company, Friendly Coffee Barista, Hotel Receptionist)\",\n" +
+                "  \"openingLine\": \"The very first spoken greeting/question from the AI partner to start the dialogue naturally in English\",\n" +
+                "  \"suggestedKeywords\": [\"3 to 5 helpful phrases or keywords the user can say/use in this conversation\"],\n" +
+                "  \"userGuideText\": \"Helpful instruction in Vietnamese for the learner (e.g. Lắng nghe câu hỏi của đối tác, sau đó nhấn micro để trả lời...)\",\n" +
+                "  \"systemPrompt\": \"Clear persona prompt for the AI to roleplay staying in character, speaking English at CEFR %s level, and keeping replies concise (2-3 sentences)\",\n" +
+                "  \"defaultVoice\": \"us_harper\",\n" +
+                "  \"defaultSpeed\": \"normal\",\n" +
+                "  \"allowAutoEnd\": true\n" +
+                "}",
+                topicPrompt, targetLevel, targetCategory, targetCategory, targetLevel, targetLevel
+        );
+
+        List<String> models = parseList(geminiModelsConfig);
+        List<String> apiKeys = parseList(geminiApiKeysConfig);
+
+        if (!apiKeys.isEmpty()) {
+            Map<String, Object> requestBody = new HashMap<>();
+            requestBody.put("contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))));
+            requestBody.put("systemInstruction", Map.of("parts", List.of(Map.of("text", systemInstruction))));
+            requestBody.put("generationConfig", Map.of(
+                    "temperature", 0.4,
+                    "maxOutputTokens", 2048,
+                    "response_mime_type", "application/json"
+            ));
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);
+
+            for (String model : models) {
+                for (String apiKey : apiKeys) {
+                    String endpoint = String.format("%s/%s:generateContent?key=%s", geminiUrl, model, apiKey);
+                    try {
+                        ResponseEntity<String> response = restTemplate.exchange(endpoint, HttpMethod.POST, entity, String.class);
+                        if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                            JsonNode root = objectMapper.readTree(response.getBody());
+                            String jsonText = root.path("candidates").get(0)
+                                    .path("content").path("parts").get(0)
+                                    .path("text").asText(null);
+                            if (jsonText != null && !jsonText.isBlank()) {
+                                @SuppressWarnings("unchecked")
+                                Map<String, Object> map = objectMapper.readValue(jsonText, Map.class);
+                                log.info("✨ [GeminiChatService] Sinh kịch bản thành công bằng model '{}'!", model);
+                                return map;
+                            }
+                        }
+                    } catch (Exception e) {
+                        log.warn("⚠️ [GeminiChatService] Model '{}' gặp lỗi khi sinh kịch bản: {}", model, e.getMessage());
+                    }
+                }
+            }
+        }
+
+        // Fallback intelligent template
+        log.warn("⚠️ [GeminiChatService] Sử dụng mẫu kịch bản dự phòng cho topic: {}", topicPrompt);
+        Map<String, Object> fallback = new HashMap<>();
+        fallback.put("titleEn", topicPrompt);
+        fallback.put("titleVi", "Kịch bản: " + topicPrompt);
+        fallback.put("descriptionEn", "You are practicing conversational English in a realistic everyday situation regarding " + topicPrompt + ".");
+        fallback.put("descriptionVi", "Bạn đang luyện tập giao tiếp tiếng Anh trong tình huống thực tế về " + topicPrompt + ".");
+        fallback.put("category", targetCategory);
+        fallback.put("cefrLevel", targetLevel);
+        fallback.put("partnerName", "Alex");
+        fallback.put("partnerRole", "English Conversation Partner");
+        fallback.put("openingLine", "Hi there! I'm glad we can talk today. Could you tell me a little bit about yourself?");
+        fallback.put("suggestedKeywords", List.of("Nice to meet you", "I would like to", "Could you tell me", "Thank you"));
+        fallback.put("userGuideText", "Lắng nghe đối tác AI, sau đó bấm vào nút micro để trả lời tự nhiên.");
+        fallback.put("systemPrompt", "You are Alex, an encouraging English conversation partner. Speak naturally at " + targetLevel + " level. Keep answers under 3 sentences.");
+        fallback.put("defaultVoice", "us_harper");
+        fallback.put("defaultSpeed", "normal");
+        fallback.put("allowAutoEnd", true);
+        return fallback;
+    }
+
     private List<String> parseList(String raw) {
         if (raw == null || raw.isBlank()) return Collections.emptyList();
         return Arrays.stream(raw.split(","))

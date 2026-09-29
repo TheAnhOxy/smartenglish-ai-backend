@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
 
-@FeignClient(name = "content-service", url = "${app.services.content-service.url:http://localhost:8082}")
+@FeignClient(name = "content-service", url = "${CONTENT_SERVICE_URL:${app.services.content-service.url:http://localhost:8082}}")
 public interface ContentServiceClient {
 
     @GetMapping("/content/courses/tree")

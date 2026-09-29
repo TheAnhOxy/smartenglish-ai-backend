@@ -5,8 +5,11 @@ import com.smartenglish.auth.dto.request.LoginRequestDTO;
 import com.smartenglish.auth.dto.request.RefreshTokenRequestDTO;
 import com.smartenglish.auth.dto.request.RegisterRequestDTO;
 import com.smartenglish.auth.dto.response.AuthTokenResponseDTO;
+import com.smartenglish.auth.dto.response.UserProfileResponseDTO;
 import com.smartenglish.auth.entity.RefreshToken;
 import com.smartenglish.auth.entity.User;
+import com.smartenglish.auth.enums.UserRole;
+import com.smartenglish.auth.exception.ForBiddenException;
 import com.smartenglish.auth.exception.InvalidDataException;
 import com.smartenglish.auth.exception.ResourceNotFoundException;
 import com.smartenglish.auth.repository.RefreshTokenRepository;
@@ -56,6 +59,51 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public AuthTokenResponseDTO login(LoginRequestDTO request) {
         log.info("Xử lý đăng nhập cho email/username: {}", request.getEmailOrUsername());
+        User user = authenticateUser(request);
+        return buildAuthTokenResponse(user);
+    }
+
+    @Override
+    @Transactional
+    public AuthTokenResponseDTO adminLogin(LoginRequestDTO request) {
+        log.info("Xử lý đăng nhập cổng Quản trị (Admin/Teacher) cho email/username: {}", request.getEmailOrUsername());
+        User user = authenticateUser(request);
+
+        // Chặn tuyệt đối tài khoản học viên (Student) truy cập vào Web Quản trị
+        if (user.getRole() == UserRole.STUDENT) {
+            log.warn("Tài khoản học viên {} cố tình đăng nhập vào cổng quản trị", user.getEmail());
+            throw new ForBiddenException("Tài khoản học viên không có quyền truy cập trang Quản trị. Vui lòng sử dụng ứng dụng di động SmartEnglish!");
+        }
+
+        return buildAuthTokenResponse(user);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UserProfileResponseDTO getCurrentUser(String authHeader) {
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            throw new InvalidDataException("Token xác thực không hợp lệ hoặc thiếu tiền tố Bearer");
+        }
+        String token = authHeader.substring(7).trim();
+        if (!jwtProvider.validateToken(token)) {
+            throw new InvalidDataException("Token xác thực không hợp lệ hoặc đã hết hạn");
+        }
+
+        var claims = jwtProvider.parseToken(token);
+        String userIdStr = claims.getSubject();
+        Long userId = Long.valueOf(userIdStr);
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông tin người dùng với ID: " + userId));
+
+        if (!user.getIsActive()) {
+            throw new ForBiddenException("Tài khoản đã bị khóa");
+        }
+
+        return userAuthConverter.toProfileResponse(user);
+    }
+
+    private User authenticateUser(LoginRequestDTO request) {
         String input = request.getEmailOrUsername().trim();
         User user = userRepository.findByEmail(input.toLowerCase())
                 .orElseGet(() -> userRepository.findByUsername(input)
@@ -74,10 +122,9 @@ public class AuthServiceImpl implements AuthService {
 
         user.setFailedLoginAttempts((short) 0);
         user.setLastLoginAt(OffsetDateTime.now());
-        userRepository.save(user);
-
-        return buildAuthTokenResponse(user);
+        return userRepository.save(user);
     }
+
 
     @Override
     @Transactional

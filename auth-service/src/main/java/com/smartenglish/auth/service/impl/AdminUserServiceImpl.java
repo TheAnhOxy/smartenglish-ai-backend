@@ -14,6 +14,10 @@ import com.smartenglish.auth.service.AdminUserService;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -22,8 +26,6 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import org.modelmapper.ModelMapper;
 
 import java.math.BigDecimal;
 import java.net.URLEncoder;
@@ -45,6 +47,7 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "users_page", key = "{#page, #size, #search, #role, #plan, #sortBy, #sortDir}")
     public PageResponseDTO<UserResponseDTO> getUsers(
             int page,
             int size,
@@ -107,6 +110,7 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "users_detail", key = "#id")
     public UserResponseDTO getUserById(Long id) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với ID: " + id));
@@ -115,6 +119,10 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "users_page", allEntries = true),
+            @CacheEvict(value = "users_detail", allEntries = true)
+    })
     public UserResponseDTO createUser(UserCreateRequestDTO request) {
         String cleanEmail = request.getEmail().trim().toLowerCase(Locale.ROOT);
         if (userRepository.existsByEmail(cleanEmail)) {
@@ -201,6 +209,10 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "users_page", allEntries = true),
+            @CacheEvict(value = "users_detail", key = "#id")
+    })
     public UserResponseDTO updateUser(Long id, UserUpdateRequestDTO request) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với ID: " + id));
@@ -223,6 +235,10 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "users_page", allEntries = true),
+            @CacheEvict(value = "users_detail", key = "#id")
+    })
     public UserResponseDTO toggleLockUser(Long id, boolean lock) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với ID: " + id));
@@ -235,6 +251,10 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "users_page", allEntries = true),
+            @CacheEvict(value = "users_detail", key = "#id")
+    })
     public void deleteUser(Long id) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với ID: " + id));

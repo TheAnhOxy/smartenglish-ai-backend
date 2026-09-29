@@ -1,20 +1,30 @@
 package com.englishsmart.content.service.impl;
 
+import com.englishsmart.content.dto.request.ListeningLessonRequestDTO;
+import com.englishsmart.content.dto.request.ReadingPassageRequestDTO;
 import com.englishsmart.content.dto.response.ListeningLessonResponseDTO;
 import com.englishsmart.content.dto.response.ReadingPassageResponseDTO;
 import com.englishsmart.content.entity.Lesson;
+import com.englishsmart.content.entity.ListeningLesson;
 import com.englishsmart.content.enums.LessonType;
 import com.englishsmart.content.exception.ResourceNotFoundException;
+import com.englishsmart.content.repository.CourseRepository;
 import com.englishsmart.content.repository.LessonRepository;
+import com.englishsmart.content.repository.ListeningLessonRepository;
 import com.englishsmart.content.service.ReadingListeningService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.englishsmart.content.repository.CourseRepository;
-import org.modelmapper.ModelMapper;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -23,10 +33,12 @@ public class ReadingListeningServiceImpl implements ReadingListeningService {
 
     private final LessonRepository lessonRepository;
     private final CourseRepository courseRepository;
+    private final ListeningLessonRepository listeningLessonRepository;
     private final ModelMapper modelMapper;
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "reading_list", key = "{#cefrLevel, #topicId}")
     public List<ReadingPassageResponseDTO> getReadingPassages(String cefrLevel, Long topicId) {
         List<Lesson> lessons = lessonRepository.findByLessonType(LessonType.READING);
         List<ReadingPassageResponseDTO> result = new ArrayList<>();
@@ -39,6 +51,7 @@ public class ReadingListeningServiceImpl implements ReadingListeningService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "reading_detail", key = "#id")
     public ReadingPassageResponseDTO getReadingPassageDetail(Long id) {
         return lessonRepository.findById(id)
                 .map(this::mapToReadingPassageDTO)
@@ -47,7 +60,11 @@ public class ReadingListeningServiceImpl implements ReadingListeningService {
 
     @Override
     @Transactional
-    public ReadingPassageResponseDTO createReadingPassage(com.englishsmart.content.dto.request.ReadingPassageRequestDTO request) {
+    @Caching(evict = {
+            @CacheEvict(value = "reading_list", allEntries = true),
+            @CacheEvict(value = "reading_detail", allEntries = true)
+    })
+    public ReadingPassageResponseDTO createReadingPassage(ReadingPassageRequestDTO request) {
         log.info("Admin tạo bài đọc mới: {}", request.getTitleVi());
         Map<String, Object> blocks = new HashMap<>();
         blocks.put("passageText", request.getPassageText());
@@ -60,12 +77,11 @@ public class ReadingListeningServiceImpl implements ReadingListeningService {
                 .lessonType(LessonType.READING)
                 .contentBlocks(blocks)
                 .estimatedMin(request.getEstimatedMin() != null ? request.getEstimatedMin() : 10)
-                .xpReward(request.getXpReward() != null ? request.getXpReward() : 35)
+                .xpReward(request.getXpReward() != null ? request.getXpReward() : 30)
                 .isFreePreview(true)
                 .position((short) 1)
                 .build();
 
-        // Assign to first course if available
         List<com.englishsmart.content.entity.Course> courses = courseRepository.findAll();
         if (!courses.isEmpty()) {
             lesson.setCourse(courses.get(0));
@@ -77,7 +93,11 @@ public class ReadingListeningServiceImpl implements ReadingListeningService {
 
     @Override
     @Transactional
-    public ReadingPassageResponseDTO updateReadingPassage(Long id, com.englishsmart.content.dto.request.ReadingPassageRequestDTO request) {
+    @Caching(evict = {
+            @CacheEvict(value = "reading_list", allEntries = true),
+            @CacheEvict(value = "reading_detail", allEntries = true)
+    })
+    public ReadingPassageResponseDTO updateReadingPassage(Long id, ReadingPassageRequestDTO request) {
         log.info("Admin cập nhật bài đọc ID: {}", id);
         Lesson lesson = lessonRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài đọc với ID: " + id));
@@ -99,6 +119,10 @@ public class ReadingListeningServiceImpl implements ReadingListeningService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "reading_list", allEntries = true),
+            @CacheEvict(value = "reading_detail", allEntries = true)
+    })
     public void deleteReadingPassage(Long id) {
         log.info("Admin xóa bài đọc ID: {}", id);
         Lesson lesson = lessonRepository.findById(id)
@@ -108,93 +132,90 @@ public class ReadingListeningServiceImpl implements ReadingListeningService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "reading_listening_list", key = "{#cefrLevel, #topicId}")
     public List<ListeningLessonResponseDTO> getListeningLessons(String cefrLevel, Long topicId) {
-        List<Lesson> lessons = lessonRepository.findByLessonType(LessonType.LISTENING);
-        List<ListeningLessonResponseDTO> result = new ArrayList<>();
-
-        for (Lesson lesson : lessons) {
-            result.add(mapToListeningLessonDTO(lesson));
-        }
-        return result;
+        List<ListeningLesson> lessons = listeningLessonRepository.findPublishedLessons(cefrLevel, null);
+        return lessons.stream()
+                .map(this::mapToListeningLessonDTO)
+                .toList();
     }
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "reading_listening_detail", key = "#id")
     public ListeningLessonResponseDTO getListeningLessonDetail(Long id) {
-        return lessonRepository.findById(id)
+        return listeningLessonRepository.findById(id)
                 .map(this::mapToListeningLessonDTO)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài nghe với ID: " + id));
     }
 
     @Override
     @Transactional
-    public ListeningLessonResponseDTO createListeningLesson(com.englishsmart.content.dto.request.ListeningLessonRequestDTO request) {
-        log.info("Admin tạo bài nghe mới: {}", request.getTitleVi());
-        Map<String, Object> blocks = new HashMap<>();
-        blocks.put("audioUrl", request.getAudioUrl());
-        blocks.put("durationSec", request.getDurationSec());
-        blocks.put("defaultPlaybackSpeed", request.getDefaultPlaybackSpeed());
-        blocks.put("syncedTranscripts", request.getSyncedTranscripts());
-        blocks.put("questions", request.getQuestions());
+    @Caching(evict = {
+            @CacheEvict(value = "reading_listening_list", allEntries = true),
+            @CacheEvict(value = "reading_listening_detail", allEntries = true),
+            @CacheEvict(value = "listening_page", allEntries = true),
+            @CacheEvict(value = "listening_detail", allEntries = true)
+    })
+    public ListeningLessonResponseDTO createListeningLesson(ListeningLessonRequestDTO request) {
+        ListeningLesson entity = modelMapper.map(request, ListeningLesson.class);
+        entity.setId(null);
+        if (entity.getCefrLevel() == null) entity.setCefrLevel("B1");
+        if (entity.getTopic() == null) entity.setTopic("Kinh doanh");
+        if (entity.getCategory() == null) entity.setCategory("CONVERSATION");
+        if (entity.getAccent() == null) entity.setAccent("US Accent");
+        if (entity.getDurationSec() == null) entity.setDurationSec(60);
+        if (entity.getDuration() == null) entity.setDuration("01:00");
+        if (entity.getSyncedTranscripts() == null) entity.setSyncedTranscripts(request.getSyncedTranscripts() != null ? request.getSyncedTranscripts() : new ArrayList<>());
+        if (entity.getQuestions() == null) entity.setQuestions(request.getQuestions() != null ? request.getQuestions() : new ArrayList<>());
+        if (entity.getStatus() == null || entity.getStatus().isBlank()) entity.setStatus("published");
+        if (entity.getAuthorName() == null || entity.getAuthorName().isBlank()) entity.setAuthorName("Admin");
+        entity.setIsDeleted(false);
 
-        Lesson lesson = Lesson.builder()
-                .titleVi(request.getTitleVi())
-                .titleEn(request.getTitleEn())
-                .lessonType(LessonType.LISTENING)
-                .contentBlocks(blocks)
-                .estimatedMin(request.getEstimatedMin() != null ? request.getEstimatedMin() : 12)
-                .xpReward(request.getXpReward() != null ? request.getXpReward() : 40)
-                .isFreePreview(true)
-                .position((short) 1)
-                .build();
-
-        List<com.englishsmart.content.entity.Course> courses = courseRepository.findAll();
-        if (!courses.isEmpty()) {
-            lesson.setCourse(courses.get(0));
-        }
-
-        lesson = lessonRepository.save(lesson);
-        return mapToListeningLessonDTO(lesson);
+        ListeningLesson saved = listeningLessonRepository.save(entity);
+        return mapToListeningLessonDTO(saved);
     }
 
     @Override
     @Transactional
-    public ListeningLessonResponseDTO updateListeningLesson(Long id, com.englishsmart.content.dto.request.ListeningLessonRequestDTO request) {
-        log.info("Admin cập nhật bài nghe ID: {}", id);
-        Lesson lesson = lessonRepository.findById(id)
+    @Caching(evict = {
+            @CacheEvict(value = "reading_listening_list", allEntries = true),
+            @CacheEvict(value = "reading_listening_detail", allEntries = true),
+            @CacheEvict(value = "listening_page", allEntries = true),
+            @CacheEvict(value = "listening_detail", allEntries = true)
+    })
+    public ListeningLessonResponseDTO updateListeningLesson(Long id, ListeningLessonRequestDTO request) {
+        ListeningLesson entity = listeningLessonRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài nghe với ID: " + id));
 
-        if (request.getTitleVi() != null) lesson.setTitleVi(request.getTitleVi());
-        if (request.getTitleEn() != null) lesson.setTitleEn(request.getTitleEn());
-        if (request.getEstimatedMin() != null) lesson.setEstimatedMin(request.getEstimatedMin());
-        if (request.getXpReward() != null) lesson.setXpReward(request.getXpReward());
+        modelMapper.map(request, entity);
+        if (request.getSyncedTranscripts() != null) entity.setSyncedTranscripts(request.getSyncedTranscripts());
+        if (request.getVoiceConfig() != null) entity.setVoiceConfig(request.getVoiceConfig());
+        if (request.getQuestions() != null) entity.setQuestions(request.getQuestions());
 
-        Map<String, Object> blocks = new HashMap<>();
-        blocks.put("audioUrl", request.getAudioUrl());
-        blocks.put("durationSec", request.getDurationSec());
-        blocks.put("defaultPlaybackSpeed", request.getDefaultPlaybackSpeed());
-        blocks.put("syncedTranscripts", request.getSyncedTranscripts());
-        blocks.put("questions", request.getQuestions());
-        lesson.setContentBlocks(blocks);
-
-        lesson = lessonRepository.save(lesson);
-        return mapToListeningLessonDTO(lesson);
+        ListeningLesson saved = listeningLessonRepository.save(entity);
+        return mapToListeningLessonDTO(saved);
     }
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "reading_listening_list", allEntries = true),
+            @CacheEvict(value = "reading_listening_detail", allEntries = true),
+            @CacheEvict(value = "listening_page", allEntries = true),
+            @CacheEvict(value = "listening_detail", allEntries = true)
+    })
     public void deleteListeningLesson(Long id) {
-        log.info("Admin xóa bài nghe ID: {}", id);
-        Lesson lesson = lessonRepository.findById(id)
+        ListeningLesson entity = listeningLessonRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài nghe với ID: " + id));
-        lessonRepository.delete(lesson);
+        entity.setIsDeleted(true);
+        listeningLessonRepository.save(entity);
     }
-
 
     private ReadingPassageResponseDTO mapToReadingPassageDTO(Lesson lesson) {
         ReadingPassageResponseDTO dto = modelMapper.map(lesson, ReadingPassageResponseDTO.class);
         dto.setCefrLevel("B1");
-        dto.setTopicName("General English");
+        dto.setTopic("General English");
         dto.setPassageText("Artificial Intelligence is transforming how we communicate and learn languages globally.");
         dto.setKeyVocabulary(List.of(
                 Map.of("word", "Artificial Intelligence", "meaningVi", "Trí tuệ nhân tạo", "ipaUs", "/ˌɑːrtɪˈfɪʃl ɪnˈtelɪdʒəns/"),
@@ -210,23 +231,19 @@ public class ReadingListeningServiceImpl implements ReadingListeningService {
         return dto;
     }
 
-    private ListeningLessonResponseDTO mapToListeningLessonDTO(Lesson lesson) {
-        ListeningLessonResponseDTO dto = modelMapper.map(lesson, ListeningLessonResponseDTO.class);
-        dto.setCefrLevel("B1");
-        dto.setAudioUrl("https://cdn.smartenglish.com/audio/listening_b1_sample.mp3");
-        dto.setDurationSec(180);
-        dto.setDefaultPlaybackSpeed(1.0);
-        dto.setSyncedTranscripts(List.of(
-                Map.of("startMs", 0, "endMs", 4000, "text", "Hello, welcome to SmartEnglish Listening practice."),
-                Map.of("startMs", 4100, "endMs", 8500, "text", "Today we will talk about ordering food at a restaurant.")
-        ));
-        dto.setQuestions(List.of(
-                Map.of("id", 1, "questionText", "What is the main topic of today's listening lesson?",
-                        "options", List.of("A. Buying clothes", "B. Ordering food", "C. Booking a hotel"),
-                        "correctAnswer", "B", "explanationVi", "Hội thoại nghe nói về việc đặt món ăn tại nhà hàng.")
-        ));
-        if (dto.getEstimatedMin() == null) dto.setEstimatedMin((short) 15);
-        if (dto.getXpReward() == null) dto.setXpReward(40);
+    private ListeningLessonResponseDTO mapToListeningLessonDTO(ListeningLesson entity) {
+        if (entity == null) return null;
+        ListeningLessonResponseDTO dto = modelMapper.map(entity, ListeningLessonResponseDTO.class);
+        if (dto.getTitleVi() == null) dto.setTitleVi(entity.getTitle());
+        if (dto.getTitleEn() == null) dto.setTitleEn(entity.getTitle());
+        if (dto.getEstimatedMin() == null) {
+            int estMin = entity.getDurationSec() != null ? Math.max(1, entity.getDurationSec() / 60) : 5;
+            dto.setEstimatedMin((short) estMin);
+        }
+        if (dto.getXpReward() == null) dto.setXpReward(30);
+        if (dto.getWaveform() == null || dto.getWaveform().isEmpty()) {
+            dto.setWaveform(List.of(8, 16, 12, 22, 15, 9, 20, 14, 25, 11, 18, 13, 7, 19, 10));
+        }
         return dto;
     }
 }

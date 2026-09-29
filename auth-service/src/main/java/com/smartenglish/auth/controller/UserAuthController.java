@@ -34,7 +34,7 @@ public class UserAuthController {
                 .build());
     }
 
-    @Operation(summary = "Đăng nhập hệ thống bằng Email/Username & Mật khẩu")
+    @Operation(summary = "Đăng nhập hệ thống bằng Email/Username & Mật khẩu (Dành cho Mobile / Học viên)")
     @PostMapping("/login")
     public ResponseEntity<ApiResponse> login(@Valid @RequestBody LoginRequestDTO request) {
         AuthTokenResponseDTO response = authService.login(request);
@@ -44,6 +44,31 @@ public class UserAuthController {
                 .data(response)
                 .build());
     }
+
+    @Operation(summary = "Đăng nhập trang Quản trị (Dành riêng cho Admin và Giáo viên, chặn Học viên)")
+    @PostMapping("/admin/login")
+    public ResponseEntity<ApiResponse> adminLogin(@Valid @RequestBody LoginRequestDTO request) {
+        AuthTokenResponseDTO response = authService.adminLogin(request);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Đăng nhập trang quản trị thành công")
+                .data(response)
+                .build());
+    }
+
+    @Operation(summary = "Lấy thông tin tài khoản hiện tại từ Access Token (Bearer Token)")
+    @GetMapping("/me")
+    public ResponseEntity<ApiResponse> getCurrentUser(
+            @RequestHeader(value = "Authorization", required = false) String authHeader
+    ) {
+        var profile = authService.getCurrentUser(authHeader);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy thông tin tài khoản thành công")
+                .data(profile)
+                .build());
+    }
+
 
     @Operation(summary = "Làm mới Access Token khi hết hạn bằng Refresh Token")
     @PostMapping("/refresh")

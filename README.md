@@ -1,5 +1,14 @@
 # SmartEnglish AI — Backend Microservices
 
+[![Java](https://img.shields.io/badge/Java-17-ED8B00.svg?style=flat-square&logo=openjdk&logoColor=white)](https://www.oracle.com/java/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2.5-6DB33F.svg?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-2023.0-6DB33F.svg?style=flat-square&logo=spring&logoColor=white)](https://spring.io/projects/spring-cloud)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20(Neon)-4169E1.svg?style=flat-square&logo=postgresql&logoColor=white)](https://neon.tech)
+[![MongoDB](https://img.shields.io/badge/MongoDB-Atlas-47A248.svg?style=flat-square&logo=mongodb&logoColor=white)](https://www.mongodb.com/atlas)
+[![Apache Kafka](https://img.shields.io/badge/Apache%20Kafka-7.5-231F20.svg?style=flat-square&logo=apachekafka&logoColor=white)](https://kafka.apache.org/)
+[![Redis](https://img.shields.io/badge/Redis-7-DC382D.svg?style=flat-square&logo=redis&logoColor=white)](https://redis.io/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED.svg?style=flat-square&logo=docker&logoColor=white)](https://www.docker.com/)
+
 Repository chứa toàn bộ mã nguồn **Backend** của đồ án tốt nghiệp *Hệ thống học tập tiếng Anh thông minh tích hợp trí tuệ nhân tạo (SmartEnglish AI)*.
 
 Hệ thống được thiết kế theo kiến trúc **Microservices** trên nền tảng **Spring Boot 3 (Java 17)**, kết hợp cơ sở dữ liệu phân tán đám mây (**PostgreSQL trên Neon** & **MongoDB Atlas**), bộ đệm **Redis**, và hàng đợi thông điệp **Apache Kafka**.
@@ -157,7 +166,14 @@ Mỗi service khi chạy đều tích hợp sẵn Swagger UI độc lập:
 
 ---
 
-## 7. Thành viên thực hiện
+## 7. Tài khoản kiểm thử mẫu (Test Accounts)
+
+Liên hệ TheAnhOXY để được cấp tài khoản thử nghiệm
+
+---
+
+## 8. Thành viên thực hiện
 
 - **Nguyễn Thế Anh** — Sinh viên thực hiện
 - **Nguyễn Tuấn Anh** — Sinh viên thực hiện
+

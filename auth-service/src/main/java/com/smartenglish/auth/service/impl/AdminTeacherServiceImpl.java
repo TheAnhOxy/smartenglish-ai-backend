@@ -14,6 +14,9 @@ import com.smartenglish.auth.repository.UserRepository;
 import com.smartenglish.auth.service.AdminTeacherService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -45,6 +48,7 @@ public class AdminTeacherServiceImpl implements AdminTeacherService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "teacher_registrations_page", key = "{#status, #page, #size}")
     public PageResponseDTO<TeacherRegistrationResponseDTO> getRegistrations(String status, int page, int size) {
         int pageIndex = Math.max(0, page - 1);
         int pageSize = Math.max(1, Math.min(100, size));
@@ -73,6 +77,12 @@ public class AdminTeacherServiceImpl implements AdminTeacherService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "teacher_registrations_page", allEntries = true),
+            @CacheEvict(value = "teacher_pending_count", allEntries = true),
+            @CacheEvict(value = "users_page", allEntries = true),
+            @CacheEvict(value = "users_detail", allEntries = true)
+    })
     public TeacherRegistrationResponseDTO approveRegistration(Long id, String note) {
         TeacherRegistration reg = teacherRegistrationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ đăng ký giáo viên với ID: " + id));
@@ -142,6 +152,10 @@ public class AdminTeacherServiceImpl implements AdminTeacherService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "teacher_registrations_page", allEntries = true),
+            @CacheEvict(value = "teacher_pending_count", allEntries = true)
+    })
     public TeacherRegistrationResponseDTO rejectRegistration(Long id, String note) {
         TeacherRegistration reg = teacherRegistrationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ đăng ký giáo viên với ID: " + id));
@@ -161,6 +175,7 @@ public class AdminTeacherServiceImpl implements AdminTeacherService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "teacher_pending_count")
     public long countPendingRegistrations() {
         return teacherRegistrationRepository.countByStatus("pending");
     }

@@ -48,11 +48,11 @@ public class AdminUploadController {
                 .build());
     }
 
-    @Operation(summary = "Tải ảnh lên AWS S3 (hoặc fallback cục bộ)")
-    @PostMapping(value = "/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Tải ảnh hoặc tài liệu tệp lên AWS S3 (hoặc fallback cục bộ)")
+    @PostMapping(value = {"/image", "/file", "/document"}, consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<UploadImageResponseDTO>> uploadImage(
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "folder", required = false, defaultValue = "courses/thumbnails") String folder
+            @RequestParam(value = "folder", required = false, defaultValue = "community/attachments") String folder
     ) {
         try {
             String url = storageService.uploadFile(file, folder);

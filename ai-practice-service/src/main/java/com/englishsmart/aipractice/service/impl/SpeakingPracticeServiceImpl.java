@@ -4,12 +4,15 @@ import com.englishsmart.aipractice.converter.AiPracticeConverter;
 import com.englishsmart.aipractice.dto.request.PronunciationEvaluateRequestDTO;
 import com.englishsmart.aipractice.dto.request.RoleplayChatRequestDTO;
 import com.englishsmart.aipractice.dto.response.PronunciationResultResponseDTO;
+import com.englishsmart.aipractice.dto.response.RoleplayQuotaResponseDTO;
 import com.englishsmart.aipractice.dto.response.RoleplayChatResponseDTO;
+
 import com.englishsmart.aipractice.dto.response.RoleplayScenarioResponseDTO;
 import com.englishsmart.aipractice.entity.PronunciationSession;
 import com.englishsmart.aipractice.entity.RoleplayScenario;
 import com.englishsmart.aipractice.entity.RoleplaySession;
 import com.englishsmart.aipractice.enums.SpeakingSessionType;
+import com.englishsmart.aipractice.exception.ForBiddenException;
 import com.englishsmart.aipractice.exception.ResourceNotFoundException;
 import com.englishsmart.aipractice.repository.PronunciationSessionRepository;
 import com.englishsmart.aipractice.repository.RoleplayScenarioRepository;
@@ -18,13 +21,18 @@ import com.englishsmart.aipractice.service.GeminiChatService;
 import com.englishsmart.aipractice.service.SpeakingPracticeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
+
 
 @Slf4j
 @Service
@@ -36,6 +44,7 @@ public class SpeakingPracticeServiceImpl implements SpeakingPracticeService {
     private final RoleplaySessionRepository roleplaySessionRepository;
     private final AiPracticeConverter aiPracticeConverter;
     private final GeminiChatService geminiChatService;
+    private final ModelMapper modelMapper;
 
     @Override
     @Transactional
@@ -94,10 +103,36 @@ public class SpeakingPracticeServiceImpl implements SpeakingPracticeService {
                 .collect(Collectors.toList());
     }
 
+    public static final int MAX_FREE_DAILY_CHAT_TURNS = 20;
+    private final ConcurrentHashMap<String, AtomicInteger> dailySpeakingChatCounts = new ConcurrentHashMap<>();
+
+    private String getDailyKey(Long userId) {
+        return (userId != null ? userId : 1L) + ":" + LocalDate.now();
+    }
+
+    private int getDailyChatCount(Long userId) {
+        String key = getDailyKey(userId);
+        return dailySpeakingChatCounts.computeIfAbsent(key, k -> new AtomicInteger(0)).get();
+    }
+
+    private int incrementDailyChatCount(Long userId) {
+        String key = getDailyKey(userId);
+        return dailySpeakingChatCounts.computeIfAbsent(key, k -> new AtomicInteger(0)).incrementAndGet();
+    }
+
     @Override
     @Transactional
     public RoleplayChatResponseDTO chatRoleplayTurn(Long userId, RoleplayChatRequestDTO request) {
         log.info("Luyện thoại AI Roleplay với scenarioId: {} cho userId: {}", request.getScenarioId(), userId);
+
+        boolean isPremium = Boolean.TRUE.equals(request.getIsPremium());
+        int currentUsed = getDailyChatCount(userId);
+
+        // Giới hạn người dùng Free chỉ được dùng tối đa 20 lượt chat AI / ngày cho tất cả các bài
+        if (!isPremium && currentUsed >= MAX_FREE_DAILY_CHAT_TURNS) {
+            log.warn("UserId {} đã dùng hết {} lượt chat AI luyện nói miễn phí trong ngày", userId, MAX_FREE_DAILY_CHAT_TURNS);
+            throw new ForBiddenException("Bạn đã dùng hết 20 lượt chat AI luyện nói miễn phí trong ngày (áp dụng cho tất cả bài học). Hãy nâng cấp Premium để đàm thoại không giới hạn!");
+        }
 
         RoleplayScenario scenario = roleplayScenarioRepository.findById(request.getScenarioId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy kịch bản AI Roleplay với ID: " + request.getScenarioId()));
@@ -135,19 +170,129 @@ public class SpeakingPracticeServiceImpl implements SpeakingPracticeService {
                     : "Thank you for your message! How can I help you today?";
         }
 
-        return aiPracticeConverter.toRoleplayChatResponse(session, aiResponseText);
+        int updatedUsed = isPremium ? currentUsed : incrementDailyChatCount(userId);
+        RoleplayChatResponseDTO response = aiPracticeConverter.toRoleplayChatResponse(session, aiResponseText);
+        response.setDailyLimit(isPremium ? 9999 : MAX_FREE_DAILY_CHAT_TURNS);
+        response.setUsedDailyChats(updatedUsed);
+        response.setRemainingDailyChats(isPremium ? 9999 : Math.max(0, MAX_FREE_DAILY_CHAT_TURNS - updatedUsed));
+        return response;
     }
+
+    @Override
+    public RoleplayQuotaResponseDTO getRoleplayQuota(Long userId, Boolean isPremium) {
+        boolean premium = Boolean.TRUE.equals(isPremium);
+        int used = getDailyChatCount(userId);
+        int limit = premium ? 9999 : MAX_FREE_DAILY_CHAT_TURNS;
+        int remaining = premium ? 9999 : Math.max(0, limit - used);
+
+        return RoleplayQuotaResponseDTO.builder()
+                .userId(userId)
+                .dailyLimit(limit)
+                .usedDailyChats(used)
+                .remainingDailyChats(remaining)
+                .isPremium(premium)
+                .build();
+    }
+
 
     private String buildRoleplaySystemInstruction(RoleplayScenario scenario) {
         return String.join("\n",
-            "You are playing the role of: " + (scenario.getAiPersona() != null ? scenario.getAiPersona() : "a helpful assistant"),
+            "You are playing the role of: " + (scenario.getAiPersona() != null ? scenario.getAiPersona() : "a helpful conversational partner"),
             scenario.getSystemPrompt() != null ? scenario.getSystemPrompt() : "",
             "",
             "IMPORTANT RULES:",
-            "1. Stay in character at all times.",
-            "2. Respond naturally in English.",
-            "3. Keep replies concise (2-4 sentences).",
-            "4. Gently correct learner's English if there are errors, then continue the scenario."
+            "1. Stay in character at all times and speak naturally in English.",
+            "2. Keep your conversation reply concise and conversational (2-3 sentences).",
+            "3. VIETNAMESE FEEDBACK & CORRECTION: If the user makes grammatical, lexical, or phrasing mistakes, provide a brief, polite, and encouraging tip in Vietnamese at the end (e.g. '💡 Góp ý tiếng Việt: [giải thích lỗi và cách diễn đạt tự nhiên hơn]'). If the user speaks well, you may give a short encouraging comment in Vietnamese (e.g. '✨ Diễn đạt rất chuẩn!'). Always maintain a warm, supportive tone."
         );
+    }
+
+    // ================= ADMIN SCENARIO APIS =================
+
+    @Override
+    @Transactional(readOnly = true)
+    public org.springframework.data.domain.Page<RoleplayScenarioResponseDTO> getAdminScenarios(
+            String cefrLevel, String category, String search, org.springframework.data.domain.Pageable pageable) {
+        log.info("Admin lấy danh sách kịch bản Speaking: level='{}', category='{}', search='{}'", cefrLevel, category, search);
+        org.springframework.data.domain.Page<RoleplayScenario> page = roleplayScenarioRepository.findScenariosWithFilter(cefrLevel, category, search, pageable);
+        return page.map(aiPracticeConverter::toRoleplayScenarioResponse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RoleplayScenarioResponseDTO getScenarioById(Long id) {
+        RoleplayScenario scenario = roleplayScenarioRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy kịch bản với ID: " + id));
+        return aiPracticeConverter.toRoleplayScenarioResponse(scenario);
+    }
+
+    @Override
+    @Transactional
+    public RoleplayScenarioResponseDTO createScenario(com.englishsmart.aipractice.dto.request.RoleplayScenarioRequestDTO request) {
+        log.info("Admin tạo kịch bản Speaking mới: {}", request.getTitleEn());
+        RoleplayScenario scenario = modelMapper.map(request, RoleplayScenario.class);
+        if (scenario.getCategory() == null || scenario.getCategory().isBlank()) {
+            scenario.setCategory("Giao tiếp");
+        }
+        if (scenario.getCefrLevel() != null) {
+            scenario.setCefrLevel(scenario.getCefrLevel().toUpperCase());
+        } else {
+            scenario.setCefrLevel("B1");
+        }
+        if ((scenario.getAiPersona() == null || scenario.getAiPersona().isBlank()) && scenario.getPartnerName() != null) {
+            scenario.setAiPersona(scenario.getPartnerName());
+        }
+        if (scenario.getDefaultVoice() == null) {
+            scenario.setDefaultVoice("us_harper");
+        }
+        if (scenario.getDefaultSpeed() == null) {
+            scenario.setDefaultSpeed("normal");
+        }
+        if (scenario.getAllowAutoEnd() == null) {
+            scenario.setAllowAutoEnd(true);
+        }
+        if (scenario.getIsPublished() == null) {
+            scenario.setIsPublished(true);
+        }
+        if (scenario.getIsPremium() == null) {
+            scenario.setIsPremium(false);
+        }
+
+        scenario = roleplayScenarioRepository.save(scenario);
+        return aiPracticeConverter.toRoleplayScenarioResponse(scenario);
+    }
+
+    @Override
+    @Transactional
+    public RoleplayScenarioResponseDTO updateScenario(Long id, com.englishsmart.aipractice.dto.request.RoleplayScenarioRequestDTO request) {
+        log.info("Admin cập nhật kịch bản Speaking ID: {}", id);
+        RoleplayScenario scenario = roleplayScenarioRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy kịch bản với ID: " + id));
+
+        modelMapper.map(request, scenario);
+        if (request.getCefrLevel() != null) {
+            scenario.setCefrLevel(request.getCefrLevel().toUpperCase());
+        }
+        if (request.getPartnerName() != null && (scenario.getAiPersona() == null || scenario.getAiPersona().isBlank())) {
+            scenario.setAiPersona(request.getPartnerName());
+        }
+
+        scenario = roleplayScenarioRepository.save(scenario);
+        return aiPracticeConverter.toRoleplayScenarioResponse(scenario);
+    }
+
+    @Override
+    @Transactional
+    public void deleteScenario(Long id) {
+        log.info("Admin xóa kịch bản Speaking ID: {}", id);
+        RoleplayScenario scenario = roleplayScenarioRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy kịch bản với ID: " + id));
+        roleplayScenarioRepository.delete(scenario);
+    }
+
+    @Override
+    public Map<String, Object> generateScenarioWithAi(com.englishsmart.aipractice.dto.request.AiGenerateScenarioRequestDTO request) {
+        log.info("Trợ lý AI Gemini sinh kịch bản cho topic: '{}', level: '{}'", request.getTopicPrompt(), request.getCefrLevel());
+        return geminiChatService.generateRoleplayScenario(request.getTopicPrompt(), request.getCefrLevel(), request.getCategory());
     }
 }
