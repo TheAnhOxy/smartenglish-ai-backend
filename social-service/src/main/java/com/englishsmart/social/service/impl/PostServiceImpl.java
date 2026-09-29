@@ -10,6 +10,9 @@ import com.englishsmart.social.service.PostService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -29,6 +32,7 @@ public class PostServiceImpl implements PostService {
     private final ModelMapper modelMapper;
 
     @Override
+    @Cacheable(value = "posts_feed", key = "{#tag, #search, #page, #size}")
     public List<CommunityPost> getAllPosts(String tag, String search, int page, int size) {
         Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, size));
         if (tag != null && !tag.isBlank()) {
@@ -46,12 +50,16 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    @Cacheable(value = "posts_detail", key = "#id")
     public CommunityPost getPostById(String id) {
         return postRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy bài viết ID: " + id));
     }
 
     @Override
+    @Caching(evict = {
+            @CacheEvict(value = "posts_feed", allEntries = true)
+    })
     public CommunityPost createPost(CreatePostRequest req) {
         CommunityPost post = modelMapper.map(req, CommunityPost.class);
         if (post.getAuthorRole() == null || post.getAuthorRole().isBlank()) {
@@ -75,6 +83,10 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    @Caching(evict = {
+            @CacheEvict(value = "posts_feed", allEntries = true),
+            @CacheEvict(value = "posts_detail", key = "#id")
+    })
     public void deletePost(String id, Long currentUserId, boolean isAdmin) {
         CommunityPost post = getPostById(id);
         if (!isAdmin && (post.getAuthorId() == null || !post.getAuthorId().equals(currentUserId))) {
@@ -85,6 +97,10 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    @Caching(evict = {
+            @CacheEvict(value = "posts_feed", allEntries = true),
+            @CacheEvict(value = "posts_detail", key = "#postId")
+    })
     public CommunityPost toggleLike(String postId, Long userId) {
         CommunityPost post = getPostById(postId);
         if (post.getLikedUserIds() == null) {
@@ -102,6 +118,10 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    @Caching(evict = {
+            @CacheEvict(value = "posts_feed", allEntries = true),
+            @CacheEvict(value = "posts_detail", key = "#postId")
+    })
     public PostComment addComment(String postId, CommentRequest req) {
         CommunityPost post = getPostById(postId);
 
@@ -130,6 +150,10 @@ public class PostServiceImpl implements PostService {
     }
 
     @Override
+    @Caching(evict = {
+            @CacheEvict(value = "posts_feed", allEntries = true),
+            @CacheEvict(value = "posts_detail", key = "#postId")
+    })
     public void deleteComment(String postId, String commentId, Long currentUserId, boolean isAdmin) {
         CommunityPost post = getPostById(postId);
         PostComment comment = commentRepository.findById(commentId)

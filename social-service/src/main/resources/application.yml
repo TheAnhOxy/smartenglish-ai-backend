@@ -11,6 +11,10 @@ spring:
     mongodb:
       uri: mongodb+srv://nguyentuananh11a1lhpt_db_user:tuananh123@smartenglishchat.gcfgjij.mongodb.net/SmartEnglishChat?retryWrites=true&w=majority&appName=SmartEnglishChat
       auto-index-creation: true
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      timeout: 3000ms
 
 openapi:
   service:

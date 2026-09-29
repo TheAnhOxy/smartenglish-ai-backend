@@ -3,6 +3,7 @@ package com.englishsmart.content.controller;
 import com.englishsmart.content.dto.response.ApiResponse;
 import com.englishsmart.content.dto.response.ListeningLessonResponseDTO;
 import com.englishsmart.content.dto.response.ReadingPassageResponseDTO;
+import com.englishsmart.content.service.ListeningLessonService;
 import com.englishsmart.content.service.ReadingListeningService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,6 +22,7 @@ import java.util.List;
 public class ReadingListeningController {
 
     private final ReadingListeningService readingListeningService;
+    private final ListeningLessonService listeningLessonService;
 
     @Operation(summary = "Danh sách các bài luyện đọc (Reading Passages)", description = "Lọc bài đọc theo trình độ CEFR (A1-C2) và chủ đề")
     @GetMapping("/reading/passages")
@@ -51,9 +53,9 @@ public class ReadingListeningController {
     @GetMapping("/listening/lessons")
     public ResponseEntity<ApiResponse<List<ListeningLessonResponseDTO>>> getListeningLessons(
             @RequestParam(required = false) String cefrLevel,
-            @RequestParam(required = false) Long topicId
+            @RequestParam(required = false) String topic
     ) {
-        List<ListeningLessonResponseDTO> lessons = readingListeningService.getListeningLessons(cefrLevel, topicId);
+        List<ListeningLessonResponseDTO> lessons = listeningLessonService.getPublishedLessons(cefrLevel, topic);
         return ResponseEntity.ok(ApiResponse.<List<ListeningLessonResponseDTO>>builder()
                 .status(HttpStatus.OK.value())
                 .message("Lấy danh sách bài nghe thành công")
@@ -64,7 +66,7 @@ public class ReadingListeningController {
     @Operation(summary = "Chi tiết bài luyện nghe", description = "Bao gồm Audio URL, danh sách transcript đồng bộ thời gian (Timestamp), tùy chỉnh tốc độ và câu hỏi bài tập")
     @GetMapping("/listening/lessons/{id}")
     public ResponseEntity<ApiResponse<ListeningLessonResponseDTO>> getListeningLessonDetail(@PathVariable("id") Long id) {
-        ListeningLessonResponseDTO lesson = readingListeningService.getListeningLessonDetail(id);
+        ListeningLessonResponseDTO lesson = listeningLessonService.getLessonById(id);
         return ResponseEntity.ok(ApiResponse.<ListeningLessonResponseDTO>builder()
                 .status(HttpStatus.OK.value())
                 .message("Lấy chi tiết bài nghe thành công")
