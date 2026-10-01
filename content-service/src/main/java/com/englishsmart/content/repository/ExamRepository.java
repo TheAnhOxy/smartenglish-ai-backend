@@ -9,6 +9,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface ExamRepository extends JpaRepository<Exam, Long> {
@@ -39,4 +40,9 @@ public interface ExamRepository extends JpaRepository<Exam, Long> {
 
     @Query("SELECT DISTINCT e.category FROM Exam e WHERE e.category IS NOT NULL AND e.category <> '' AND e.deletedAt IS NULL ORDER BY e.category ASC")
     List<String> findDistinctCategories();
+
+    Optional<Exam> findByIdAndStatusIgnoreCaseAndDeletedAtIsNull(Long id, String status);
+
+    @Query("SELECT DISTINCT e.category FROM Exam e WHERE e.category IS NOT NULL AND e.category <> '' AND LOWER(e.status) = 'published' AND e.deletedAt IS NULL ORDER BY e.category ASC")
+    List<String> findDistinctPublishedCategories();
 }

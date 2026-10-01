@@ -2,8 +2,12 @@ package com.englishsmart.content.service.impl;
 
 import com.englishsmart.content.dto.request.ExamFilterDTO;
 import com.englishsmart.content.dto.request.ExamRequestDTO;
+import com.englishsmart.content.dto.request.PublicExamFilterDTO;
 import com.englishsmart.content.dto.response.ExamResponseDTO;
 import com.englishsmart.content.dto.response.PageResponseDTO;
+import com.englishsmart.content.dto.response.PublicExamDetailResponseDTO;
+import com.englishsmart.content.dto.response.PublicExamSectionResponseDTO;
+import com.englishsmart.content.dto.response.PublicExamSummaryResponseDTO;
 import com.englishsmart.content.entity.Exam;
 import com.englishsmart.content.exception.ResourceNotFoundException;
 import com.englishsmart.content.repository.ExamRepository;
@@ -23,7 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -38,6 +44,9 @@ public class ExamServiceImpl implements ExamService {
     private static final String CACHE_DETAIL     = "exam_detail";
     private static final String CACHE_CATEGORIES = "exam_categories";
     private static final String CACHE_TRASH      = "exam_trash_count";
+    private static final String CACHE_PUBLIC_PAGE       = "public_exam_page";
+    private static final String CACHE_PUBLIC_DETAIL     = "public_exam_detail";
+    private static final String CACHE_PUBLIC_CATEGORIES = "public_exam_categories";
 
     // ─── Read Operations ──────────────────────────────────────────────────────
 
@@ -99,6 +108,73 @@ public class ExamServiceImpl implements ExamService {
         return repository.countTrash();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    @Cacheable(value = CACHE_PUBLIC_PAGE, key = "{#filter != null ? #filter.search : '', #filter != null ? #filter.category : '', #filter != null ? #filter.cefrLevel : '', #filter != null ? #filter.sortBy : '', #filter != null ? #filter.page : 1, #filter != null ? #filter.size : 20}")
+    public PageResponseDTO<PublicExamSummaryResponseDTO> getPublicExams(PublicExamFilterDTO filter) {
+        if (filter == null) {
+            filter = PublicExamFilterDTO.builder().build();
+        }
+
+        int page = Math.max(1, filter.getPage());
+        int size = Math.min(50, Math.max(1, filter.getSize()));
+        Pageable pageable = PageRequest.of(page - 1, size, resolveSort(filter.getSortBy()));
+
+        String search = normalizeFilter(filter.getSearch());
+        String category = normalizeFilter(filter.getCategory());
+        String cefrLevel = normalizeFilter(filter.getCefrLevel());
+
+        Page<Exam> pageData = repository.findWithFilters(
+                search,
+                category,
+                cefrLevel,
+                "published",
+                false,
+                pageable
+        );
+
+        List<PublicExamSummaryResponseDTO> items = pageData.getContent().stream()
+                .map(entity -> modelMapper.map(entity, PublicExamSummaryResponseDTO.class))
+                .toList();
+
+        return PageResponseDTO.<PublicExamSummaryResponseDTO>builder()
+                .items(items)
+                .total(pageData.getTotalElements())
+                .page(page)
+                .size(size)
+                .totalPages(pageData.getTotalPages())
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @Cacheable(value = CACHE_PUBLIC_DETAIL, key = "#id")
+    public PublicExamDetailResponseDTO getPublicExamById(Long id) {
+        Exam entity = repository.findByIdAndStatusIgnoreCaseAndDeletedAtIsNull(id, "published")
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài thi đã xuất bản với ID: " + id));
+
+        PublicExamSummaryResponseDTO summary = modelMapper.map(entity, PublicExamSummaryResponseDTO.class);
+        return PublicExamDetailResponseDTO.builder()
+                .id(summary.getId())
+                .title(summary.getTitle())
+                .description(summary.getDescription())
+                .category(summary.getCategory())
+                .cefrLevel(summary.getCefrLevel())
+                .durationMinutes(summary.getDurationMinutes())
+                .totalQuestions(summary.getTotalQuestions())
+                .passingScore(summary.getPassingScore())
+                .xpReward(summary.getXpReward())
+                .sections(toPublicSections(entity))
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @Cacheable(value = CACHE_PUBLIC_CATEGORIES)
+    public List<String> getPublicCategories() {
+        return repository.findDistinctPublishedCategories();
+    }
+
     // ─── Write Operations ─────────────────────────────────────────────────────
 
     @Override
@@ -107,7 +183,10 @@ public class ExamServiceImpl implements ExamService {
             @CacheEvict(value = CACHE_PAGE,       allEntries = true),
             @CacheEvict(value = CACHE_DETAIL,     allEntries = true),
             @CacheEvict(value = CACHE_CATEGORIES, allEntries = true),
-            @CacheEvict(value = CACHE_TRASH,      allEntries = true)
+            @CacheEvict(value = CACHE_TRASH,      allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public ExamResponseDTO createExam(ExamRequestDTO request) {
         Exam entity = modelMapper.map(request, Exam.class);
@@ -132,7 +211,10 @@ public class ExamServiceImpl implements ExamService {
             @CacheEvict(value = CACHE_PAGE,       allEntries = true),
             @CacheEvict(value = CACHE_DETAIL,     key = "#id"),
             @CacheEvict(value = CACHE_CATEGORIES, allEntries = true),
-            @CacheEvict(value = CACHE_TRASH,      allEntries = true)
+            @CacheEvict(value = CACHE_TRASH,      allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public ExamResponseDTO updateExam(Long id, ExamRequestDTO request) {
         Exam entity = findOrThrow(id);
@@ -163,7 +245,10 @@ public class ExamServiceImpl implements ExamService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = CACHE_PAGE,   allEntries = true),
-            @CacheEvict(value = CACHE_DETAIL, key = "#id")
+            @CacheEvict(value = CACHE_DETAIL, key = "#id"),
+            @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public ExamResponseDTO togglePublish(Long id) {
         Exam entity = findOrThrow(id);
@@ -178,7 +263,10 @@ public class ExamServiceImpl implements ExamService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = CACHE_PAGE,       allEntries = true),
-            @CacheEvict(value = CACHE_CATEGORIES, allEntries = true)
+            @CacheEvict(value = CACHE_CATEGORIES, allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public ExamResponseDTO duplicateExam(Long id, String authorName, String authorEmail) {
         Exam original = findOrThrow(id);
@@ -212,7 +300,10 @@ public class ExamServiceImpl implements ExamService {
             @CacheEvict(value = CACHE_PAGE,       allEntries = true),
             @CacheEvict(value = CACHE_DETAIL,     key = "#id"),
             @CacheEvict(value = CACHE_CATEGORIES, allEntries = true),
-            @CacheEvict(value = CACHE_TRASH,      allEntries = true)
+            @CacheEvict(value = CACHE_TRASH,      allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public void deleteExam(Long id) {
         Exam entity = findOrThrow(id);
@@ -227,7 +318,10 @@ public class ExamServiceImpl implements ExamService {
             @CacheEvict(value = CACHE_PAGE,       allEntries = true),
             @CacheEvict(value = CACHE_DETAIL,     key = "#id"),
             @CacheEvict(value = CACHE_CATEGORIES, allEntries = true),
-            @CacheEvict(value = CACHE_TRASH,      allEntries = true)
+            @CacheEvict(value = CACHE_TRASH,      allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public void restoreExam(Long id) {
         Exam entity = findOrThrow(id);
@@ -242,7 +336,10 @@ public class ExamServiceImpl implements ExamService {
             @CacheEvict(value = CACHE_PAGE,       allEntries = true),
             @CacheEvict(value = CACHE_DETAIL,     key = "#id"),
             @CacheEvict(value = CACHE_CATEGORIES, allEntries = true),
-            @CacheEvict(value = CACHE_TRASH,      allEntries = true)
+            @CacheEvict(value = CACHE_TRASH,      allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public void permanentDeleteExam(Long id) {
         Exam entity = findOrThrow(id);
@@ -255,6 +352,102 @@ public class ExamServiceImpl implements ExamService {
     private Exam findOrThrow(Long id) {
         return repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài thi với ID: " + id));
+    }
+
+    private String normalizeFilter(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private List<PublicExamSectionResponseDTO> toPublicSections(Exam exam) {
+        List<Map<String, Object>> rawSections = exam.getSections();
+        if (rawSections == null || rawSections.isEmpty()) {
+            return List.of();
+        }
+
+        Map<Integer, Integer> questionCountsByPart = new HashMap<>();
+        if (exam.getQuestions() != null) {
+            for (Map<String, Object> question : exam.getQuestions()) {
+                Integer partNumber = asInteger(firstNonNull(question.get("partNumber"), question.get("part")));
+                if (partNumber != null) {
+                    questionCountsByPart.merge(partNumber, 1, Integer::sum);
+                }
+            }
+        }
+
+        List<PublicExamSectionResponseDTO> result = new ArrayList<>();
+        for (int index = 0; index < rawSections.size(); index++) {
+            Map<String, Object> section = rawSections.get(index);
+            Integer partNumber = asInteger(firstNonNull(section.get("partNumber"), section.get("part")));
+            int nestedQuestionCount = countNestedQuestions(section);
+            int questionCount = nestedQuestionCount > 0
+                    ? nestedQuestionCount
+                    : asInteger(section.get("questionCount"), questionCountsByPart.getOrDefault(partNumber, 0));
+
+            if (questionCount == 0 && rawSections.size() == 1 && exam.getTotalQuestions() != null) {
+                questionCount = exam.getTotalQuestions();
+            }
+
+            result.add(PublicExamSectionResponseDTO.builder()
+                    .id(asLong(section.get("id")))
+                    .sectionName(asString(section.get("sectionName")))
+                    .partNumber(partNumber != null ? partNumber : index + 1)
+                    .title(asString(section.get("title")))
+                    .instructions(asString(section.get("instructions")))
+                    .questionCount(questionCount)
+                    .build());
+        }
+        return result;
+    }
+
+    private int countNestedQuestions(Map<String, Object> section) {
+        int count = listSize(section.get("questions"));
+        Object groupsValue = section.get("groups");
+        if (groupsValue instanceof List<?> groups) {
+            for (Object groupValue : groups) {
+                if (groupValue instanceof Map<?, ?> group) {
+                    count += listSize(group.get("questions"));
+                }
+            }
+        }
+        return count;
+    }
+
+    private int listSize(Object value) {
+        return value instanceof List<?> list ? list.size() : 0;
+    }
+
+    private Object firstNonNull(Object first, Object second) {
+        return first != null ? first : second;
+    }
+
+    private String asString(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
+    private Long asLong(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        try {
+            return value == null ? null : Long.valueOf(String.valueOf(value));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private Integer asInteger(Object value) {
+        return asInteger(value, null);
+    }
+
+    private Integer asInteger(Object value, Integer fallback) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        try {
+            return value == null ? fallback : Integer.valueOf(String.valueOf(value));
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
     }
 
     private Sort resolveSort(String sortBy) {

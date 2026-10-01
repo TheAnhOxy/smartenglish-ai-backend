@@ -2,8 +2,11 @@ package com.englishsmart.content.service;
 
 import com.englishsmart.content.dto.request.ExamFilterDTO;
 import com.englishsmart.content.dto.request.ExamRequestDTO;
+import com.englishsmart.content.dto.request.PublicExamFilterDTO;
 import com.englishsmart.content.dto.response.ExamResponseDTO;
 import com.englishsmart.content.dto.response.PageResponseDTO;
+import com.englishsmart.content.dto.response.PublicExamDetailResponseDTO;
+import com.englishsmart.content.dto.response.PublicExamSummaryResponseDTO;
 
 import java.util.List;
 
@@ -16,6 +19,12 @@ public interface ExamService {
     List<String> getCategories();
 
     long getTrashCount();
+
+    PageResponseDTO<PublicExamSummaryResponseDTO> getPublicExams(PublicExamFilterDTO filter);
+
+    PublicExamDetailResponseDTO getPublicExamById(Long id);
+
+    List<String> getPublicCategories();
 
     ExamResponseDTO createExam(ExamRequestDTO request);
 
