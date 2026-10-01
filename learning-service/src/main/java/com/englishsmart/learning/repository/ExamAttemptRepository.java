@@ -1,0 +1,27 @@
+package com.englishsmart.learning.repository;
+
+import com.englishsmart.learning.entity.ExamAttempt;
+import com.englishsmart.learning.enums.ExamAttemptStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> {
+
+    Optional<ExamAttempt> findFirstByUserIdAndExamIdAndStatusOrderByStartedAtDesc(
+            Long userId,
+            Long examId,
+            ExamAttemptStatus status
+    );
+
+    Page<ExamAttempt> findByUserIdOrderByStartedAtDesc(Long userId, Pageable pageable);
+
+    Page<ExamAttempt> findByUserIdAndExamIdOrderByStartedAtDesc(Long userId, Long examId, Pageable pageable);
+
+    List<ExamAttempt> findByUserIdAndExamId(Long userId, Long examId);
+}

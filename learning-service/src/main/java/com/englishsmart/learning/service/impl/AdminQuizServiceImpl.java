@@ -13,6 +13,10 @@ import com.englishsmart.learning.repository.QuizRepository;
 import com.englishsmart.learning.service.AdminQuizService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,11 +29,16 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminQuizServiceImpl implements AdminQuizService {
 
+    public static final String CACHE_QUIZZES_LIST = "admin_quizzes_list";
+    public static final String CACHE_QUIZ_DETAIL  = "admin_quiz_detail";
+
     private final QuizRepository quizRepository;
     private final QuestionRepository questionRepository;
+    private final ModelMapper modelMapper;
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = CACHE_QUIZZES_LIST, key = "{#quizType, #isTemplate, #tag}")
     public List<AdminQuizResponseDTO> getAllQuizzes(QuizType quizType, Boolean isTemplate, String tag) {
         log.info("Admin lấy danh sách bài kiểm tra: quizType={}, isTemplate={}, tag={}", quizType, isTemplate, tag);
         List<Quiz> quizzes = quizRepository.searchQuizzesWithFilter(quizType, isTemplate, tag);
@@ -40,6 +49,7 @@ public class AdminQuizServiceImpl implements AdminQuizService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = CACHE_QUIZ_DETAIL, key = "#id")
     public AdminQuizResponseDTO getQuizById(Long id) {
         Quiz quiz = quizRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài kiểm tra ID: " + id));
@@ -48,6 +58,7 @@ public class AdminQuizServiceImpl implements AdminQuizService {
 
     @Override
     @Transactional
+    @CacheEvict(value = CACHE_QUIZZES_LIST, allEntries = true)
     public AdminQuizResponseDTO createQuiz(AdminQuizRequestDTO request) {
         log.info("Admin tạo bài kiểm tra mới loại: {}", request.getQuizType());
         Quiz quiz = Quiz.builder()
@@ -65,6 +76,10 @@ public class AdminQuizServiceImpl implements AdminQuizService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_QUIZZES_LIST, allEntries = true),
+            @CacheEvict(value = CACHE_QUIZ_DETAIL, key = "#id")
+    })
     public AdminQuizResponseDTO updateQuiz(Long id, AdminQuizRequestDTO request) {
         log.info("Admin cập nhật bài kiểm tra ID: {}", id);
         Quiz quiz = quizRepository.findById(id)
@@ -83,6 +98,10 @@ public class AdminQuizServiceImpl implements AdminQuizService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_QUIZZES_LIST, allEntries = true),
+            @CacheEvict(value = CACHE_QUIZ_DETAIL, key = "#id")
+    })
     public void deleteQuiz(Long id) {
         log.info("Admin xóa bài kiểm tra ID: {}", id);
         Quiz quiz = quizRepository.findById(id)
@@ -92,6 +111,10 @@ public class AdminQuizServiceImpl implements AdminQuizService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_QUIZZES_LIST, allEntries = true),
+            @CacheEvict(value = CACHE_QUIZ_DETAIL, key = "#quizId")
+    })
     public AdminQuestionResponseDTO addQuestion(Long quizId, AdminQuestionRequestDTO request) {
         log.info("Admin thêm câu hỏi vào bài kiểm tra ID: {}", quizId);
         Quiz quiz = quizRepository.findById(quizId)
@@ -115,6 +138,10 @@ public class AdminQuizServiceImpl implements AdminQuizService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_QUIZZES_LIST, allEntries = true),
+            @CacheEvict(value = CACHE_QUIZ_DETAIL, key = "#quizId")
+    })
     public AdminQuestionResponseDTO updateQuestion(Long quizId, Long questionId, AdminQuestionRequestDTO request) {
         log.info("Admin cập nhật câu hỏi ID: {} của bài kiểm tra ID: {}", questionId, quizId);
         Question question = questionRepository.findById(questionId)
@@ -134,6 +161,10 @@ public class AdminQuizServiceImpl implements AdminQuizService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_QUIZZES_LIST, allEntries = true),
+            @CacheEvict(value = CACHE_QUIZ_DETAIL, key = "#quizId")
+    })
     public void deleteQuestion(Long quizId, Long questionId) {
         log.info("Admin xóa câu hỏi ID: {} khỏi bài kiểm tra ID: {}", questionId, quizId);
         Question question = questionRepository.findById(questionId)
@@ -147,34 +178,15 @@ public class AdminQuizServiceImpl implements AdminQuizService {
                 .map(this::mapToQuestionResponse)
                 .collect(Collectors.toList());
 
-        return AdminQuizResponseDTO.builder()
-                .id(q.getId())
-                .quizType(q.getQuizType())
-                .userId(q.getUserId())
-                .aiGenerated(q.getAiGenerated())
-                .isTemplate(q.getIsTemplate())
-                .passingScore(q.getPassingScore())
-                .tags(q.getTags())
-                .maxAttempts(q.getMaxAttempts())
-                .createdAt(q.getCreatedAt())
-                .questionCount(includeQuestions ? questionDTOs.size() : 0)
-                .questions(questionDTOs)
-                .build();
+        AdminQuizResponseDTO dto = modelMapper.map(q, AdminQuizResponseDTO.class);
+        dto.setQuestionCount(includeQuestions ? questionDTOs.size() : (int) questionRepository.countByQuiz(q));
+        dto.setQuestions(questionDTOs);
+        return dto;
     }
 
     private AdminQuestionResponseDTO mapToQuestionResponse(Question q) {
-        return AdminQuestionResponseDTO.builder()
-                .id(q.getId())
-                .quizId(q.getQuiz() != null ? q.getQuiz().getId() : null)
-                .questionType(q.getQuestionType())
-                .options(q.getOptions())
-                .correctAnswer(q.getCorrectAnswer())
-                .explanationVi(q.getExplanationVi())
-                .skillTag(q.getSkillTag())
-                .grammarPoint(q.getGrammarPoint())
-                .distractorQuality(q.getDistractorQuality())
-                .timesUsed(q.getTimesUsed())
-                .correctRate(q.getCorrectRate())
-                .build();
+        AdminQuestionResponseDTO dto = modelMapper.map(q, AdminQuestionResponseDTO.class);
+        dto.setQuizId(q.getQuiz() != null ? q.getQuiz().getId() : null);
+        return dto;
     }
 }

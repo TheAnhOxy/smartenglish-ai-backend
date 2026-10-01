@@ -25,4 +25,7 @@ public interface ContentServiceClient {
             @RequestParam("topicId") Long topicId,
             @RequestParam(value = "size", defaultValue = "100") int size
     );
+
+    @GetMapping("/content/exams/{id}")
+    ClientApiResponse<java.util.Map<String, Object>> getExamById(@PathVariable("id") Long id);
 }
