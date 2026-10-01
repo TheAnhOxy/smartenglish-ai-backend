@@ -65,7 +65,7 @@ spring:
         - id: auth-service
           uri: ${AUTH_SERVICE_URL:http://localhost:8081}
           predicates:
-            - Path=/api/v1/auth/**, /auth/**, /api/auth/**, /api/v1/users/**, /users/**, /api/users/**, /admin/users, /admin/users/**, /api/admin/users, /api/admin/users/**, /admin/teacher-registrations, /admin/teacher-registrations/**, /api/admin/teacher-registrations, /api/admin/teacher-registrations/**
+            - Path=/api/v1/auth/**, /auth/**, /api/auth/**, /api/v1/users/**, /users/**, /api/users/**, /admin/users, /admin/users/**, /api/admin/users, /api/admin/users/**, /admin/teacher-registrations, /admin/teacher-registrations/**, /api/admin/teacher-registrations, /api/admin/teacher-registrations/**, /admin/audit-logs, /admin/audit-logs/**, /api/admin/audit-logs, /api/admin/audit-logs/**
           filters:
             - RewritePath=/api/v1/(?<segment>.*), /${segment}
             - RewritePath=/api/(?<segment>.*), /${segment}
