@@ -1,29 +1,54 @@
 # =====================================================================
-# Stage 1: Build — dùng image Maven Alpine tích hợp sẵn Maven & JDK 21
+# SmartEnglish AI Practice Service — Python FastAPI Dockerfile
+# Multi-stage build, non-root user, health check
 # =====================================================================
-FROM maven:3.9-eclipse-temurin-21-alpine AS builder
+
+# Stage 1: Build dependencies (cache layer)
+FROM python:3.12-slim AS builder
+
+WORKDIR /build
+
+# Install build dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy và install requirements (layer cache — chỉ rebuild nếu requirements.txt thay đổi)
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+
+# =====================================================================
+# Stage 2: Runtime — image tối thiểu
+# =====================================================================
+FROM python:3.12-slim
+
 WORKDIR /app
 
-# Copy pom.xml và .mvn để cache dependencies
-COPY pom.xml .
-COPY .mvn/ .mvn/
-RUN --mount=type=cache,target=/root/.m2 \
-    mvn dependency:go-offline -B -q
+# Chỉ install runtime lib (không cần gcc)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq5 curl \
+    && rm -rf /var/lib/apt/lists/*
 
-# Copy source và build JAR
-COPY src/ src/
-RUN --mount=type=cache,target=/root/.m2 \
-    mvn package -DskipTests -B -q
+# Non-root user (security best practice)
+RUN groupadd -r appgroup && useradd -r -g appgroup -d /app appuser
 
-# =====================================================================
-# Stage 2: Runtime — dùng JRE Alpine siêu nhẹ
-# =====================================================================
-FROM eclipse-temurin:21-jre-alpine
-WORKDIR /app
+# Copy installed packages từ builder vào /usr/local
+COPY --from=builder /install /usr/local
 
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+# Copy source code
+COPY --chown=appuser:appgroup . .
+
+# Chuyển sang non-root
 USER appuser
 
-COPY --from=builder /app/target/*.jar app.jar
+# Port service
+EXPOSE 8084
 
-ENTRYPOINT ["java", "-jar", "app.jar"]
+# Health check — Gateway dùng để biết service đã sẵn sàng
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+    CMD curl -f http://localhost:8084/ || exit 1
+
+# Entrypoint — không dùng reload trong production
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8084", \
+     "--workers", "2", "--log-level", "info", "--access-log"]
