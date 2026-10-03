@@ -6,9 +6,13 @@ import com.englishsmart.learning.dto.request.SubmitExamAttemptRequest;
 import com.englishsmart.learning.dto.response.ExamAttemptResultResponseDTO;
 import com.englishsmart.learning.dto.response.ExamAttemptSessionResponseDTO;
 import com.englishsmart.learning.entity.ExamAttempt;
+import com.englishsmart.learning.entity.UserStat;
 import com.englishsmart.learning.enums.ExamAttemptStatus;
+import com.englishsmart.learning.enums.LeagueLevel;
 import com.englishsmart.learning.exception.ResourceNotFoundException;
 import com.englishsmart.learning.repository.ExamAttemptRepository;
+import com.englishsmart.learning.repository.ExamLearningActivityRepository;
+import com.englishsmart.learning.repository.UserStatRepository;
 import com.englishsmart.learning.service.ExamAttemptService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -21,6 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 
 @Slf4j
@@ -29,6 +35,8 @@ import java.util.*;
 public class ExamAttemptServiceImpl implements ExamAttemptService {
 
     private final ExamAttemptRepository examAttemptRepository;
+    private final ExamLearningActivityRepository examLearningActivityRepository;
+    private final UserStatRepository userStatRepository;
     private final ContentServiceClient contentServiceClient;
     private final ModelMapper modelMapper;
 
@@ -137,7 +145,19 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
         // Tính toán điểm số dựa trên đáp án học viên đã chọn
         calculateScores(attempt, request.getAnswers());
 
-        ExamAttempt saved = examAttemptRepository.save(attempt);
+        LocalDate learningDate = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+
+        // Persist and credit XP once per user/exam/day. A repeated submission is still graded.
+        awardDailyXp(attempt, learningDate);
+
+        ExamAttempt saved = examAttemptRepository.saveAndFlush(attempt);
+        int badgeXp = examLearningActivityRepository.awardEligibleQuizBadges(userId);
+        if (badgeXp > 0) {
+            creditUserXp(userId, badgeXp);
+            saved.setXpEarned(Optional.ofNullable(saved.getXpEarned()).orElse(0) + badgeXp);
+            saved = examAttemptRepository.saveAndFlush(saved);
+        }
+        examLearningActivityRepository.recordSubmission(saved, learningDate, request.getPlatform());
         log.info("Đã chấm điểm và lưu kết quả bài thi: attemptId={}, totalScore={}, xpEarned={}",
                 saved.getId(), saved.getTotalScore(), saved.getXpEarned());
 
@@ -167,6 +187,41 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
         return page.map(this::mapToResultDTO);
     }
 
+    @Override
+    @Transactional
+    public void saveAnswer(Long userId, Long attemptId, String questionId, String selectedAnswer, Boolean bookmarked) {
+        ExamAttempt attempt = examAttemptRepository.findById(attemptId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lượt thi ID: " + attemptId));
+
+        if (!attempt.getUserId().equals(userId)) {
+            throw new IllegalArgumentException("Lượt thi không thuộc về người dùng này");
+        }
+
+        if (attempt.getStatus() != ExamAttemptStatus.IN_PROGRESS) {
+            // Ignore saves after submission (idempotent)
+            return;
+        }
+
+        if (questionId != null && selectedAnswer != null && !selectedAnswer.isBlank()) {
+            Map<String, String> answers = new LinkedHashMap<>(attempt.getAnswers());
+            answers.put(questionId, selectedAnswer.trim().toUpperCase());
+            attempt.setAnswers(answers);
+        }
+
+        if (bookmarked != null && questionId != null) {
+            Set<String> bookmarks = new LinkedHashSet<>(attempt.getBookmarks());
+            if (bookmarked) {
+                bookmarks.add(questionId);
+            } else {
+                bookmarks.remove(questionId);
+            }
+            attempt.setBookmarks(bookmarks);
+        }
+
+        examAttemptRepository.save(attempt);
+        log.debug("saveAnswer: attemptId={}, questionId={}, answer={}, bookmarked={}", attemptId, questionId, selectedAnswer, bookmarked);
+    }
+
     // ─── Private Helpers ────────────────────────────────────────────────────────
 
     private Map<String, Object> fetchExamSnapshot(Long examId) {
@@ -176,42 +231,107 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
                 return response.getData();
             }
         } catch (Exception ex) {
-            log.warn("Không thể lấy dữ liệu đề thi từ content-service (examId={}): {}. Sử dụng snapshot fallback.",
-                    examId, ex.getMessage());
+            log.error("Không thể lấy dữ liệu đề thi từ content-service (examId={})", examId, ex);
+            throw new ResourceNotFoundException("Không thể tải dữ liệu bài thi ID: " + examId);
         }
-
-        // Fallback snapshot mẫu nếu content-service chưa có bài thi cụ thể
-        Map<String, Object> fallback = new LinkedHashMap<>();
-        fallback.put("id", examId);
-        fallback.put("title", "Đề thi thử TOEIC 2026 - Test " + examId);
-        fallback.put("category", "TOEIC_MINI");
-        fallback.put("durationMinutes", 45);
-        fallback.put("totalQuestions", 30);
-        fallback.put("cefrLevel", "B2");
-        return fallback;
+        throw new ResourceNotFoundException("Bài thi ID " + examId + " không có dữ liệu");
     }
 
+    @SuppressWarnings("unchecked")
     private void calculateScores(ExamAttempt attempt, Map<String, String> userAnswers) {
-        int totalQuestions = 30;
-        int answeredCount = userAnswers != null ? userAnswers.size() : 0;
+        Map<String, Object> snapshot = attempt.getExamSnapshot();
+        List<Map<String, Object>> questions = null;
+        if (snapshot != null && snapshot.get("questions") instanceof List<?> list) {
+            questions = (List<Map<String, Object>>) list;
+        }
 
-        // Mô phỏng chấm điểm thông minh:
-        // Đếm câu đúng (trong thực tế đối chiếu với snapshot questions)
-        int correct = Math.max(1, (int) Math.round(answeredCount * 0.82));
-        int wrong = Math.max(0, answeredCount - correct);
-        int unanswered = Math.max(0, totalQuestions - answeredCount);
+        int totalQuestions = (questions != null && !questions.isEmpty())
+                ? questions.size()
+                : (snapshot != null && snapshot.get("totalQuestions") instanceof Number num ? num.intValue() : 30);
 
-        double pct = (double) correct / (double) totalQuestions * 100.0;
+        int correct = 0;
+        int wrong = 0;
+        int listeningCorrect = 0;
+        int readingCorrect = 0;
+        int listeningTotal = 0;
+        int readingTotal = 0;
+        String category = snapshot != null && snapshot.get("category") != null
+                ? String.valueOf(snapshot.get("category")).toUpperCase(Locale.ROOT)
+                : "";
+        boolean isToeic = category.startsWith("TOEIC");
+
+        if (questions != null && !questions.isEmpty()) {
+            for (Map<String, Object> q : questions) {
+                Object rawQuestionId = q.get("questionId") != null ? q.get("questionId") : q.get("id");
+                String qId = rawQuestionId != null ? String.valueOf(rawQuestionId) : "";
+                String qNum = q.get("questionNumber") != null ? String.valueOf(q.get("questionNumber")) : null;
+                String expected = q.get("correctAnswer") != null ? String.valueOf(q.get("correctAnswer")).trim() : "";
+
+                int partNumber = 1;
+                if (q.get("part") instanceof Number num) {
+                    partNumber = num.intValue();
+                } else if (q.get("part") != null) {
+                    String partStr = String.valueOf(q.get("part")).replaceAll("\\D", "");
+                    if (!partStr.isEmpty()) {
+                        partNumber = Integer.parseInt(partStr);
+                    }
+                }
+
+                boolean isListening = isToeic && partNumber <= 4;
+                if (isToeic) {
+                    if (isListening) listeningTotal++;
+                    else readingTotal++;
+                }
+
+                String given = null;
+                if (userAnswers != null) {
+                    if (userAnswers.containsKey(qId)) {
+                        given = userAnswers.get(qId);
+                    } else if (qNum != null && userAnswers.containsKey(qNum)) {
+                        given = userAnswers.get(qNum);
+                    } else if (userAnswers.containsKey("q" + qNum)) {
+                        given = userAnswers.get("q" + qNum);
+                    }
+                }
+
+                if (given != null && !given.trim().isEmpty()) {
+                    if (!expected.isEmpty() && given.trim().equalsIgnoreCase(expected)) {
+                        correct++;
+                        if (isToeic) {
+                            if (isListening) listeningCorrect++;
+                            else readingCorrect++;
+                        }
+                    } else {
+                        wrong++;
+                    }
+                }
+            }
+        } else {
+            int answeredCount = userAnswers != null ? userAnswers.size() : 0;
+            correct = answeredCount;
+            wrong = 0;
+        }
+
+        int unanswered = Math.max(0, totalQuestions - (correct + wrong));
+        double pct = totalQuestions > 0 ? ((double) correct / (double) totalQuestions) * 100.0 : 0.0;
         BigDecimal scorePercentage = BigDecimal.valueOf(pct).setScale(2, RoundingMode.HALF_UP);
 
-        // Quy đổi thang điểm TOEIC (Listening 5-495, Reading 5-495)
-        int listeningScore = (int) Math.round((correct * 0.52 / (totalQuestions * 0.5)) * 495);
-        int readingScore = (int) Math.round((correct * 0.48 / (totalQuestions * 0.5)) * 495);
-        listeningScore = Math.min(495, Math.max(10, listeningScore));
-        readingScore = Math.min(495, Math.max(10, readingScore));
-        int totalScore = listeningScore + readingScore;
+        int listeningScore = 0;
+        int readingScore = 0;
+        if (listeningTotal > 0) {
+            listeningScore = (int) Math.round(((double) listeningCorrect / listeningTotal) * 495);
+            listeningScore = (listeningCorrect > 0) ? Math.min(495, Math.max(5, listeningScore)) : 5;
+        }
+        if (readingTotal > 0) {
+            readingScore = (int) Math.round(((double) readingCorrect / readingTotal) * 495);
+            readingScore = (readingCorrect > 0) ? Math.min(495, Math.max(5, readingScore)) : 5;
+        }
+        int totalScore = isToeic ? (listeningScore + readingScore) : (int) Math.round(pct);
 
-        int xpEarned = 50 + (int) Math.round(pct * 0.5);
+        int configuredXp = snapshot != null && snapshot.get("xpReward") instanceof Number number
+                ? Math.max(0, number.intValue())
+                : 100;
+        int xpEarned = correct > 0 ? (int) Math.round(configuredXp * pct / 100.0) : 0;
 
         attempt.setCorrectAnswers(correct);
         attempt.setWrongAnswers(wrong);
@@ -223,9 +343,55 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
         attempt.setXpEarned(xpEarned);
 
         Map<String, Object> skillBreakdown = new LinkedHashMap<>();
-        skillBreakdown.put("listeningAccuracy", Math.min(100, Math.round((listeningScore / 495.0) * 100)));
-        skillBreakdown.put("readingAccuracy", Math.min(100, Math.round((readingScore / 495.0) * 100)));
+        skillBreakdown.put("listeningAccuracy", listeningTotal > 0 ? (int) Math.round(((double) listeningCorrect / listeningTotal) * 100) : 0);
+        skillBreakdown.put("readingAccuracy", readingTotal > 0 ? (int) Math.round(((double) readingCorrect / readingTotal) * 100) : 0);
         attempt.setSkillBreakdown(skillBreakdown);
+    }
+
+    private void awardDailyXp(ExamAttempt attempt, LocalDate rewardDate) {
+        int candidateXp = attempt.getXpEarned() != null ? attempt.getXpEarned() : 0;
+        if (candidateXp <= 0) {
+            attempt.setXpEarned(0);
+            return;
+        }
+
+        boolean claimed = examLearningActivityRepository.claimDailyReward(attempt, rewardDate);
+        if (!claimed) {
+            attempt.setXpEarned(0);
+            attempt.setRewardDate(null);
+            log.info("Không cộng XP do user đã nhận thưởng bài thi trong ngày: userId={}, examId={}, date={}",
+                    attempt.getUserId(), attempt.getExamId(), rewardDate);
+            return;
+        }
+        attempt.setRewardDate(rewardDate);
+
+        creditUserXp(attempt.getUserId(), candidateXp);
+    }
+
+    private void creditUserXp(Long userId, int xp) {
+        if (xp <= 0) return;
+        UserStat stat = userStatRepository.findById(userId)
+                .orElseGet(() -> UserStat.builder()
+                        .userId(userId)
+                        .xpTotal(0L)
+                        .xpThisWeek(0)
+                        .level(1)
+                        .coins(0)
+                        .streakCurrent(0)
+                        .streakLongest(0)
+                        .streakFreezeCount((short) 0)
+                        .league(LeagueLevel.BRONZE)
+                        .hearts((short) 5)
+                        .gems(0)
+                        .totalStudyDays(0)
+                        .longestSessionMin(0)
+                        .build());
+
+        long newTotalXp = (stat.getXpTotal() != null ? stat.getXpTotal() : 0L) + xp;
+        stat.setXpTotal(newTotalXp);
+        stat.setXpThisWeek((stat.getXpThisWeek() != null ? stat.getXpThisWeek() : 0) + xp);
+        stat.setLevel((int) Math.floor(Math.sqrt(newTotalXp / 100.0)) + 1);
+        userStatRepository.save(stat);
     }
 
     private ExamAttemptSessionResponseDTO mapToSessionDTO(ExamAttempt attempt) {
@@ -243,6 +409,76 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
     private ExamAttemptResultResponseDTO mapToResultDTO(ExamAttempt attempt) {
         ExamAttemptResultResponseDTO dto = modelMapper.map(attempt, ExamAttemptResultResponseDTO.class);
         dto.setAttemptId(attempt.getId());
+        Map<String, Object> snapshot = attempt.getExamSnapshot() != null
+                ? attempt.getExamSnapshot()
+                : Collections.emptyMap();
+        dto.setExamSnapshot(snapshot);
+
+        String category = String.valueOf(snapshot.getOrDefault("category", "GENERAL")).toUpperCase(Locale.ROOT);
+        boolean isToeic = category.startsWith("TOEIC");
+        BigDecimal passingScore = toBigDecimal(snapshot.get("passingScore"), BigDecimal.ZERO);
+        BigDecimal scorePercentage = attempt.getScorePercentage() != null ? attempt.getScorePercentage() : BigDecimal.ZERO;
+
+        dto.setTitle(String.valueOf(snapshot.getOrDefault("title", "Kết quả bài kiểm tra")));
+        dto.setCategory(category);
+        dto.setCefrLevel(String.valueOf(snapshot.getOrDefault("cefrLevel", "")));
+        dto.setDurationMinutes(toInt(snapshot.get("durationMinutes"), 0));
+        int answeredTotal = Optional.ofNullable(attempt.getCorrectAnswers()).orElse(0)
+                + Optional.ofNullable(attempt.getWrongAnswers()).orElse(0)
+                + Optional.ofNullable(attempt.getUnanswered()).orElse(0);
+        dto.setTotalQuestions(toInt(snapshot.get("totalQuestions"), answeredTotal));
+        dto.setPassingScore(passingScore);
+        dto.setScoringType(isToeic ? "TOEIC_ESTIMATED" : "PERCENTAGE");
+        dto.setDisplayScore(isToeic ? attempt.getTotalScore() : scorePercentage.setScale(0, RoundingMode.HALF_UP).intValue());
+        dto.setMaximumScore(isToeic ? 990 : 100);
+        boolean passed;
+        if (isToeic && passingScore.compareTo(BigDecimal.valueOf(100)) > 0) {
+            passed = attempt.getTotalScore() != null && attempt.getTotalScore() >= passingScore.intValue();
+        } else {
+            passed = scorePercentage.compareTo(passingScore) >= 0;
+        }
+        dto.setPassed(passed);
+        dto.setQuestions(buildResultQuestions(snapshot, attempt.getAnswers()));
         return dto;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> buildResultQuestions(Map<String, Object> snapshot, Map<String, String> answers) {
+        if (!(snapshot.get("questions") instanceof List<?> rawQuestions)) return Collections.emptyList();
+
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Object rawQuestion : rawQuestions) {
+            if (!(rawQuestion instanceof Map<?, ?> rawMap)) continue;
+            Map<String, Object> question = new LinkedHashMap<>((Map<String, Object>) rawMap);
+            String id = String.valueOf(question.getOrDefault("questionId", question.get("id")));
+            String number = question.get("questionNumber") != null ? String.valueOf(question.get("questionNumber")) : null;
+            String selected = answers != null ? answers.get(id) : null;
+            if (selected == null && number != null && answers != null) selected = answers.get(number);
+            if (selected == null && number != null && answers != null) selected = answers.get("q" + number);
+            String correct = question.get("correctAnswer") != null ? String.valueOf(question.get("correctAnswer")) : null;
+            question.put("selectedAnswer", selected);
+            question.put("isCorrect", selected != null && correct != null && selected.equalsIgnoreCase(correct));
+            result.add(question);
+        }
+        return result;
+    }
+
+    private int toInt(Object value, int fallback) {
+        if (value instanceof Number number) return number.intValue();
+        try {
+            return value != null ? Integer.parseInt(String.valueOf(value)) : fallback;
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private BigDecimal toBigDecimal(Object value, BigDecimal fallback) {
+        if (value instanceof BigDecimal decimal) return decimal;
+        if (value instanceof Number number) return BigDecimal.valueOf(number.doubleValue());
+        try {
+            return value != null ? new BigDecimal(String.valueOf(value)) : fallback;
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
     }
 }

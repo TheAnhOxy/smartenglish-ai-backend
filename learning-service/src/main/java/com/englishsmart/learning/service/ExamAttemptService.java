@@ -17,4 +17,6 @@ public interface ExamAttemptService {
     ExamAttemptResultResponseDTO getAttemptResult(Long userId, Long attemptId);
 
     Page<ExamAttemptResultResponseDTO> getUserAttempts(Long userId, Long examId, Pageable pageable);
+
+    void saveAnswer(Long userId, Long attemptId, String questionId, String selectedAnswer, Boolean bookmarked);
 }

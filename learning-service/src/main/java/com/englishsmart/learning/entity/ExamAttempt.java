@@ -8,6 +8,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -90,6 +91,9 @@ public class ExamAttempt {
     @Column(name = "xp_earned", nullable = false)
     @Builder.Default
     private Integer xpEarned = 0;
+
+    @Column(name = "reward_date")
+    private LocalDate rewardDate;
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "skill_breakdown", columnDefinition = "jsonb")

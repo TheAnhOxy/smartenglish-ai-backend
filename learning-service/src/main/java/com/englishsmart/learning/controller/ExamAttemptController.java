@@ -1,5 +1,6 @@
 package com.englishsmart.learning.controller;
 
+import com.englishsmart.learning.dto.request.SaveAnswerRequestDTO;
 import com.englishsmart.learning.dto.request.SubmitExamAttemptRequest;
 import com.englishsmart.learning.dto.response.ApiResponse;
 import com.englishsmart.learning.dto.response.ExamAttemptResultResponseDTO;
@@ -92,6 +93,25 @@ public class ExamAttemptController {
         );
     }
 
+    @Operation(summary = "Lịch sử tất cả các lượt làm bài thi của học viên")
+    @GetMapping("/history")
+    public ResponseEntity<ApiResponse> getAllUserAttempts(
+            @RequestParam(required = false) Long examId,
+            @RequestParam(defaultValue = "1") Long userId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        Pageable pageable = PageRequest.of(page, size);
+        Page<ExamAttemptResultResponseDTO> history = examAttemptService.getUserAttempts(userId, examId, pageable);
+        return ResponseEntity.ok(
+                ApiResponse.builder()
+                        .status(HttpStatus.OK.value())
+                        .message("Lấy lịch sử làm bài thi thành công")
+                        .data(history)
+                        .build()
+        );
+    }
+
     @Operation(summary = "Lịch sử các lượt làm bài thi của học viên")
     @GetMapping("/{examId}/history")
     public ResponseEntity<ApiResponse> getAttemptHistory(
@@ -109,5 +129,22 @@ public class ExamAttemptController {
                         .data(history)
                         .build()
         );
+    }
+
+    @Operation(summary = "Lưu đáp án từng câu trong khi làm bài (real-time save)")
+    @PutMapping("/attempts/{attemptId}/answers")
+    public ResponseEntity<Void> saveAnswer(
+            @PathVariable("attemptId") Long attemptId,
+            @RequestParam(defaultValue = "1") Long userId,
+            @Valid @RequestBody SaveAnswerRequestDTO request
+    ) {
+        examAttemptService.saveAnswer(
+                userId,
+                attemptId,
+                request.getQuestionId(),
+                request.getSelectedAnswer(),
+                request.getBookmarked()
+        );
+        return ResponseEntity.noContent().build();
     }
 }

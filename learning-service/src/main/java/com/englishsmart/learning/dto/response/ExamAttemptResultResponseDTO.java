@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.Set;
+import java.util.List;
 
 @Getter
 @Setter
@@ -32,4 +33,17 @@ public class ExamAttemptResultResponseDTO {
     private Map<String, String> answers;
     private Set<String> bookmarks;
     private Map<String, Object> skillBreakdown;
+    private Map<String, Object> examSnapshot;
+    private String title;
+    private String category;
+    private String cefrLevel;
+    private Integer durationMinutes;
+    private Integer totalQuestions;
+    private BigDecimal passingScore;
+    private String scoringType;
+    private Integer displayScore;
+    private Integer maximumScore;
+    private Boolean passed;
+    private List<Map<String, Object>> questions;
 }
+
