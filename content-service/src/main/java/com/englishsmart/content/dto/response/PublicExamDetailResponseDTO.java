@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 import java.io.Serializable;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 @Data
 @Builder
@@ -26,4 +27,6 @@ public class PublicExamDetailResponseDTO implements Serializable {
     private BigDecimal passingScore;
     private Integer xpReward;
     private List<PublicExamSectionResponseDTO> sections;
+    private List<Map<String, Object>> questions;
 }
+

@@ -40,3 +40,4 @@ public interface ExamService {
 
     void permanentDeleteExam(Long id);
 }
+

@@ -25,11 +25,13 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -165,6 +167,7 @@ public class ExamServiceImpl implements ExamService {
                 .passingScore(summary.getPassingScore())
                 .xpReward(summary.getXpReward())
                 .sections(toPublicSections(entity))
+                .questions(entity.getQuestions())
                 .build();
     }
 
@@ -190,6 +193,12 @@ public class ExamServiceImpl implements ExamService {
     })
     public ExamResponseDTO createExam(ExamRequestDTO request) {
         Exam entity = modelMapper.map(request, Exam.class);
+        if (request.getSections() != null) {
+            entity.setSections(request.getSections());
+        }
+        if (request.getQuestions() != null) {
+            entity.setQuestions(request.getQuestions());
+        }
 
         // Đếm số câu hỏi nếu chưa nhập
         if (entity.getTotalQuestions() == null || entity.getTotalQuestions() <= 0) {
@@ -464,3 +473,4 @@ public class ExamServiceImpl implements ExamService {
         };
     }
 }
+
