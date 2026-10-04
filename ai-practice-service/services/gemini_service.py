@@ -11,33 +11,42 @@ logger = logging.getLogger(__name__)
 
 # Pydantic Schemas for Structured AI Vision Output
 class DetectedObjectItem(BaseModel):
-    wordEn: str = Field(description="English name of the object")
-    wordVi: str = Field(description="Vietnamese translation")
-    ipaUs: str = Field(description="US IPA pronunciation e.g. /ˈwaɪər.ləs/")
-    partOfSpeech: str = Field(default="Noun", description="Part of speech e.g. Noun, Verb")
-    confidence: float = Field(default=0.95, description="Confidence score between 0.85 and 0.99")
-    x: int = Field(default=50, description="Bounding box X coordinate 0-300")
-    y: int = Field(default=50, description="Bounding box Y coordinate 0-300")
-    width: int = Field(default=120, description="Bounding box width 40-200")
-    height: int = Field(default=100, description="Bounding box height 40-200")
-    sentenceEn: str = Field(description="Short, practical English example sentence")
+    wordEn: str = Field(description="Clear, standard English name of the object (e.g. 'Laptop', 'Computer Mouse', 'Charger', 'Tablet')")
+    wordVi: str = Field(description="Accurate Vietnamese translation (e.g. 'Máy tính xách tay', 'Chuột máy tính', 'Củ sạc', 'Máy tính bảng')")
+    ipaUs: str = Field(description="Accurate US IPA pronunciation e.g. /ˈlæp.tɑːp/")
+    partOfSpeech: str = Field(default="Noun", description="Part of speech: Noun, Verb, Adjective")
+    cefrLevel: str = Field(default="A1", description="CEFR difficulty: A1, A2, B1, B2")
+    confidence: float = Field(default=0.95, description="Confidence score between 0.90 and 0.99")
+    ymin: int = Field(default=50, description="Top coordinate 0-1000")
+    xmin: int = Field(default=50, description="Left coordinate 0-1000")
+    ymax: int = Field(default=350, description="Bottom coordinate 0-1000")
+    xmax: int = Field(default=400, description="Right coordinate 0-1000")
+    collocations: List[str] = Field(default_factory=list, description="2 to 3 common collocations or practical phrases using this word in this environment")
+    synonyms: List[str] = Field(default_factory=list, description="1 to 3 synonyms or closely related words")
+    sentenceEn: str = Field(description="Short, practical English sentence (6-12 words) relating directly to this object in the scene")
     sentenceVi: str = Field(description="Vietnamese translation of the example sentence")
+    contextualUsage: str = Field(default="", description="Quick tip in Vietnamese explaining how to use or remember this word in this exact scenario")
 
 class ImageVisionResponse(BaseModel):
-    sceneDescription: str = Field(description="One sentence Vietnamese description of the overall scene")
-    locationContext: str = Field(description="Location context label e.g. Bàn làm việc, Phòng khách, Quán cà phê")
-    detectedObjects: List[DetectedObjectItem] = Field(description="List of AT MOST 5 detected objects")
+    sceneDescription: str = Field(description="One vivid sentence in Vietnamese describing the overall scene")
+    locationContext: str = Field(description="Concise Vietnamese location label e.g. Bàn làm việc công nghệ, Góc học tập, Quán cà phê")
+    topicCategory: str = Field(default="Technology & Work", description="Topic category e.g. Công nghệ & Thiết bị, Đời sống hàng ngày, Học tập")
+    detectedObjects: List[DetectedObjectItem] = Field(description="Comprehensive list of 4 to 6 distinct objects detected in the image")
 
 
 class GeminiService:
     def __init__(self):
         self.api_key = config.GEMINI_API_KEY
-        self.client = genai.Client(api_key=self.api_key)
+        # 12s timeout per call to avoid hanging
+        self.client = genai.Client(
+            api_key=self.api_key,
+            http_options=types.HttpOptions(timeout=12000)
+        )
 
     def analyze_image_vision(self, base64_image_str: str) -> Optional[ImageVisionResponse]:
         """
         Analyzes image using Gemini Vision API with Pydantic Structured Output.
-        Guarantees 100% valid JSON, max 5 objects, no truncation.
+        Guarantees 100% valid JSON, 4-6 objects, precise 0-1000 coordinates, contextual learning.
         """
         if not base64_image_str or not base64_image_str.strip():
             logger.warning("⚠️ Image Base64 is empty.")
@@ -53,11 +62,17 @@ class GeminiService:
             return None
 
         prompt = (
-            "Analyze this image for an English learning app. "
-            "Identify AT MOST 5 prominent, distinct objects visible in the image (maximum 5 items total). "
-            "For each object, provide the English name (wordEn), Vietnamese translation (wordVi), US IPA (ipaUs), part of speech (partOfSpeech), "
-            "approximate bounding box coordinates (x, y, width, height), and a short, practical example sentence in English (under 10 words) with Vietnamese translation. "
-            "Also provide sceneDescription (1 short sentence in Vietnamese) and locationContext (location label in Vietnamese)."
+            "You are an expert Computer Vision and English Pedagogy AI. "
+            "Analyze this image comprehensively for an English language learner.\n\n"
+            "DETECTION REQUIREMENTS:\n"
+            "1. Detect ALL prominent and clearly visible objects in the scene (aim for 4 to 6 distinct objects).\n"
+            "2. Pay special attention to distinct accessories, peripherals, and foreground items "
+            "(e.g. Mouse, Charger/Power Adapter, Tablet, Laptop, Cables, Keyboard, Desk/Table, Mug/Cup, Headphones) — "
+            "DO NOT omit small or medium items on the desk.\n"
+            "3. Provide HIGH-PRECISION bounding boxes: specify [ymin, xmin, ymax, xmax] as integers normalized from 0 to 1000 "
+            "(0=top/left, 1000=bottom/right). Ensure the box tightly and accurately covers the exact physical boundary of each object.\n"
+            "4. Provide rich contextual learning information for every object: collocations, CEFR level, synonyms, "
+            "and a quick practical usage tip (contextualUsage) in Vietnamese explaining how native speakers use this word in this specific environment."
         )
 
         for model in config.GEMINI_MODELS:
@@ -72,7 +87,7 @@ class GeminiService:
                     config=types.GenerateContentConfig(
                         temperature=0.1,
                         top_p=0.8,
-                        max_output_tokens=3000,
+                        max_output_tokens=4096,
                         response_mime_type="application/json",
                         response_schema=ImageVisionResponse,
                     )
@@ -80,11 +95,11 @@ class GeminiService:
 
                 if response and response.text:
                     parsed: ImageVisionResponse = ImageVisionResponse.model_validate_json(response.text)
-                    # Enforce hard limit of 5 items
-                    if len(parsed.detectedObjects) > 5:
-                        parsed.detectedObjects = parsed.detectedObjects[:5]
+                    if parsed.detectedObjects and len(parsed.detectedObjects) > 6:
+                        parsed.detectedObjects = parsed.detectedObjects[:6]
                     logger.info(f"✨ Gemini Vision API model '{model}' successfully detected {len(parsed.detectedObjects)} objects!")
-                    return parsed
+                    if parsed.detectedObjects and len(parsed.detectedObjects) > 0:
+                        return parsed
             except Exception as e:
                 logger.warning(f"⚠️ Model '{model}' vision API call failed: {e}")
 

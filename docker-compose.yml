@@ -151,9 +151,14 @@ services:
     ports:
       - "8084:8084"
     environment:
+      - PORT=8084
       - SERVER_PORT=8084
+      - REDIS_URL=redis://smartenglish-redis:6379
       - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-AQ.Ab8RN6K4bxDrTUPJ9zn0IwptPzorMhalGMBFhboVxwr3dj6TLg}
+      - CONTENT_SERVICE_URL=http://smartenglish-content-service:8082
+      - LEARNING_SERVICE_URL=http://smartenglish-learning-service:8083
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
     depends_on:
