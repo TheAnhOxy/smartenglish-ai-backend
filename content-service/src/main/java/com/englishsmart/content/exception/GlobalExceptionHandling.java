@@ -32,7 +32,7 @@ public class GlobalExceptionHandling {
      * @param request
      * @return errorResponse
      */
-    @ExceptionHandler({ConstraintViolationException.class,
+    @ExceptionHandler({ConstraintViolationException.class, ValidationException.class,
             MissingServletRequestParameterException.class, MethodArgumentNotValidException.class})
     @ApiResponses(value = {
             @ApiResponse(responseCode = "400", description = "Bad Request",

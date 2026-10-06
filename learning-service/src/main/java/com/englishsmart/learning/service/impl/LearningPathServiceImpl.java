@@ -19,6 +19,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -88,6 +90,7 @@ public class LearningPathServiceImpl implements LearningPathService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "learning_path", key = "#userId != null ? #userId : 1")
     public List<LearningPathMilestoneDTO> getLearningPath(Long userId) {
         log.info("Truy vấn cây lộ trình leo tháp Duolingo qua OpenFeign ContentServiceClient cho userId: {}", userId);
 
@@ -121,6 +124,14 @@ public class LearningPathServiceImpl implements LearningPathService {
         boolean foundCurrentActiveNode = false;
 
         for (CourseTreeClientDTO course : courseTree) {
+            // Chỉ hiển thị các khóa học của hệ thống trên lộ trình Duolingo, khóa học của giáo viên hiển thị ở lớp học
+            if (course.getId() != null && course.getId() >= 5 && course.getId() <= 8) {
+                continue;
+            }
+            if (course.getTitleVi() != null && (course.getTitleVi().contains("Cô ") || course.getTitleVi().contains("Thầy "))) {
+                continue;
+            }
+
             List<UnitDTO> units = new ArrayList<>();
             List<Map<String, Object>> modules = new ArrayList<>();
 
@@ -358,6 +369,7 @@ public class LearningPathServiceImpl implements LearningPathService {
 
     @Override
     @Transactional
+    @CacheEvict(value = "learning_path", key = "#userId != null ? #userId : 1")
     public LessonCompletionResponseDTO completeLesson(Long userId, String lessonId) {
         long numericId = parseLessonNumber(lessonId);
         log.info("Ghi nhận hoàn thành bài học vào CSDL PostgreSQL cho userId={}, lessonId={} (numeric={})", userId, lessonId, numericId);

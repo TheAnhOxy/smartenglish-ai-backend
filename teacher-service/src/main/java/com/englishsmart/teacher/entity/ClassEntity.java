@@ -27,6 +27,11 @@ public class ClassEntity {
     @Column(nullable = false)
     private Long teacherId; // Giáo viên chủ nhiệm quản lý lớp
 
+    private Long courseId; // ID khóa học giáo trình liên kết
+
+    @Column(length = 200)
+    private String courseTitle; // Tên khóa học giáo trình liên kết
+
     @Column(length = 10, unique = true)
     private String joinCode; // Mã tham gia lớp học
 

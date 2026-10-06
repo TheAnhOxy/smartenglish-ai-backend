@@ -17,6 +17,10 @@ public class ClassUpdateRequest {
     private String name;
 
     private String description;
+ 
+    private Long courseId; // ID khóa học liên kết (giáo trình)
+
+    private String courseTitle; // Tên khóa học liên kết
 
     @Min(value = 1, message = "Sĩ số tối thiểu là 1 học viên")
     @Max(value = 500, message = "Sĩ số tối đa là 500 học viên")

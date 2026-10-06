@@ -1,10 +1,15 @@
 package com.englishsmart.payment.controller;
 
 import com.englishsmart.payment.dto.request.SubscribeRequestDTO;
+import com.englishsmart.payment.dto.response.AdminPremiumStatsDTO;
 import com.englishsmart.payment.dto.response.ApiResponse;
+import com.englishsmart.payment.dto.response.CouponDTO;
 import com.englishsmart.payment.dto.response.SubscriptionPlanDTO;
 import com.englishsmart.payment.dto.response.SubscriptionStatusResponseDTO;
 import com.englishsmart.payment.service.SubscriptionService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -13,30 +18,137 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @RestController
-@RequestMapping("/payment")
-@CrossOrigin(origins = "*", allowedHeaders = "*")
+@RequestMapping
 @RequiredArgsConstructor
-@Tag(name = "Subscription & Premium Management", description = "APIs Xem các gói dịch vụ Premium, đăng ký nâng cấp gói và kiểm tra quyền hạn Premium")
+@Tag(name = "Subscription Plans & Admin", description = "APIs quản lý và đăng ký gói dịch vụ")
 public class SubscriptionPlanController {
 
     private final SubscriptionService subscriptionService;
+    private final ObjectMapper objectMapper;
 
-    @Operation(summary = "Xem thông tin các gói dịch vụ Premium", description = "Lấy danh sách các gói dịch vụ Free, Premium Monthly, Premium Yearly kèm bảng so sánh tính năng")
-    @GetMapping("/plans")
-    public ResponseEntity<ApiResponse> getPlans() {
-        List<SubscriptionPlanDTO> plans = subscriptionService.getPlans();
+    @Operation(summary = "Lấy toàn bộ cấu hình gói dành cho Admin Dashboard", description = "Lấy tất cả các gói giáo viên, học viên, mua sỉ")
+    @GetMapping({"/payment/admin/plans", "/admin/plans"})
+    public ResponseEntity<ApiResponse> getAdminPlans() {
+        Map<String, Object> allPlans = subscriptionService.getAllPlansForAdmin();
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
-                .message("Lấy danh sách gói dịch vụ thành công")
-                .data(plans)
+                .message("Lấy danh sách gói quản trị thành công")
+                .data(allPlans)
+                .build());
+    }
+
+    @Operation(summary = "Lấy thống kê KPI gói dịch vụ thật từ hệ thống", description = "Tính toán doanh thu, thuê bao, coupon từ database")
+    @GetMapping({"/payment/admin/stats", "/admin/plans/stats"})
+    public ResponseEntity<ApiResponse> getAdminStats() {
+        AdminPremiumStatsDTO stats = subscriptionService.getAdminStats();
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy thống kê gói thành công")
+                .data(stats)
+                .build());
+    }
+
+    @Operation(summary = "Lấy danh sách mã ưu đãi thật từ database", description = "Danh sách coupon đang quản lý")
+    @GetMapping({"/payment/admin/coupons", "/admin/coupons"})
+    public ResponseEntity<ApiResponse> getCoupons() {
+        List<CouponDTO> coupons = subscriptionService.getCoupons();
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy danh sách mã ưu đãi thành công")
+                .data(coupons)
+                .build());
+    }
+
+    @Operation(summary = "Tạo mã ưu đãi mới", description = "Thêm coupon mới vào database")
+    @PostMapping({"/payment/admin/coupons", "/admin/coupons"})
+    public ResponseEntity<ApiResponse> createCoupon(@RequestBody CouponDTO dto) {
+        CouponDTO saved = subscriptionService.createCoupon(dto);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.builder()
+                .status(HttpStatus.CREATED.value())
+                .message("Tạo mã ưu đãi thành công")
+                .data(saved)
+                .build());
+    }
+
+    @Operation(summary = "Xóa mã ưu đãi", description = "Xóa coupon khỏi database")
+    @DeleteMapping({"/payment/admin/coupons/{id}", "/admin/coupons/{id}"})
+    public ResponseEntity<ApiResponse> deleteCoupon(@PathVariable Long id) {
+        subscriptionService.deleteCoupon(id);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Xóa mã ưu đãi thành công")
+                .data(id)
+                .build());
+    }
+
+    @Operation(summary = "Lưu/Cập nhật hàng loạt gói dịch vụ (Admin)", description = "Lưu cấu hình sau khi admin chỉnh sửa trên giao diện")
+    @PutMapping({"/payment/admin/plans/batch", "/admin/plans/batch"})
+    public ResponseEntity<ApiResponse> batchSavePlans(@RequestBody JsonNode payload) {
+        List<SubscriptionPlanDTO> plansList = new ArrayList<>();
+        if (payload != null) {
+            if (payload.isArray()) {
+                plansList = objectMapper.convertValue(payload, new TypeReference<List<SubscriptionPlanDTO>>() {});
+            } else if (payload.has("data") && payload.get("data").isArray()) {
+                plansList = objectMapper.convertValue(payload.get("data"), new TypeReference<List<SubscriptionPlanDTO>>() {});
+            } else if (payload.has("plans") && payload.get("plans").isArray()) {
+                plansList = objectMapper.convertValue(payload.get("plans"), new TypeReference<List<SubscriptionPlanDTO>>() {});
+            } else if (payload.isObject()) {
+                SubscriptionPlanDTO single = objectMapper.convertValue(payload, SubscriptionPlanDTO.class);
+                plansList.add(single);
+            }
+        }
+        List<SubscriptionPlanDTO> savedPlans = subscriptionService.batchSavePlans(plansList);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Cập nhật danh sách gói dịch vụ thành công")
+                .data(savedPlans)
+                .build());
+    }
+
+    @Operation(summary = "Lưu hoặc tạo mới một gói dịch vụ", description = "Thêm mới hoặc chỉnh sửa 1 gói dịch vụ")
+    @PostMapping({"/payment/admin/plans", "/admin/plans"})
+    public ResponseEntity<ApiResponse> savePlan(@RequestBody SubscriptionPlanDTO plan) {
+        SubscriptionPlanDTO saved = subscriptionService.saveOrUpdatePlan(plan);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lưu gói dịch vụ thành công")
+                .data(saved)
+                .build());
+    }
+
+    @Operation(summary = "Xóa/Vô hiệu hóa một gói dịch vụ", description = "Xóa gói dịch vụ khỏi danh sách hiển thị")
+    @DeleteMapping({"/payment/admin/plans/{id}", "/admin/plans/{id}"})
+    public ResponseEntity<ApiResponse> deletePlan(@PathVariable String id) {
+        subscriptionService.deletePlan(id);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã xóa gói dịch vụ thành công")
+                .data(id)
+                .build());
+    }
+
+    @Operation(summary = "Lấy hạn mức gói dịch vụ của Giáo viên", description = "Trả về maxClasses, maxStudents, aiQuotaMonthly cho giáo viên")
+    @GetMapping({"/payment/teacher/quota", "/teacher/quota", "/subscriptions/teacher-quota"})
+    public ResponseEntity<ApiResponse> getTeacherQuota(
+            @RequestParam(name = "teacherId", required = false) Long teacherId,
+            @RequestParam(name = "userId", required = false) Long userId
+    ) {
+        Long targetId = teacherId != null ? teacherId : (userId != null ? userId : 2L);
+        SubscriptionStatusResponseDTO quota = subscriptionService.getTeacherQuota(targetId);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy hạn mức gói giáo viên thành công")
+                .data(quota)
                 .build());
     }
 
     @Operation(summary = "Đăng ký nâng cấp gói Premium", description = "Khởi tạo và đăng ký gói dịch vụ Premium cho tài khoản")
-    @PostMapping("/subscriptions/subscribe")
+    @PostMapping({"/payment/subscriptions/subscribe", "/subscriptions/subscribe"})
     public ResponseEntity<ApiResponse> subscribePlan(
             @RequestParam(defaultValue = "1") Long userId,
             @Valid @RequestBody SubscribeRequestDTO request
@@ -50,12 +162,34 @@ public class SubscriptionPlanController {
     }
 
     @Operation(summary = "Kiểm tra trạng thái gói Premium hiện tại", description = "Xem thông tin thuê bao, ngày hết hạn và danh sách quyền hạn Premium đang kích hoạt")
-    @GetMapping("/subscriptions/status")
+    @GetMapping({"/payment/subscriptions/status", "/subscriptions/status"})
     public ResponseEntity<ApiResponse> getSubscriptionStatus(@RequestParam(defaultValue = "1") Long userId) {
         SubscriptionStatusResponseDTO status = subscriptionService.getSubscriptionStatus(userId);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
                 .message("Lấy trạng thái gói dịch vụ thành công")
+                .data(status)
+                .build());
+    }
+
+    @PostMapping({"/payment/subscriptions/cancel-renewal", "/subscriptions/cancel-renewal"})
+    @Operation(summary = "Tắt tự động gia hạn", description = "Gói trả phí vẫn dùng đến hết kỳ và tự trở về Starter sau ngày hết hạn")
+    public ResponseEntity<ApiResponse> cancelRenewal(@RequestParam(defaultValue = "1") Long userId) {
+        SubscriptionStatusResponseDTO status = subscriptionService.cancelRenewal(userId);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã tắt tự động gia hạn. Gói hiện tại vẫn có hiệu lực đến hết kỳ")
+                .data(status)
+                .build());
+    }
+
+    @PostMapping({"/payment/subscriptions/resume-renewal", "/subscriptions/resume-renewal"})
+    @Operation(summary = "Bật lại tự động gia hạn", description = "Hủy lịch kết thúc gói vào cuối kỳ khi gói trả phí vẫn còn hiệu lực")
+    public ResponseEntity<ApiResponse> resumeRenewal(@RequestParam(defaultValue = "1") Long userId) {
+        SubscriptionStatusResponseDTO status = subscriptionService.resumeRenewal(userId);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã bật lại tự động gia hạn")
                 .data(status)
                 .build());
     }

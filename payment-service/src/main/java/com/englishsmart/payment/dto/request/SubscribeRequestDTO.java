@@ -16,4 +16,6 @@ public class SubscribeRequestDTO {
     private Integer planId;
 
     private String paymentMethod; // VNPAY, MOMO, STRIPE, STORE_KIT
+
+    private String billingCycle; // MONTHLY | YEARLY
 }
