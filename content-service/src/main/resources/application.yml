@@ -86,3 +86,15 @@ springdoc:
     path: /v3/api-docs
   swagger-ui:
     path: /swagger-ui.html
+
+jwt:
+  secret: ${JWT_SECRET:SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
+
+payment:
+  service-url: ${PAYMENT_SERVICE_URL:http://localhost:8085}
+
+ai-chat:
+  quota:
+    admin-daily: ${AI_CHAT_ADMIN_DAILY_LIMIT:500}
+    teacher-default-daily: ${AI_CHAT_TEACHER_DAILY_LIMIT:15}
+    requests-per-minute: ${AI_CHAT_REQUESTS_PER_MINUTE:10}
