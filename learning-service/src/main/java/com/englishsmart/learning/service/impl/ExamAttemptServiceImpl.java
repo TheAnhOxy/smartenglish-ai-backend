@@ -40,6 +40,54 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
     private final ContentServiceClient contentServiceClient;
     private final ModelMapper modelMapper;
 
+    // Bảng quy đổi điểm TOEIC Listening chuẩn ETS (0 - 100 câu đúng, thang điểm 5 - 495)
+    private static final int[] TOEIC_LISTENING_SCORES = {
+        5,   // 0
+        5, 5, 5, 5, 5, 5,   // 1 - 6
+        10, 15, 20, 25, 30, // 7 - 11
+        35, 40, 45, 50, 55, // 12 - 16
+        60, 65, 70, 75, 80, // 17 - 21
+        85, 90, 95, 100, 110, // 22 - 26
+        115, 120, 125, 130, 135, // 27 - 31
+        140, 145, 150, 160, 165, // 32 - 36
+        170, 175, 180, 185, 190, // 37 - 41
+        195, 200, 210, 215, 220, // 42 - 46
+        230, 240, 245, 250, 255, // 47 - 51
+        260, 270, 275, 280, 290, // 52 - 56
+        295, 300, 310, 315, 320, // 57 - 61
+        325, 330, 340, 345, 350, // 62 - 66
+        360, 365, 370, 380, 385, // 67 - 71
+        390, 395, 400, 405, 410, // 72 - 76
+        420, 425, 430, 440, 445, // 77 - 81
+        450, 460, 465, 470, 475, // 82 - 86
+        480, 485, 490, 495, 495, // 87 - 91
+        495, 495, 495, 495, 495, 495, 495, 495, 495 // 92 - 100
+    };
+
+    // Bảng quy đổi điểm TOEIC Reading chuẩn ETS (0 - 100 câu đúng, thang điểm 5 - 495)
+    private static final int[] TOEIC_READING_SCORES = {
+        5,   // 0
+        5, 5, 5, 5, 5, 5, 5, 5, 5, // 1 - 9
+        10, 15, 20, 25, 30, // 10 - 14
+        35, 40, 45, 50, 55, // 15 - 19
+        60, 65, 70, 75, 80, // 20 - 24
+        85, 90, 95, 100, 110, // 25 - 29
+        115, 120, 125, 130, 135, // 30 - 34
+        140, 145, 150, 155, 160, // 35 - 39
+        165, 170, 175, 180, 185, // 40 - 44
+        190, 195, 200, 205, 210, // 45 - 49
+        215, 220, 225, 230, 235, // 50 - 54
+        240, 250, 255, 260, 265, // 55 - 59
+        270, 280, 285, 290, 300, // 60 - 64
+        305, 310, 320, 325, 330, // 65 - 69
+        335, 340, 350, 355, 360, // 70 - 74
+        365, 370, 380, 385, 390, // 75 - 79
+        395, 400, 405, 410, 415, // 80 - 84
+        420, 425, 430, 435, 445, // 85 - 89
+        450, 455, 465, 470, 480, // 90 - 94
+        485, 490, 495, 495, 495, 495 // 95 - 100
+    };
+
     @Override
     @Transactional
     public ExamAttemptSessionResponseDTO startAttempt(Long userId, Long examId) {
@@ -318,15 +366,32 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
 
         int listeningScore = 0;
         int readingScore = 0;
-        if (listeningTotal > 0) {
-            listeningScore = (int) Math.round(((double) listeningCorrect / listeningTotal) * 495);
-            listeningScore = (listeningCorrect > 0) ? Math.min(495, Math.max(5, listeningScore)) : 5;
+        int totalScore = 0;
+
+        if (isToeic) {
+            // Chuẩn hóa về thang 100 câu nếu đề thi rút gọn/mini, hoặc tra trực tiếp nếu đề chuẩn 100 câu
+            if (listeningTotal > 0) {
+                int rawL100 = (int) Math.round(((double) listeningCorrect / listeningTotal) * 100.0);
+                rawL100 = Math.max(0, Math.min(100, rawL100));
+                listeningScore = TOEIC_LISTENING_SCORES[rawL100];
+            } else {
+                listeningScore = 5; // Mức sàn chuẩn ETS TOEIC Listening
+            }
+
+            if (readingTotal > 0) {
+                int rawR100 = (int) Math.round(((double) readingCorrect / readingTotal) * 100.0);
+                rawR100 = Math.max(0, Math.min(100, rawR100));
+                readingScore = TOEIC_READING_SCORES[rawR100];
+            } else {
+                readingScore = 5; // Mức sàn chuẩn ETS TOEIC Reading
+            }
+
+            totalScore = listeningScore + readingScore; // Thang điểm TOEIC chuẩn 10 - 990
+        } else {
+            listeningScore = 0;
+            readingScore = 0;
+            totalScore = (int) Math.round(pct);
         }
-        if (readingTotal > 0) {
-            readingScore = (int) Math.round(((double) readingCorrect / readingTotal) * 495);
-            readingScore = (readingCorrect > 0) ? Math.min(495, Math.max(5, readingScore)) : 5;
-        }
-        int totalScore = isToeic ? (listeningScore + readingScore) : (int) Math.round(pct);
 
         int configuredXp = snapshot != null && snapshot.get("xpReward") instanceof Number number
                 ? Math.max(0, number.intValue())

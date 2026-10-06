@@ -120,10 +120,7 @@ spring:
         - id: teacher-service
           uri: ${TEACHER_SERVICE_URL:http://localhost:8087}
           predicates:
-            - Path=/api/v1/teacher/**, /teacher/**, /api/teacher/**
-          filters:
-            - RewritePath=/api/v1/(?<segment>.*), /${segment}
-            - RewritePath=/api/(?<segment>.*), /${segment}
+            - Path=/api/v1/teacher/**, /api/teacher/**
 
         # 8. Social Service (port 8088)
         - id: social-service

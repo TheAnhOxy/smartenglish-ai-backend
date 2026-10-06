@@ -211,6 +211,7 @@ services:
       - "8087:8087"
     environment:
       - SERVER_PORT=8087
+      - APP_SERVICES_PAYMENT_URL=http://smartenglish-payment-service:8085
       - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092

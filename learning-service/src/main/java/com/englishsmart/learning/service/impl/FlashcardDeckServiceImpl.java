@@ -17,6 +17,8 @@ import com.englishsmart.learning.repository.SrsStateRepository;
 import com.englishsmart.learning.service.FlashcardDeckService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +40,7 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
 
     @Override
     @Transactional
+    @CacheEvict(value = "user_decks", key = "#userId != null ? #userId : 1")
     public DeckResponseDTO createDeck(Long userId, DeckRequestDTO request) {
         log.info("Tạo bộ thẻ mới cho userId: {}, name: {}", userId, request.getName());
         Deck deck = deckConverter.toDeckEntity(userId, request);
@@ -47,6 +50,7 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "user_decks", key = "#userId != null ? #userId : 1")
     public List<DeckResponseDTO> getUserDecks(Long userId) {
         log.info("Lấy danh sách tất cả bộ thẻ của userId: {}", userId);
         List<Deck> decks = deckRepository.findByUserIdOrderByCreatedAtDesc(userId);
@@ -57,6 +61,7 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = "system_decks")
     public List<DeckResponseDTO> getSystemTopicDecks() {
         log.info("Lấy danh sách bộ thẻ hệ thống theo từng chủ đề (SYSTEM_TOPIC)");
         List<Deck> decks = deckRepository.findBySourceOrderByCreatedAtDesc(com.englishsmart.learning.enums.DeckSource.SYSTEM_TOPIC);
