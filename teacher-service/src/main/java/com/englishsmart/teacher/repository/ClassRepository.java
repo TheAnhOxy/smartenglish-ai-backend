@@ -17,6 +17,10 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Long> {
 
     List<ClassEntity> findByTeacherIdAndStatusOrderByIdDesc(Long teacherId, ClassStatus status);
 
+    long countByTeacherId(Long teacherId);
+
+    long countByTeacherIdAndStatus(Long teacherId, ClassStatus status);
+
     Optional<ClassEntity> findByJoinCode(String joinCode);
 
     boolean existsByJoinCode(String joinCode);

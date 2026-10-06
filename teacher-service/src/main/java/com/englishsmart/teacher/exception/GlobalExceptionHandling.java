@@ -191,6 +191,17 @@ public class GlobalExceptionHandling {
      * @param request
      * @return error
      */
+    @ExceptionHandler(PremiumLimitExceededException.class)
+    public ErrorResponse handlePremiumLimitExceededException(PremiumLimitExceededException e, WebRequest request) {
+        ErrorResponse errorResponse = new ErrorResponse();
+        errorResponse.setTimestamp(new Date());
+        errorResponse.setPath(request.getDescription(false).replace("uri=", ""));
+        errorResponse.setStatus(FORBIDDEN.value());
+        errorResponse.setError("PREMIUM_LIMIT_EXCEEDED");
+        errorResponse.setMessage(e.getMessage());
+        return errorResponse;
+    }
+
     @ExceptionHandler(Exception.class)
     @ApiResponses(value = {
             @ApiResponse(responseCode = "500", description = "Internal Server Error",

@@ -10,6 +10,7 @@ import com.englishsmart.teacher.dto.response.ClassMemberResponse;
 import com.englishsmart.teacher.dto.response.ClassResponse;
 import com.englishsmart.teacher.enums.ClassStatus;
 import com.englishsmart.teacher.service.ClassService;
+import com.englishsmart.teacher.dto.response.TeacherQuotaStatusResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -23,13 +24,26 @@ import java.util.List;
 
 @Slf4j
 @RestController
-@RequestMapping({"/api/v1/teacher/classes", "/teacher/classes"})
+@RequestMapping("/api/v1/teacher/classes")
 @CrossOrigin(origins = "*", allowedHeaders = "*")
 @RequiredArgsConstructor
 @Tag(name = "Teacher Class Controller", description = "APIs Quản lý lớp học dành cho Giáo viên")
 public class ClassController {
 
     private final ClassService classService;
+
+    @Operation(summary = "Kiểm tra hạn mức gói dịch vụ & trạng thái tạo lớp của giáo viên")
+    @GetMapping({"/quota", "/teacher-quota"})
+    public ResponseEntity<ApiResponse<TeacherQuotaStatusResponse>> getTeacherQuotaStatus(
+            @RequestParam(name = "teacherId") Long teacherId
+    ) {
+        TeacherQuotaStatusResponse quotaStatus = classService.getTeacherQuotaStatus(teacherId);
+        return ResponseEntity.ok(ApiResponse.<TeacherQuotaStatusResponse>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy thông tin hạn mức thành công")
+                .data(quotaStatus)
+                .build());
+    }
 
     @Operation(summary = "Lấy danh sách các lớp học của giáo viên")
     @GetMapping
@@ -145,7 +159,7 @@ public class ClassController {
     @PostMapping("/{id}/assignments")
     public ResponseEntity<ApiResponse<AssignmentResponse>> createAssignment(
             @PathVariable("id") Long id,
-            @RequestParam(name = "teacherId", defaultValue = "2") Long teacherId,
+            @RequestParam(name = "teacherId", required = false) Long teacherId,
             @Valid @RequestBody AssignmentCreateRequest request
     ) {
         AssignmentResponse assignment = classService.createAssignment(id, teacherId, request);
@@ -153,6 +167,89 @@ public class ClassController {
                 .status(HttpStatus.CREATED.value())
                 .message("Giao bài tập cho lớp thành công")
                 .data(assignment)
+                .build());
+    }
+
+    @Operation(summary = "Học viên nộp bài tập (tự động khóa nếu quá hạn dueDate)")
+    @PostMapping("/assignments/{assignmentId}/submit")
+    public ResponseEntity<ApiResponse<com.englishsmart.teacher.dto.response.AssignmentSubmissionResponse>> submitAssignment(
+            @PathVariable("assignmentId") Long assignmentId,
+            @Valid @RequestBody com.englishsmart.teacher.dto.request.AssignmentSubmitRequest request
+    ) {
+        com.englishsmart.teacher.dto.response.AssignmentSubmissionResponse response = classService.submitAssignment(assignmentId, request);
+        return ResponseEntity.ok(ApiResponse.<com.englishsmart.teacher.dto.response.AssignmentSubmissionResponse>builder()
+                .status(HttpStatus.OK.value())
+                .message("Nộp bài tập thành công")
+                .data(response)
+                .build());
+    }
+
+    @Operation(summary = "Giáo viên xem danh sách các bài nộp của một bài tập")
+    @GetMapping("/assignments/{assignmentId}/submissions")
+    public ResponseEntity<ApiResponse<List<com.englishsmart.teacher.dto.response.AssignmentSubmissionResponse>>> getAssignmentSubmissions(
+            @PathVariable("assignmentId") Long assignmentId,
+            @RequestParam(name = "teacherId", required = false) Long teacherId
+    ) {
+        List<com.englishsmart.teacher.dto.response.AssignmentSubmissionResponse> submissions = classService.getAssignmentSubmissions(assignmentId, teacherId);
+        return ResponseEntity.ok(ApiResponse.<List<com.englishsmart.teacher.dto.response.AssignmentSubmissionResponse>>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy danh sách bài nộp thành công")
+                .data(submissions)
+                .build());
+    }
+
+    @Operation(summary = "Học viên xem thông tin bài nộp của chính mình")
+    @GetMapping("/assignments/{assignmentId}/my-submission")
+    public ResponseEntity<ApiResponse<com.englishsmart.teacher.dto.response.AssignmentSubmissionResponse>> getStudentSubmission(
+            @PathVariable("assignmentId") Long assignmentId,
+            @RequestParam(name = "studentId") Long studentId
+    ) {
+        com.englishsmart.teacher.dto.response.AssignmentSubmissionResponse submission = classService.getStudentSubmission(assignmentId, studentId);
+        return ResponseEntity.ok(ApiResponse.<com.englishsmart.teacher.dto.response.AssignmentSubmissionResponse>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy thông tin bài nộp thành công")
+                .data(submission)
+                .build());
+    }
+
+    @Operation(summary = "Giáo viên chấm điểm và nhận xét bài nộp của học viên")
+    @PutMapping("/assignments/submissions/{submissionId}/grade")
+    public ResponseEntity<ApiResponse<com.englishsmart.teacher.dto.response.AssignmentSubmissionResponse>> gradeSubmission(
+            @PathVariable("submissionId") Long submissionId,
+            @RequestParam(name = "teacherId", required = false) Long teacherId,
+            @Valid @RequestBody com.englishsmart.teacher.dto.request.AssignmentGradeRequest request
+    ) {
+        com.englishsmart.teacher.dto.response.AssignmentSubmissionResponse graded = classService.gradeSubmission(submissionId, teacherId, request);
+        return ResponseEntity.ok(ApiResponse.<com.englishsmart.teacher.dto.response.AssignmentSubmissionResponse>builder()
+                .status(HttpStatus.OK.value())
+                .message("Chấm điểm bài nộp thành công")
+                .data(graded)
+                .build());
+    }
+
+    @Operation(summary = "Học viên nhập mã tham gia lớp học (kiểm tra sĩ số & hạn mức 3 lớp gói Free)")
+    @PostMapping("/join")
+    public ResponseEntity<ApiResponse<ClassResponse>> joinClass(
+            @Valid @RequestBody com.englishsmart.teacher.dto.request.ClassJoinRequest request
+    ) {
+        ClassResponse classResponse = classService.joinClassByCode(request);
+        return ResponseEntity.ok(ApiResponse.<ClassResponse>builder()
+                .status(HttpStatus.OK.value())
+                .message("Tham gia lớp học thành công")
+                .data(classResponse)
+                .build());
+    }
+
+    @Operation(summary = "Lấy danh sách các lớp học mà học viên đã tham gia")
+    @GetMapping("/my-student-classes")
+    public ResponseEntity<ApiResponse<List<ClassResponse>>> getStudentJoinedClasses(
+            @RequestParam(name = "studentId") Long studentId
+    ) {
+        List<ClassResponse> classes = classService.getStudentJoinedClasses(studentId);
+        return ResponseEntity.ok(ApiResponse.<List<ClassResponse>>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy danh sách lớp học của học viên thành công")
+                .data(classes)
                 .build());
     }
 }

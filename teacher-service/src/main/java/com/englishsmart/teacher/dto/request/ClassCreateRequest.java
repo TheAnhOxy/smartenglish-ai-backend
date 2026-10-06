@@ -21,6 +21,10 @@ public class ClassCreateRequest {
     @NotNull(message = "ID giáo viên quản lý không được để trống")
     private Long teacherId;
 
+    private Long courseId; // ID khóa học liên kết (giáo trình)
+
+    private String courseTitle; // Tên khóa học liên kết (nếu có)
+
     @Size(max = 10, message = "Mã tham gia không được vượt quá 10 ký tự")
     private String joinCode;
 
