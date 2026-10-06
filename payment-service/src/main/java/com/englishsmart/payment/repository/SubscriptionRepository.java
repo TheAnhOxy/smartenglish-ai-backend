@@ -10,4 +10,6 @@ import java.util.Optional;
 public interface SubscriptionRepository extends JpaRepository<Subscription, Long> {
 
     Optional<Subscription> findByUserId(Long userId);
+
+    long countByStatus(com.englishsmart.payment.enums.SubscriptionStatus status);
 }
