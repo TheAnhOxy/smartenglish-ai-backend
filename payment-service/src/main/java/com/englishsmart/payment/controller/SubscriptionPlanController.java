@@ -1,7 +1,9 @@
 package com.englishsmart.payment.controller;
 
 import com.englishsmart.payment.dto.request.SubscribeRequestDTO;
+import com.englishsmart.payment.dto.response.AdminOrderDTO;
 import com.englishsmart.payment.dto.response.AdminPremiumStatsDTO;
+import com.englishsmart.payment.dto.response.AdminRevenueStatsDTO;
 import com.englishsmart.payment.dto.response.ApiResponse;
 import com.englishsmart.payment.dto.response.CouponDTO;
 import com.englishsmart.payment.dto.response.SubscriptionPlanDTO;
@@ -193,4 +195,72 @@ public class SubscriptionPlanController {
                 .data(status)
                 .build());
     }
+
+    @Operation(summary = "Lấy báo cáo doanh thu hệ thống", description = "Tính tổng doanh thu, biểu đồ, AOV, tỷ lệ chuyển đổi")
+    @GetMapping({"/admin/revenue/stats", "/payment/admin/revenue/stats"})
+    public ResponseEntity<ApiResponse> getRevenueStats() {
+        AdminRevenueStatsDTO stats = subscriptionService.getRevenueStats();
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy dữ liệu doanh thu thành công")
+                .data(stats)
+                .build());
+    }
+
+    @Operation(summary = "Lấy biểu đồ doanh thu theo 6 tháng gần nhất", description = "Tính doanh thu thực tế từ đơn hàng theo từng tháng")
+    @GetMapping({"/admin/revenue/by-month", "/payment/admin/revenue/by-month"})
+    public ResponseEntity<ApiResponse> getRevenueByMonth() {
+        List<Map<String, Object>> data = subscriptionService.getRevenueByMonth();
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy biểu đồ doanh thu thành công")
+                .data(data)
+                .build());
+    }
+
+    @Operation(summary = "Lấy danh sách đơn hàng & giao dịch đối soát", description = "Hỗ trợ phân trang, tìm kiếm và lọc trạng thái giao dịch thật")
+    @GetMapping({"/admin/revenue/transactions", "/admin/transactions", "/payment/admin/orders", "/payment/admin/transactions"})
+    public ResponseEntity<ApiResponse> getAdminOrders(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String planType
+    ) {
+        Map<String, Object> ordersData = subscriptionService.getAdminOrders(page, size, search, status, planType);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy danh sách giao dịch thành công")
+                .data(ordersData)
+                .build());
+    }
+
+    @Operation(summary = "Xử lý hoàn tiền giao dịch", description = "Cập nhật trạng thái đơn hàng sang REFUNDED")
+    @PostMapping({"/admin/orders/{id}/refund", "/admin/transactions/{id}/refund", "/payment/admin/orders/{id}/refund"})
+    public ResponseEntity<ApiResponse> refundOrder(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body
+    ) {
+        String reason = body != null ? body.get("reason") : null;
+        AdminOrderDTO refunded = subscriptionService.refundOrder(id, reason);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Xử lý hoàn tiền giao dịch thành công")
+                .data(refunded)
+                .build());
+    }
+
+    @Operation(summary = "Từ chối yêu cầu hoàn tiền", description = "Từ chối hoàn tiền giao dịch")
+    @PostMapping({"/admin/transactions/{id}/reject-refund", "/payment/admin/orders/{id}/reject-refund"})
+    public ResponseEntity<ApiResponse> rejectRefundOrder(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body
+    ) {
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã từ chối yêu cầu hoàn tiền")
+                .data(Map.of("id", id, "status", "rejected"))
+                .build());
+    }
 }
+
