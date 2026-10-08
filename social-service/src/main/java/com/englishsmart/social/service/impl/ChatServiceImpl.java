@@ -11,6 +11,9 @@ import com.englishsmart.social.repository.ChatMessageRepository;
 import com.englishsmart.social.service.ChatService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -32,7 +35,9 @@ public class ChatServiceImpl implements ChatService {
     private final org.modelmapper.ModelMapper modelMapper;
 
     @Override
+    @Cacheable(value = "chat_conversations", key = "#userId")
     public List<ChatConversation> getUserConversations(Long userId) {
+        log.info("[Cache MISS] Tải danh sách cuộc trò chuyện từ MongoDB cho userId: {}", userId);
         List<ChatConversation> list = conversationRepository.findByMemberIdsContainingOrderByUpdatedAtDesc(userId);
         for (ChatConversation c : list) {
             Query q = new Query(
@@ -102,6 +107,9 @@ public class ChatServiceImpl implements ChatService {
     }
 
     @Override
+    @Caching(evict = {
+            @CacheEvict(value = "chat_conversations", allEntries = true)
+    })
     public ChatConversation getOrCreateDirectConversation(
             Long myId, String myName, String myAvatar,
             Long friendId, String friendName, String friendAvatar
@@ -146,6 +154,9 @@ public class ChatServiceImpl implements ChatService {
     }
 
     @Override
+    @Caching(evict = {
+            @CacheEvict(value = "chat_conversations", allEntries = true)
+    })
     public ChatConversation createGroupConversation(CreateConversationRequest req) {
         List<Long> memberIds = new ArrayList<>();
         if (req.getMembers() != null) {
@@ -183,6 +194,9 @@ public class ChatServiceImpl implements ChatService {
     }
 
     @Override
+    @Caching(evict = {
+            @CacheEvict(value = "chat_conversations", allEntries = true)
+    })
     public ChatMessage sendMessage(String conversationId, SendMessageRequest req) {
         ChatConversation conversation = getConversationById(conversationId);
 
