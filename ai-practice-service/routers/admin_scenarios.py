@@ -36,12 +36,26 @@ router = APIRouter(tags=["Admin Speaking Scenario Management"])
 
 class RoleplayScenarioRequest(BaseModel):
     """Request body cho tạo/cập nhật kịch bản thủ công."""
-    aiPersona: str = Field(..., description="Tên và vai trò của AI persona")
-    openingLine: str = Field(..., description="Câu chào mở đầu của AI persona")
-    systemPrompt: str = Field(..., description="Hướng dẫn đầy đủ cho AI persona")
-    cefrLevel: str = Field(..., description="Trình độ CEFR: A1, A2, B1, B2, C1, C2")
+    titleEn: Optional[str] = Field(None, description="Tiêu đề tiếng Anh")
+    titleVi: Optional[str] = Field(None, description="Tiêu đề tiếng Việt")
+    descriptionEn: Optional[str] = Field(None, description="Mô tả tiếng Anh")
+    descriptionVi: Optional[str] = Field(None, description="Mô tả tiếng Việt")
+    aiPersona: Optional[str] = Field(None, description="Tên và vai trò của AI persona")
+    openingLine: Optional[str] = Field(None, description="Câu chào mở đầu của AI persona")
+    systemPrompt: Optional[str] = Field(None, description="Hướng dẫn đầy đủ cho AI persona")
+    cefrLevel: str = Field("A1", description="Trình độ CEFR: A1, A2, B1, B2, C1, C2")
     isPremium: bool = Field(default=False, description="Kịch bản Premium hay không")
-    category: Optional[str] = Field(None, description="Danh mục kịch bản")
+    isPublished: bool = Field(default=True, description="Đã xuất bản kịch bản hay chưa")
+    category: Optional[str] = Field("Giao tiếp", description="Danh mục kịch bản")
+    imageUrl: Optional[str] = Field(None, description="URL ảnh minh họa kịch bản")
+    partnerName: Optional[str] = Field(None, description="Tên bạn trò chuyện")
+    partnerAvatarUrl: Optional[str] = Field(None, description="Ảnh đại diện bạn trò chuyện")
+    partnerRole: Optional[str] = Field(None, description="Vai trò bạn trò chuyện")
+    suggestedKeywords: Optional[List[str]] = Field(default_factory=list, description="Từ khóa gợi ý")
+    userGuideText: Optional[str] = Field(None, description="Hướng dẫn luyện tập")
+    defaultVoice: Optional[str] = Field("us_harper", description="Giọng đọc mặc định")
+    defaultSpeed: Optional[str] = Field("normal", description="Tốc độ mặc định")
+    allowAutoEnd: bool = Field(default=True, description="Tự động kết thúc")
 
 
 class AiGenerateScenarioRequest(BaseModel):
@@ -52,21 +66,51 @@ class AiGenerateScenarioRequest(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Helper: chuyển DB row → camelCase dict
+# Helper: chuyển DB row → camelCase dict đầy đủ cho Frontend Admin
 # ---------------------------------------------------------------------------
 
 def _row_to_scenario(row: dict) -> dict:
-    """Chuyển row từ DB (snake_case) sang camelCase cho response."""
+    """Chuyển row từ DB (snake_case) sang camelCase cho response chuẩn xác với UI."""
     if not row:
         return {}
+
+    title_en = row.get("title_en") or row.get("ai_persona") or "Untitled Scenario"
+    title_vi = row.get("title_vi") or title_en
+    desc_en = row.get("description_en") or row.get("system_prompt") or "Chưa có mô tả ngắn."
+    desc_vi = row.get("description_vi") or desc_en
+
+    keywords = row.get("suggested_keywords")
+    if isinstance(keywords, str):
+        try:
+            import json
+            keywords = json.loads(keywords)
+        except Exception:
+            keywords = [k.strip() for k in keywords.strip("{}[]").split(",") if k.strip()]
+    elif not isinstance(keywords, list):
+        keywords = []
+
     return {
         "id": row.get("id"),
-        "aiPersona": row.get("ai_persona"),
-        "openingLine": row.get("opening_line"),
-        "systemPrompt": row.get("system_prompt"),
-        "cefrLevel": row.get("cefr_level"),
+        "titleEn": title_en,
+        "titleVi": title_vi,
+        "descriptionEn": desc_en,
+        "descriptionVi": desc_vi,
+        "aiPersona": row.get("ai_persona") or title_en,
+        "openingLine": row.get("opening_line") or "Hello, nice to meet you!",
+        "systemPrompt": row.get("system_prompt") or "",
+        "cefrLevel": row.get("cefr_level") or "A1",
         "isPremium": bool(row.get("is_premium", False)),
-        "category": row.get("category"),
+        "isPublished": bool(row.get("is_published", True)),
+        "category": row.get("category") or "Giao tiếp",
+        "imageUrl": row.get("image_url") or "https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=600&auto=format&fit=crop&q=80",
+        "partnerName": row.get("partner_name") or row.get("ai_persona") or "Patricia",
+        "partnerAvatarUrl": row.get("partner_avatar_url") or "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80",
+        "partnerRole": row.get("partner_role") or "Conversation Partner",
+        "suggestedKeywords": keywords,
+        "userGuideText": row.get("user_guide_text") or "Lắng nghe, sau đó nhấn vào micro để trả lời.",
+        "defaultVoice": row.get("default_voice") or "us_harper",
+        "defaultSpeed": row.get("default_speed") or "normal",
+        "allowAutoEnd": bool(row.get("allow_auto_end", True)),
         "createdAt": str(row["created_at"]) if row.get("created_at") else None,
         "updatedAt": str(row["updated_at"]) if row.get("updated_at") else None,
     }
@@ -83,7 +127,7 @@ def get_scenarios(
     size: int = Query(10, ge=1, le=100, description="Số lượng mỗi trang"),
     cefrLevel: Optional[str] = Query(None, description="Lọc theo CEFR level"),
     category: Optional[str] = Query(None, description="Lọc theo danh mục"),
-    search: Optional[str] = Query(None, description="Tìm kiếm theo aiPersona hoặc systemPrompt"),
+    search: Optional[str] = Query(None, description="Tìm kiếm theo kịch bản, nhân vật hoặc nội dung"),
 ):
     """Lấy danh sách kịch bản luyện nói có phân trang, lọc theo level, category và từ khóa."""
     logger.info(f"📋 [Admin] Get scenarios: page={page} size={size} cefr={cefrLevel} category={category} search={search}")
@@ -92,15 +136,15 @@ def get_scenarios(
     where_clauses = []
     params = []
 
-    if cefrLevel:
+    if cefrLevel and cefrLevel.upper() not in ("ALL", "TẤT CẢ TRÌNH ĐỘ"):
         where_clauses.append("cefr_level = %s")
         params.append(cefrLevel)
-    if category:
+    if category and category.upper() not in ("ALL", "TẤT CẢ CHỦ ĐỀ", "TẤT CẢ PHÂN LOẠI"):
         where_clauses.append("category = %s")
         params.append(category)
     if search:
-        where_clauses.append("(ai_persona ILIKE %s OR system_prompt ILIKE %s)")
-        params.extend([f"%{search}%", f"%{search}%"])
+        where_clauses.append("(title_en ILIKE %s OR title_vi ILIKE %s OR ai_persona ILIKE %s OR system_prompt ILIKE %s)")
+        params.extend([f"%{search}%", f"%{search}%", f"%{search}%", f"%{search}%"])
 
     where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     offset = page * size
@@ -114,13 +158,13 @@ def get_scenarios(
     total_elements = count_row["total"] if count_row else 0
     total_pages = math.ceil(total_elements / size) if total_elements > 0 else 0
 
-    # Fetch page
+    # Fetch page — Lấy toàn bộ các cột từ bảng roleplay_scenarios
     rows = execute_query(
         f"""
-        SELECT id, ai_persona, opening_line, system_prompt, cefr_level, is_premium, category, created_at, updated_at
+        SELECT *
         FROM ai_practice.roleplay_scenarios
         {where_sql}
-        ORDER BY id DESC
+        ORDER BY id ASC
         LIMIT %s OFFSET %s;
         """,
         tuple(params + [size, offset]),
@@ -182,22 +226,55 @@ def get_scenario_by_id(id: int = Path(..., description="ID của kịch bản"))
 @router.post("/admin/speaking/scenarios", status_code=status.HTTP_201_CREATED)
 def create_scenario(request: RoleplayScenarioRequest):
     """Tạo mới kịch bản luyện nói / đàm thoại AI Roleplay."""
-    logger.info(f"➕ [Admin] Create scenario: persona='{request.aiPersona}' cefr='{request.cefrLevel}'")
+    title_en = request.titleEn or request.aiPersona or "New Scenario"
+    title_vi = request.titleVi or title_en
+    desc_en = request.descriptionEn or request.systemPrompt or ""
+    desc_vi = request.descriptionVi or desc_en
+    ai_persona = request.aiPersona or request.partnerName or title_en
+    partner_name = request.partnerName or ai_persona
+
+    logger.info(f"➕ [Admin] Create scenario: title='{title_en}' cefr='{request.cefrLevel}'")
 
     row = execute_query(
         """
-        INSERT INTO ai_practice.roleplay_scenarios
-            (ai_persona, opening_line, system_prompt, cefr_level, is_premium, category, created_at, updated_at)
-        VALUES (%s, %s, %s, %s, %s, %s, NOW(), NOW())
+        INSERT INTO ai_practice.roleplay_scenarios (
+            title_en, title_vi, description_en, description_vi,
+            ai_persona, opening_line, system_prompt, cefr_level,
+            is_premium, is_published, category, image_url,
+            partner_name, partner_avatar_url, partner_role,
+            suggested_keywords, user_guide_text, default_voice,
+            default_speed, allow_auto_end, created_at, updated_at
+        ) VALUES (
+            %s, %s, %s, %s,
+            %s, %s, %s, %s,
+            %s, %s, %s, %s,
+            %s, %s, %s,
+            %s, %s, %s,
+            %s, %s, NOW(), NOW()
+        )
         RETURNING *;
         """,
         (
-            request.aiPersona,
-            request.openingLine,
-            request.systemPrompt,
-            request.cefrLevel,
+            title_en,
+            title_vi,
+            desc_en,
+            desc_vi,
+            ai_persona,
+            request.openingLine or "Hello! Nice to meet you.",
+            request.systemPrompt or "",
+            request.cefrLevel or "A1",
             request.isPremium,
-            request.category
+            request.isPublished,
+            request.category or "Giao tiếp",
+            request.imageUrl,
+            partner_name,
+            request.partnerAvatarUrl,
+            request.partnerRole,
+            request.suggestedKeywords or [],
+            request.userGuideText,
+            request.defaultVoice or "us_harper",
+            request.defaultSpeed or "normal",
+            request.allowAutoEnd,
         ),
         fetch_one=True
     )
@@ -240,21 +317,62 @@ def update_scenario(
             detail=f"Không tìm thấy kịch bản với ID: {id}"
         )
 
+    title_en = request.titleEn or request.aiPersona or "Updated Scenario"
+    title_vi = request.titleVi or title_en
+    desc_en = request.descriptionEn or request.systemPrompt or ""
+    desc_vi = request.descriptionVi or desc_en
+    ai_persona = request.aiPersona or request.partnerName or title_en
+    partner_name = request.partnerName or ai_persona
+
     row = execute_query(
         """
         UPDATE ai_practice.roleplay_scenarios
-        SET ai_persona = %s, opening_line = %s, system_prompt = %s,
-            cefr_level = %s, is_premium = %s, category = %s, updated_at = NOW()
+        SET
+            title_en = %s,
+            title_vi = %s,
+            description_en = %s,
+            description_vi = %s,
+            ai_persona = %s,
+            opening_line = %s,
+            system_prompt = %s,
+            cefr_level = %s,
+            is_premium = %s,
+            is_published = %s,
+            category = %s,
+            image_url = %s,
+            partner_name = %s,
+            partner_avatar_url = %s,
+            partner_role = %s,
+            suggested_keywords = %s,
+            user_guide_text = %s,
+            default_voice = %s,
+            default_speed = %s,
+            allow_auto_end = %s,
+            updated_at = NOW()
         WHERE id = %s
         RETURNING *;
         """,
         (
-            request.aiPersona,
+            title_en,
+            title_vi,
+            desc_en,
+            desc_vi,
+            ai_persona,
             request.openingLine,
             request.systemPrompt,
             request.cefrLevel,
             request.isPremium,
+            request.isPublished,
             request.category,
+            request.imageUrl,
+            partner_name,
+            request.partnerAvatarUrl,
+            request.partnerRole,
+            request.suggestedKeywords or [],
+            request.userGuideText,
+            request.defaultVoice,
+            request.defaultSpeed,
+            request.allowAutoEnd,
             id
         ),
         fetch_one=True
