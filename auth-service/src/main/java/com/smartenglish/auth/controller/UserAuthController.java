@@ -34,6 +34,28 @@ public class UserAuthController {
                 .build());
     }
 
+    @Operation(summary = "Đăng ký tài khoản Giáo viên & gửi hồ sơ minh chứng xin duyệt")
+    @PostMapping("/register-teacher")
+    public ResponseEntity<ApiResponse> registerTeacher(@Valid @RequestBody com.smartenglish.auth.dto.request.TeacherRegistrationRequestDTO request) {
+        com.smartenglish.auth.dto.response.TeacherRegistrationResponseDTO response = authService.registerTeacher(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.builder()
+                .status(HttpStatus.CREATED.value())
+                .message("Nộp hồ sơ đăng ký tài khoản Giáo viên thành công. Vui lòng chờ Ban Quản Trị phê duyệt.")
+                .data(response)
+                .build());
+    }
+
+    @Operation(summary = "Tra cứu tiến độ phê duyệt hồ sơ đăng ký giáo viên theo email")
+    @GetMapping("/teacher-registration/status")
+    public ResponseEntity<ApiResponse> getTeacherRegistrationStatus(@RequestParam String email) {
+        com.smartenglish.auth.dto.response.TeacherRegistrationResponseDTO response = authService.getTeacherRegistrationStatus(email);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Tra cứu thông tin hồ sơ thành công")
+                .data(response)
+                .build());
+    }
+
     @Operation(summary = "Đăng nhập hệ thống bằng Email/Username & Mật khẩu (Dành cho Mobile / Học viên)")
     @PostMapping("/login")
     public ResponseEntity<ApiResponse> login(@Valid @RequestBody LoginRequestDTO request) {

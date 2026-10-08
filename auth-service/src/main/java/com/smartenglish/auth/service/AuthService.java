@@ -20,5 +20,9 @@ public interface AuthService {
     UserProfileResponseDTO getCurrentUser(String authHeader);
 
     void logout(String refreshToken);
+
+    com.smartenglish.auth.dto.response.TeacherRegistrationResponseDTO registerTeacher(com.smartenglish.auth.dto.request.TeacherRegistrationRequestDTO request);
+
+    com.smartenglish.auth.dto.response.TeacherRegistrationResponseDTO getTeacherRegistrationStatus(String email);
 }
 

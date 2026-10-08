@@ -102,11 +102,12 @@ public class AdminTeacherServiceImpl implements AdminTeacherService {
             teacherUser = existingUserOpt.get();
             teacherUser.setRole(UserRole.TEACHER);
             teacherUser.setPlan(SubscriptionPlan.TEACHER_PRO);
+            teacherUser.setIsActive(true); // Kích hoạt tài khoản giáo viên ngay khi admin phê duyệt
             if (reg.getPhone() != null && (teacherUser.getPhone() == null || teacherUser.getPhone().isEmpty())) {
                 teacherUser.setPhone(reg.getPhone());
             }
             teacherUser = userRepository.save(teacherUser);
-            log.info("Upgraded existing user ID: {} to TEACHER with TEACHER_PRO", teacherUser.getId());
+            log.info("Upgraded existing user ID: {} to TEACHER with TEACHER_PRO and isActive=true", teacherUser.getId());
         } else {
             String username = reg.getEmail().split("@")[0] + "_" + System.currentTimeMillis() % 10000;
             String encodedName = URLEncoder.encode(reg.getFullName().trim(), StandardCharsets.UTF_8);
@@ -171,6 +172,19 @@ public class AdminTeacherServiceImpl implements AdminTeacherService {
         TeacherRegistration updated = teacherRegistrationRepository.save(reg);
         log.info("Rejected teacher registration ID: {}", id);
         return mapToDTO(updated);
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "teacher_registrations_page", allEntries = true),
+            @CacheEvict(value = "teacher_pending_count", allEntries = true)
+    })
+    public void deleteRegistration(Long id) {
+        TeacherRegistration reg = teacherRegistrationRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ đăng ký giáo viên với ID: " + id));
+        teacherRegistrationRepository.delete(reg);
+        log.info("Deleted teacher registration ID: {}", id);
     }
 
     @Override
