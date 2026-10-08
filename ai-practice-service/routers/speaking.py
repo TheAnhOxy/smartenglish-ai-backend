@@ -135,7 +135,7 @@ def get_pronunciation_history(
 @router.get("/roleplay/scenarios")
 def get_roleplay_scenarios(cefrLevel: Optional[str] = None):
     query = """
-        SELECT id, ai_persona, opening_line, system_prompt, cefr_level, is_premium, category
+        SELECT *
         FROM ai_practice.roleplay_scenarios
     """
     params = []
@@ -149,12 +149,24 @@ def get_roleplay_scenarios(cefrLevel: Optional[str] = None):
     scenarios = [
         {
             "id": row["id"],
-            "aiPersona": row["ai_persona"],
-            "openingLine": row["opening_line"],
-            "systemPrompt": row["system_prompt"],
-            "cefrLevel": row["cefr_level"],
-            "isPremium": bool(row["is_premium"]),
-            "category": row.get("category")
+            "titleEn": row.get("title_en") or row.get("ai_persona") or "Untitled Scenario",
+            "titleVi": row.get("title_vi") or row.get("title_en") or row.get("ai_persona"),
+            "descriptionEn": row.get("description_en") or row.get("system_prompt"),
+            "descriptionVi": row.get("description_vi") or row.get("description_en"),
+            "aiPersona": row.get("ai_persona"),
+            "openingLine": row.get("opening_line"),
+            "systemPrompt": row.get("system_prompt"),
+            "cefrLevel": row.get("cefr_level"),
+            "isPremium": bool(row.get("is_premium", False)),
+            "category": row.get("category"),
+            "imageUrl": row.get("image_url") or "https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=600&auto=format&fit=crop&q=80",
+            "partnerName": row.get("partner_name") or row.get("ai_persona"),
+            "partnerAvatarUrl": row.get("partner_avatar_url"),
+            "partnerRole": row.get("partner_role"),
+            "suggestedKeywords": row.get("suggested_keywords") or [],
+            "userGuideText": row.get("user_guide_text"),
+            "defaultVoice": row.get("default_voice") or "us_harper",
+            "defaultSpeed": row.get("default_speed") or "normal",
         }
         for row in rows
     ]

@@ -8,9 +8,9 @@ spring:
     active: dev
 
   datasource:
-    url: jdbc:postgresql://ep-rapid-waterfall-ayjeild4-pooler.c-5.us-east-2.aws.neon.tech/payment_db?sslmode=require&channel_binding=require
+    url: jdbc:postgresql://ep-long-base-b3dzhceu-pooler.c-4.ap-southeast-1.aws.neon.tech/payment_db?sslmode=require&channel_binding=require
     username: neondb_owner
-    password: npg_srqvEuja3lH6
+    password: npg_FGroDAhm0P5J
     driver-class-name: org.postgresql.Driver
 
   jpa:
@@ -21,6 +21,13 @@ spring:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
         default_schema: payment
+
+  # Cấu hình Redis Cache
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      timeout: 3000ms
 
   # Cấu hình Flyway Migration tự động chạy khi khởi động payment-service
   flyway:

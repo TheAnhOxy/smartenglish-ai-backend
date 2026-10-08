@@ -8,9 +8,9 @@ spring:
     active: dev
 
   datasource:
-    url: jdbc:postgresql://ep-rapid-waterfall-ayjeild4-pooler.c-5.us-east-2.aws.neon.tech/teacher_db?sslmode=require&channel_binding=require
+    url: jdbc:postgresql://ep-long-base-b3dzhceu-pooler.c-4.ap-southeast-1.aws.neon.tech/teacher_db?sslmode=require&channel_binding=require
     username: neondb_owner
-    password: npg_srqvEuja3lH6
+    password: npg_FGroDAhm0P5J
     driver-class-name: org.postgresql.Driver
 
   jpa:

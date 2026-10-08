@@ -19,4 +19,6 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     Optional<User> findByEmail(String email);
 
     Optional<User> findByUsername(String username);
+
+    long countByRole(com.smartenglish.auth.enums.UserRole role);
 }

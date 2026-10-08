@@ -1,7 +1,9 @@
 package com.englishsmart.payment.service;
 
 import com.englishsmart.payment.dto.request.SubscribeRequestDTO;
+import com.englishsmart.payment.dto.response.AdminOrderDTO;
 import com.englishsmart.payment.dto.response.AdminPremiumStatsDTO;
+import com.englishsmart.payment.dto.response.AdminRevenueStatsDTO;
 import com.englishsmart.payment.dto.response.CouponDTO;
 import com.englishsmart.payment.dto.response.SubscriptionPlanDTO;
 import com.englishsmart.payment.dto.response.SubscriptionStatusResponseDTO;
@@ -44,4 +46,12 @@ public interface SubscriptionService {
      * Used by teacher-service to enforce class/student limits before creating classes.
      */
     SubscriptionStatusResponseDTO getTeacherQuota(Long teacherId);
+
+    AdminRevenueStatsDTO getRevenueStats();
+
+    List<Map<String, Object>> getRevenueByMonth();
+
+    Map<String, Object> getAdminOrders(int page, int size, String search, String status, String planType);
+
+    AdminOrderDTO refundOrder(Long orderId, String reason);
 }

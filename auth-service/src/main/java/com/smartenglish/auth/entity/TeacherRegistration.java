@@ -45,7 +45,8 @@ public class TeacherRegistration {
     @Column(length = 255)
     private String specialty;
 
-    @Column(name = "proof_files", columnDefinition = "JSONB")
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "proof_files", columnDefinition = "jsonb")
     private String proofFiles;
 
     @Column(length = 20)

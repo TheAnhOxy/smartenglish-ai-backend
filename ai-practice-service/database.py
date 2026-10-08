@@ -35,27 +35,67 @@ def get_db():
     finally:
         db_pool.putconn(conn)
 
-def execute_query(query: str, params: tuple = None, fetch_one: bool = False, fetch_all: bool = False):
+def _get_connection():
+    global db_pool
     if db_pool is None:
         init_db()
-    conn = db_pool.getconn()
     try:
-        with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute(f"SET search_path TO {config.DB_SCHEMA}, public;")
-            cur.execute(query, params)
-            if fetch_one:
-                res = cur.fetchone()
-                conn.commit()
-                return res
-            if fetch_all:
-                res = cur.fetchall()
-                conn.commit()
-                return res
-            conn.commit()
-            return None
+        conn = db_pool.getconn()
+        if conn.closed:
+            try:
+                db_pool.putconn(conn, close=True)
+            except Exception:
+                pass
+            init_db()
+            conn = db_pool.getconn()
+        return conn
     except Exception as e:
-        conn.rollback()
-        logger.error(f"❌ SQL Execution Error: {e}")
-        raise e
-    finally:
-        db_pool.putconn(conn)
+        logger.warning(f"⚠️ Error obtaining connection from pool, re-initializing: {e}")
+        init_db()
+        return db_pool.getconn()
+
+def execute_query(query: str, params: tuple = None, fetch_one: bool = False, fetch_all: bool = False, retry: int = 1):
+    for attempt in range(retry + 1):
+        conn = _get_connection()
+        try:
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute(f"SET search_path TO {config.DB_SCHEMA}, public;")
+                cur.execute(query, params)
+                if fetch_one:
+                    res = cur.fetchone()
+                    conn.commit()
+                    return res
+                if fetch_all:
+                    res = cur.fetchall()
+                    conn.commit()
+                    return res
+                conn.commit()
+                return None
+        except (psycopg2.InterfaceError, psycopg2.OperationalError) as e:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            try:
+                db_pool.putconn(conn, close=True)
+            except Exception:
+                pass
+            if attempt < retry:
+                logger.warning(f"⚠️ Reconnecting to DB after connection error: {e}")
+                init_db()
+                continue
+            logger.error(f"❌ SQL Execution Error (Connection lost): {e}")
+            raise e
+        except Exception as e:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            logger.error(f"❌ SQL Execution Error: {e}")
+            raise e
+        finally:
+            if not conn.closed:
+                try:
+                    db_pool.putconn(conn)
+                except Exception:
+                    pass

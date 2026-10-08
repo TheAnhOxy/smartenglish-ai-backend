@@ -77,4 +77,15 @@ public class AdminTeacherRegistrationController {
                 .data(updated)
                 .build());
     }
+
+    @Operation(summary = "Xóa hồ sơ đăng ký giáo viên (Dành cho hồ sơ rác hoặc đã từ chối)")
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse> deleteRegistration(@PathVariable Long id) {
+        adminTeacherService.deleteRegistration(id);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã xóa hồ sơ đăng ký giáo viên thành công")
+                .data(Map.of("deletedId", id))
+                .build());
+    }
 }

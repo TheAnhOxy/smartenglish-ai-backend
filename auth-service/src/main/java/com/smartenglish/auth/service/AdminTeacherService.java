@@ -12,4 +12,6 @@ public interface AdminTeacherService {
     TeacherRegistrationResponseDTO rejectRegistration(Long id, String note);
 
     long countPendingRegistrations();
+
+    void deleteRegistration(Long id);
 }
