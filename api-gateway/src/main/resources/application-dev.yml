@@ -111,7 +111,7 @@ spring:
         - id: notification-service
           uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8086}
           predicates:
-            - Path=/api/v1/notification/**, /notification/**, /notifications/**, /api/notification/**
+            - Path=/api/v1/notification/**, /api/v1/notifications/**, /notification/**, /notifications/**, /api/notification/**, /admin/notifications/**, /admin/notifications
           filters:
             - RewritePath=/api/v1/(?<segment>.*), /${segment}
             - RewritePath=/api/(?<segment>.*), /${segment}
@@ -131,6 +131,11 @@ spring:
             - RewritePath=/api/api/v1/(?<segment>.*), /${segment}
             - RewritePath=/api/v1/(?<segment>.*), /${segment}
             - RewritePath=/api/(?<segment>.*), /${segment}
+
+        - id: social-service-ws
+          uri: ${SOCIAL_SERVICE_WS_URL:ws://localhost:8088}
+          predicates:
+            - Path=/ws-chat/**, /ws-chat-raw/**
 
         # ===== SWAGGER API DOCS ROUTING =====
         - id: auth-service-docs
