@@ -37,4 +37,16 @@ public class AiChatIdentityService {
             throw new ForBiddenException("Phiên đăng nhập không hợp lệ hoặc đã hết hạn");
         }
     }
+
+    public AiChatIdentity requireAdmin(String authorization) {
+        AiChatIdentity identity = requireIdentity(authorization);
+        if (!identity.isAdmin()) {
+            throw new ForBiddenException("Chỉ quản trị viên mới có quyền thực hiện thao tác này");
+        }
+        return identity;
+    }
+
+    public AiChatIdentity requireAdminOrTeacher(String authorization) {
+        return requireIdentity(authorization);
+    }
 }

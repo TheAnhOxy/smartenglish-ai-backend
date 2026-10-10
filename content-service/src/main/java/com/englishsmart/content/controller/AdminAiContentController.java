@@ -6,6 +6,8 @@ import com.englishsmart.content.dto.response.AiContentResponseDTO;
 import com.englishsmart.content.dto.response.ApiResponse;
 import com.englishsmart.content.dto.response.PageResponseDTO;
 import com.englishsmart.content.service.AiContentService;
+import com.englishsmart.content.security.AiChatIdentity;
+import com.englishsmart.content.security.AiChatIdentityService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -25,15 +27,16 @@ import java.util.Map;
 @RequestMapping("/admin/ai/contents")
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = "*", allowedHeaders = "*")
 @Tag(name = "Admin AI Content Controller", description = "Quản lý kho học liệu do AI sinh ra (AI Content Studio)")
 public class AdminAiContentController {
 
     private final AiContentService aiContentService;
+    private final AiChatIdentityService identityService;
 
     @GetMapping
     @Operation(summary = "Lấy danh sách học liệu AI có phân trang, bộ lọc và tìm kiếm")
     public ResponseEntity<ApiResponse<PageResponseDTO<AiContentResponseDTO>>> getAiContents(
+            @RequestHeader("Authorization") String authorization,
             @RequestParam(value = "page", required = false, defaultValue = "1") int page,
             @RequestParam(value = "size", required = false, defaultValue = "10") int size,
             @RequestParam(value = "type", required = false) String type,
@@ -42,6 +45,7 @@ public class AdminAiContentController {
             @RequestParam(value = "createdBy", required = false) String createdBy,
             @RequestParam(value = "trash", required = false, defaultValue = "false") boolean trash
     ) {
+        identityService.requireAdmin(authorization);
         int pageIndex = Math.max(0, page - 1);
         Pageable pageable = PageRequest.of(pageIndex, size, Sort.by(Sort.Direction.DESC, "createdAt"));
 
@@ -58,7 +62,8 @@ public class AdminAiContentController {
 
     @GetMapping("/statistics")
     @Operation(summary = "Lấy số liệu thống kê (tổng số, chờ duyệt, đã duyệt, thùng rác)")
-    public ResponseEntity<ApiResponse<Map<String, Long>>> getStatistics() {
+    public ResponseEntity<ApiResponse<Map<String, Long>>> getStatistics(@RequestHeader("Authorization") String authorization) {
+        identityService.requireAdmin(authorization);
         Map<String, Long> stats = aiContentService.getStatistics();
         return ResponseEntity.ok(ApiResponse.<Map<String, Long>>builder()
                 .status(HttpStatus.OK.value())
@@ -69,7 +74,8 @@ public class AdminAiContentController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Lấy chi tiết một bài học liệu AI theo ID")
-    public ResponseEntity<ApiResponse<AiContentResponseDTO>> getById(@PathVariable("id") String id) {
+    public ResponseEntity<ApiResponse<AiContentResponseDTO>> getById(@RequestHeader("Authorization") String authorization, @PathVariable("id") String id) {
+        identityService.requireAdmin(authorization);
         AiContentResponseDTO dto = aiContentService.getById(id);
         return ResponseEntity.ok(ApiResponse.<AiContentResponseDTO>builder()
                 .status(HttpStatus.OK.value())
@@ -81,12 +87,14 @@ public class AdminAiContentController {
     @PostMapping
     @Operation(summary = "Lưu bài học liệu mới sinh từ AI vào cơ sở dữ liệu")
     public ResponseEntity<ApiResponse<AiContentResponseDTO>> create(
+            @RequestHeader("Authorization") String authorization,
             @Valid @RequestBody AiContentRequestDTO request,
             @RequestParam(value = "currentUser", required = false, defaultValue = "Admin") String currentUser
     ) {
+        AiChatIdentity actor = identityService.requireAdminOrTeacher(authorization);
         log.info("📝 Lưu học liệu AI mới: title='{}', type='{}', createdBy='{}'",
                 request.getTitle(), request.getType(), request.getCreatedBy());
-        AiContentResponseDTO created = aiContentService.create(request, currentUser);
+        AiContentResponseDTO created = aiContentService.create(request, String.valueOf(actor.userId()));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.<AiContentResponseDTO>builder()
                 .status(HttpStatus.CREATED.value())
                 .message("Lưu học liệu AI thành công")
@@ -97,9 +105,11 @@ public class AdminAiContentController {
     @PutMapping("/{id}")
     @Operation(summary = "Cập nhật chỉnh sửa học liệu AI")
     public ResponseEntity<ApiResponse<AiContentResponseDTO>> update(
+            @RequestHeader("Authorization") String authorization,
             @PathVariable("id") String id,
             @Valid @RequestBody AiContentUpdateDTO request
     ) {
+        identityService.requireAdmin(authorization);
         AiContentResponseDTO updated = aiContentService.update(id, request);
         return ResponseEntity.ok(ApiResponse.<AiContentResponseDTO>builder()
                 .status(HttpStatus.OK.value())
@@ -111,10 +121,12 @@ public class AdminAiContentController {
     @PutMapping("/{id}/approve")
     @Operation(summary = "Duyệt học liệu AI để sẵn sàng đưa vào chương trình học")
     public ResponseEntity<ApiResponse<AiContentResponseDTO>> approve(
+            @RequestHeader("Authorization") String authorization,
             @PathVariable("id") String id,
             @RequestParam(value = "reviewer", required = false, defaultValue = "Admin") String reviewer
     ) {
-        AiContentResponseDTO dto = aiContentService.approve(id, reviewer);
+        AiChatIdentity actor = identityService.requireAdmin(authorization);
+        AiContentResponseDTO dto = aiContentService.approve(id, String.valueOf(actor.userId()));
         return ResponseEntity.ok(ApiResponse.<AiContentResponseDTO>builder()
                 .status(HttpStatus.OK.value())
                 .message("Đã duyệt học liệu AI thành công")
@@ -125,11 +137,13 @@ public class AdminAiContentController {
     @PutMapping("/{id}/reject")
     @Operation(summary = "Từ chối học liệu AI")
     public ResponseEntity<ApiResponse<AiContentResponseDTO>> reject(
+            @RequestHeader("Authorization") String authorization,
             @PathVariable("id") String id,
             @RequestParam(value = "reason", required = false) String reason,
             @RequestParam(value = "reviewer", required = false, defaultValue = "Admin") String reviewer
     ) {
-        AiContentResponseDTO dto = aiContentService.reject(id, reason, reviewer);
+        AiChatIdentity actor = identityService.requireAdmin(authorization);
+        AiContentResponseDTO dto = aiContentService.reject(id, reason, String.valueOf(actor.userId()));
         return ResponseEntity.ok(ApiResponse.<AiContentResponseDTO>builder()
                 .status(HttpStatus.OK.value())
                 .message("Đã từ chối học liệu AI")
@@ -140,10 +154,12 @@ public class AdminAiContentController {
     @PutMapping("/{id}/revoke")
     @Operation(summary = "Hủy duyệt / chuyển trạng thái học liệu AI về chờ duyệt")
     public ResponseEntity<ApiResponse<AiContentResponseDTO>> revoke(
+            @RequestHeader("Authorization") String authorization,
             @PathVariable("id") String id,
             @RequestParam(value = "reviewer", required = false, defaultValue = "Admin") String reviewer
     ) {
-        AiContentResponseDTO dto = aiContentService.revoke(id, reviewer);
+        AiChatIdentity actor = identityService.requireAdmin(authorization);
+        AiContentResponseDTO dto = aiContentService.revoke(id, String.valueOf(actor.userId()));
         return ResponseEntity.ok(ApiResponse.<AiContentResponseDTO>builder()
                 .status(HttpStatus.OK.value())
                 .message("Đã chuyển học liệu về trạng thái chờ duyệt")
@@ -154,10 +170,12 @@ public class AdminAiContentController {
     @DeleteMapping("/{id}")
     @Operation(summary = "Chuyển học liệu AI vào thùng rác (soft delete)")
     public ResponseEntity<ApiResponse<Void>> softDelete(
+            @RequestHeader("Authorization") String authorization,
             @PathVariable("id") String id,
             @RequestParam(value = "currentUser", required = false, defaultValue = "Admin") String currentUser
     ) {
-        aiContentService.softDelete(id, currentUser);
+        AiChatIdentity actor = identityService.requireAdmin(authorization);
+        aiContentService.softDelete(id, String.valueOf(actor.userId()));
         return ResponseEntity.ok(ApiResponse.<Void>builder()
                 .status(HttpStatus.OK.value())
                 .message("Đã chuyển học liệu vào thùng rác")
@@ -166,7 +184,10 @@ public class AdminAiContentController {
 
     @PutMapping("/{id}/restore")
     @Operation(summary = "Khôi phục học liệu AI từ thùng rác")
-    public ResponseEntity<ApiResponse<AiContentResponseDTO>> restore(@PathVariable("id") String id) {
+    public ResponseEntity<ApiResponse<AiContentResponseDTO>> restore(
+            @RequestHeader("Authorization") String authorization,
+            @PathVariable("id") String id) {
+        identityService.requireAdmin(authorization);
         AiContentResponseDTO restored = aiContentService.restore(id);
         return ResponseEntity.ok(ApiResponse.<AiContentResponseDTO>builder()
                 .status(HttpStatus.OK.value())
@@ -178,11 +199,12 @@ public class AdminAiContentController {
     @PostMapping("/bulk-approve")
     @Operation(summary = "Duyệt hàng loạt học liệu AI")
     public ResponseEntity<ApiResponse<Map<String, Object>>> bulkApprove(
+            @RequestHeader("Authorization") String authorization,
             @RequestBody Map<String, Object> request
     ) {
+        AiChatIdentity actor = identityService.requireAdmin(authorization);
         @SuppressWarnings("unchecked")
         List<String> ids = (List<String>) request.get("ids");
-        String reviewer = (String) request.getOrDefault("reviewer", "Admin");
         if (ids == null || ids.isEmpty()) {
             return ResponseEntity.badRequest().body(ApiResponse.<Map<String, Object>>builder()
                     .status(HttpStatus.BAD_REQUEST.value())
@@ -190,7 +212,7 @@ public class AdminAiContentController {
                     .build());
         }
 
-        aiContentService.bulkApprove(ids, reviewer);
+        aiContentService.bulkApprove(ids, String.valueOf(actor.userId()));
         return ResponseEntity.ok(ApiResponse.<Map<String, Object>>builder()
                 .status(HttpStatus.OK.value())
                 .message("Đã duyệt " + ids.size() + " bài học liệu")

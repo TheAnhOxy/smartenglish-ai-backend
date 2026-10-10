@@ -8,11 +8,12 @@ Tất cả API URL và schema giữ nguyên 100%.
 
 import logging
 from typing import Optional, List
-from fastapi import APIRouter, Query, Path, HTTPException, status, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Path, HTTPException, status
+from pydantic import BaseModel, Field
 
 from database import execute_query
 from agents.vision_agent import vision_agent, format_detected_object
+from middleware.auth_middleware import CurrentIdentity, get_current_identity
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,7 @@ class ImageScanRequest(BaseModel):
 class SaveScanWordsToDeckRequest(BaseModel):
     deckId: Optional[int] = None
     scanId: Optional[int] = None
-    detectedObjectIds: Optional[List[int]] = []
+    detectedObjectIds: List[int] = Field(default_factory=list, max_length=50)
 
 
 # ---------------------------------------------------------------------------
@@ -35,12 +36,12 @@ class SaveScanWordsToDeckRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 @router.post("/analyze", status_code=status.HTTP_201_CREATED)
-async def analyze_image(request: ImageScanRequest, userId: int = Query(1)):
-    logger.info(f"📸 [ImageScan] userId={userId} source={request.source}")
+async def analyze_image(request: ImageScanRequest, identity: CurrentIdentity = Depends(get_current_identity)):
+    logger.info("[ImageScan] userId=%s source=%s", identity.user_id, request.source)
 
     scan_data = await vision_agent.analyze(
         image_base64=request.imageBase64,
-        user_id=userId,
+        user_id=identity.user_id,
         source=request.source or "CAMERA"
     )
 
@@ -56,12 +57,14 @@ async def analyze_image(request: ImageScanRequest, userId: int = Query(1)):
 # ---------------------------------------------------------------------------
 
 @router.get("/{id}")
-def get_scan_detail(id: int = Path(...), userId: int = Query(1)):
+def get_scan_detail(id: int = Path(...), identity: CurrentIdentity = Depends(get_current_identity)):
     scan_row = execute_query(
         "SELECT * FROM ai_practice.scans WHERE id = %s;", (id,), fetch_one=True
     )
     if not scan_row:
         raise HTTPException(status_code=404, detail=f"Không tìm thấy lượt quét ảnh với ID: {id}")
+    if int(scan_row["user_id"]) != identity.user_id and not identity.is_admin:
+        raise HTTPException(status_code=403, detail="Bạn không có quyền xem lượt quét này")
 
     obj_rows = execute_query(
         "SELECT * FROM ai_practice.detected_objects WHERE scan_id = %s;",
@@ -96,9 +99,9 @@ def get_scan_detail(id: int = Path(...), userId: int = Query(1)):
 # ---------------------------------------------------------------------------
 
 @router.post("/save-to-deck")
-def save_scan_words_to_deck(request: SaveScanWordsToDeckRequest, userId: int = Query(1)):
+def save_scan_words_to_deck(request: SaveScanWordsToDeckRequest, identity: CurrentIdentity = Depends(get_current_identity)):
     count = len(request.detectedObjectIds) if request.detectedObjectIds else 0
-    logger.info(f"💾 Saved {count} scanned words into deck {request.deckId} for userId {userId}")
+    logger.info("Saved %s scanned words for userId=%s", count, identity.user_id)
     # Phase 2: Gọi content-service client để lưu vào bộ thẻ thật
     # await content_client.save_words_to_deck(deck_id=request.deckId, word_ids=request.detectedObjectIds, user_id=userId)
     return {

@@ -16,6 +16,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     List<Order> findAllByOrderByCreatedAtDesc();
 
+    List<Order> findByUserIdOrderByCreatedAtDesc(Long userId);
+
+    java.util.Optional<Order> findByInvoiceNumber(String invoiceNumber);
+
+    java.util.Optional<Order> findFirstByUserIdOrderByCreatedAtDesc(Long userId);
+
     @Query("SELECT COALESCE(SUM(o.amountFinal), 0) FROM Order o WHERE o.status = :status AND o.createdAt >= :startDate AND o.createdAt < :endDate")
     BigDecimal sumRevenueBetween(@Param("status") OrderStatus status, @Param("startDate") OffsetDateTime startDate, @Param("endDate") OffsetDateTime endDate);
 

@@ -6,6 +6,7 @@ import com.englishsmart.content.dto.response.ApiResponse;
 import com.englishsmart.content.dto.response.LessonResponseDTO;
 import com.englishsmart.content.service.GeminiAiService;
 import com.englishsmart.content.service.LessonService;
+import com.englishsmart.content.security.AiChatIdentityService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -20,18 +21,21 @@ import java.util.Map;
 @Slf4j
 @RestController
 @RequestMapping("/admin/lessons")
-@CrossOrigin(origins = "*", allowedHeaders = "*")
 @RequiredArgsConstructor
 @Tag(name = "Admin Lesson Controller", description = "APIs Quản trị viên quản lý toàn bộ bài học / unit trong khóa học")
 public class AdminLessonController {
 
     private final LessonService lessonService;
     private final GeminiAiService geminiAiService;
+    private final AiChatIdentityService identityService;
 
     @Operation(summary = "Sinh nội dung bài học tự động bằng Google Gemini AI")
     @PostMapping("/generate-ai")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> generateLessonWithAi(@jakarta.validation.Valid @RequestBody AiLessonPromptRequest request) {
-        log.info("API /admin/lessons/generate-ai gọi với prompt: {}", request.getPrompt());
+    public ResponseEntity<ApiResponse<Map<String, Object>>> generateLessonWithAi(
+            @RequestHeader("Authorization") String authorization,
+            @jakarta.validation.Valid @RequestBody AiLessonPromptRequest request) {
+        identityService.requireAdminOrTeacher(authorization);
+        log.info("API /admin/lessons/generate-ai được gọi");
         Map<String, Object> result = geminiAiService.generateLessonBlocks(
                 request.getPrompt(),
                 request.getLessonType(),

@@ -25,7 +25,6 @@ import java.time.Instant;
 import java.util.*;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class ChatServiceImpl implements ChatService {
     private final ChatConversationRepository conversationRepository;
@@ -34,10 +33,61 @@ public class ChatServiceImpl implements ChatService {
     private final MongoTemplate mongoTemplate;
     private final org.modelmapper.ModelMapper modelMapper;
 
+    public ChatServiceImpl(
+            ChatConversationRepository conversationRepository,
+            ChatMessageRepository messageRepository,
+            @org.springframework.context.annotation.Lazy SimpMessagingTemplate messagingTemplate,
+            MongoTemplate mongoTemplate,
+            org.modelmapper.ModelMapper modelMapper
+    ) {
+        this.conversationRepository = conversationRepository;
+        this.messageRepository = messageRepository;
+        this.messagingTemplate = messagingTemplate;
+        this.mongoTemplate = mongoTemplate;
+        this.modelMapper = modelMapper;
+    }
+
     @Override
-    @Cacheable(value = "chat_conversations", key = "#userId")
+    public void ensureUserInDefaultGroup(Long userId) {
+        if (userId == null || userId <= 0) return;
+        try {
+            String defaultGroupId = "6aa25b62dedd11425c017e6a";
+            Optional<ChatConversation> opt = conversationRepository.findById(defaultGroupId);
+            if (opt.isPresent()) {
+                ChatConversation group = opt.get();
+                List<Long> memberIds = group.getMemberIds();
+                if (memberIds == null) {
+                    memberIds = new ArrayList<>();
+                }
+                if (!memberIds.contains(userId)) {
+                    List<Long> updated = new ArrayList<>(memberIds);
+                    updated.add(userId);
+                    group.setMemberIds(updated);
+
+                    List<ChatConversation.ConversationMember> members = group.getMembers();
+                    if (members == null) members = new ArrayList<>();
+                    boolean exists = members.stream().anyMatch(m -> m != null && userId.equals(m.getUserId()));
+                    if (!exists) {
+                        members.add(ChatConversation.ConversationMember.builder()
+                                .userId(userId)
+                                .name("Thành viên " + userId)
+                                .role("MEMBER")
+                                .joinedAt(Instant.now())
+                                .build());
+                        group.setMembers(members);
+                    }
+                    conversationRepository.save(group);
+                    log.info("[Chat] Đã tự động thêm userId {} vào nhóm học tập cộng đồng {}", userId, defaultGroupId);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Không thể đảm bảo userId {} trong nhóm cộng đồng: {}", userId, e.getMessage());
+        }
+    }
+
+    @Override
     public List<ChatConversation> getUserConversations(Long userId) {
-        log.info("[Cache MISS] Tải danh sách cuộc trò chuyện từ MongoDB cho userId: {}", userId);
+        ensureUserInDefaultGroup(userId);
         List<ChatConversation> list = conversationRepository.findByMemberIdsContainingOrderByUpdatedAtDesc(userId);
         for (ChatConversation c : list) {
             Query q = new Query(
@@ -54,6 +104,7 @@ public class ChatServiceImpl implements ChatService {
 
     @Override
     public long getUnreadCount(Long userId) {
+        ensureUserInDefaultGroup(userId);
         List<ChatConversation> list = conversationRepository.findByMemberIdsContainingOrderByUpdatedAtDesc(userId);
         if (list.isEmpty()) return 0L;
         List<String> convIds = list.stream().map(ChatConversation::getId).toList();
@@ -104,6 +155,22 @@ public class ChatServiceImpl implements ChatService {
     public ChatConversation getConversationById(String conversationId) {
         return conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy cuộc trò chuyện: " + conversationId));
+    }
+
+    @Override
+    public ChatConversation getConversationById(String conversationId, Long userId) {
+        ChatConversation c = getConversationById(conversationId);
+        if (userId != null && userId > 0) {
+            Query q = new Query(
+                    Criteria.where("conversationId").is(c.getId())
+                            .and("senderId").ne(userId)
+                            .and("seenByUserIds").ne(userId)
+                            .and("isRecalled").is(false)
+            );
+            long unread = mongoTemplate.count(q, ChatMessage.class);
+            c.setUnreadCount(unread);
+        }
+        return c;
     }
 
     @Override
@@ -173,8 +240,7 @@ public class ChatServiceImpl implements ChatService {
         ChatConversation conv = ChatConversation.builder()
                 .type(ConversationType.GROUP)
                 .name(req.getName() != null && !req.getName().isBlank() ? req.getName() : "Nhóm mới")
-                .avatar(req.getAvatar() != null && !req.getAvatar().isBlank() ? req.getAvatar() :
-                        "https://images.unsplash.com/photo-1523240795612-9a054b0db644?w=200&auto=format&fit=crop&q=80")
+                .avatar(req.getAvatar() != null && !req.getAvatar().isBlank() ? req.getAvatar() : null)
                 .createdBy(req.getCreatedBy())
                 .memberIds(memberIds)
                 .members(req.getMembers() != null ? req.getMembers() : new ArrayList<>())

@@ -5,6 +5,7 @@ import com.englishsmart.payment.dto.response.AdminOrderDTO;
 import com.englishsmart.payment.dto.response.AdminPremiumStatsDTO;
 import com.englishsmart.payment.dto.response.AdminRevenueStatsDTO;
 import com.englishsmart.payment.dto.response.CouponDTO;
+import com.englishsmart.payment.dto.response.InvoiceDetailDTO;
 import com.englishsmart.payment.dto.response.SubscriptionPlanDTO;
 import com.englishsmart.payment.dto.response.SubscriptionStatusResponseDTO;
 
@@ -54,4 +55,12 @@ public interface SubscriptionService {
     Map<String, Object> getAdminOrders(int page, int size, String search, String status, String planType);
 
     AdminOrderDTO refundOrder(Long orderId, String reason);
+
+    AdminOrderDTO getOrderById(Long orderId);
+
+    InvoiceDetailDTO getInvoiceDetail(Long orderId);
+
+    InvoiceDetailDTO getInvoiceDetailByNumber(String invoiceNumber);
+
+    List<AdminOrderDTO> getUserOrders(Long userId);
 }
