@@ -17,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
 
@@ -27,7 +28,6 @@ import java.util.Map;
 @RequestMapping("/admin/ai")
 @RequiredArgsConstructor
 @Slf4j
-@CrossOrigin(origins = "*", allowedHeaders = "*")
 @Tag(name = "Admin AI Assistant Controller", description = "Các API phục vụ AI Chatbot (Teacher Cáo), Sinh học liệu AI Studio và Tạo khung khóa học")
 public class AdminAiController {
 
@@ -44,6 +44,12 @@ public class AdminAiController {
         AiChatIdentity identity = identityService.requireIdentity(authorization);
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> messages = (List<Map<String, Object>>) request.get("messages");
+        if (messages == null || messages.isEmpty() || messages.size() > 20) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Lịch sử chat phải có từ 1 đến 20 tin nhắn");
+        }
+        for (Map<String, Object> message : messages) {
+            boundedString(message, "content", "", 1, 4000);
+        }
 
         log.info("🤖 [Admin AI Chat] userId={}, role='{}', số tin nhắn={}", identity.userId(), identity.role(), messages != null ? messages.size() : 0);
         String reply = geminiAiService.chat(messages, identity.role());
@@ -73,7 +79,7 @@ public class AdminAiController {
             @RequestParam(defaultValue = "20") int size) {
         AiChatIdentity identity = identityService.requireIdentity(authorization);
         return ResponseEntity.ok(ApiResponse.success(HttpStatus.OK.value(), "Lấy lịch sử hội thoại thành công",
-                conversationService.listConversations(identity, page, size)));
+                conversationService.listConversations(identity, Math.max(0, page), Math.min(100, Math.max(1, size)))));
     }
 
     @GetMapping("/conversations/{conversationId}/messages")
@@ -85,7 +91,7 @@ public class AdminAiController {
             @RequestParam(defaultValue = "30") int size) {
         AiChatIdentity identity = identityService.requireIdentity(authorization);
         return ResponseEntity.ok(ApiResponse.success(HttpStatus.OK.value(), "Lấy tin nhắn thành công",
-                conversationService.listMessages(identity, conversationId, page, size)));
+                conversationService.listMessages(identity, conversationId, Math.max(0, page), Math.min(100, Math.max(1, size)))));
     }
 
     @PostMapping("/conversations/{conversationId}/messages")
@@ -121,11 +127,13 @@ public class AdminAiController {
     @PostMapping("/generate-content")
     @Operation(summary = "Sinh nội dung học liệu tự động (Reading, Quiz, TOEIC Part 5/6, Cloze)")
     public ResponseEntity<ApiResponse<Map<String, Object>>> generateContent(
+            @RequestHeader("Authorization") String authorization,
             @RequestBody Map<String, Object> request
     ) {
-        String type = (String) request.getOrDefault("type", "reading");
-        String topic = (String) request.getOrDefault("topic", "General English");
-        String level = (String) request.getOrDefault("level", "B2");
+        identityService.requireAdminOrTeacher(authorization);
+        String type = boundedString(request, "type", "reading", 1, 32);
+        String topic = boundedString(request, "topic", "General English", 1, 500);
+        String level = boundedString(request, "level", "B2", 1, 16);
         Object qCountObj = request.get("questionCount");
         int questionCount = 3;
         if (qCountObj instanceof Number) {
@@ -135,6 +143,7 @@ public class AdminAiController {
                 questionCount = Integer.parseInt(qCountObj.toString());
             } catch (Exception ignored) {}
         }
+        questionCount = Math.min(50, Math.max(1, questionCount));
 
         log.info("✨ [Admin AI Content] Sinh học liệu: type='{}', topic='{}', level='{}', questions={}",
                 type, topic, level, questionCount);
@@ -151,11 +160,13 @@ public class AdminAiController {
     @PostMapping("/generate-curriculum")
     @Operation(summary = "Sinh khung chương trình khóa học và các bài học leo tháp bằng AI")
     public ResponseEntity<ApiResponse<Map<String, Object>>> generateCurriculum(
+            @RequestHeader("Authorization") String authorization,
             @RequestBody Map<String, Object> request
     ) {
-        String topic = (String) request.getOrDefault("topic", "General English");
-        String level = (String) request.getOrDefault("level", "B1");
-        String courseType = (String) request.getOrDefault("courseType", "STRUCTURED");
+        identityService.requireAdminOrTeacher(authorization);
+        String topic = boundedString(request, "topic", "General English", 1, 500);
+        String level = boundedString(request, "level", "B1", 1, 16);
+        String courseType = boundedString(request, "courseType", "STRUCTURED", 1, 32);
 
         log.info("✨ [Admin AI Curriculum] Sinh khung khóa học: topic='{}', level='{}', courseType='{}'",
                 topic, level, courseType);
@@ -167,5 +178,15 @@ public class AdminAiController {
                 .message("Sinh khung khóa học thành công")
                 .data(curriculum)
                 .build());
+    }
+
+    private String boundedString(Map<String, Object> request, String key, String defaultValue, int min, int max) {
+        Object raw = request.get(key);
+        String value = raw == null ? defaultValue : String.valueOf(raw).trim();
+        if (value.length() < min || value.length() > max) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    key + " phải có độ dài từ " + min + " đến " + max + " ký tự");
+        }
+        return value;
     }
 }

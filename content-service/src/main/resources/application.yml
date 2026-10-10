@@ -88,7 +88,7 @@ springdoc:
     path: /swagger-ui.html
 
 jwt:
-  secret: ${JWT_SECRET:SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
+  secret: ${JWT_SECRET}
 
 payment:
   service-url: ${PAYMENT_SERVICE_URL:http://localhost:8085}
