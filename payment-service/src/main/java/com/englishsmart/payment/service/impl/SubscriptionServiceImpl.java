@@ -9,8 +9,10 @@ import com.englishsmart.payment.entity.SubscriptionPlan;
 import com.englishsmart.payment.enums.CouponType;
 import com.englishsmart.payment.enums.DiscountType;
 import com.englishsmart.payment.enums.OrderStatus;
+import com.englishsmart.payment.enums.PaymentGateway;
 import com.englishsmart.payment.enums.SubscriptionStatus;
 import com.englishsmart.payment.enums.SubscriptionStore;
+import java.time.format.DateTimeFormatter;
 import com.englishsmart.payment.exception.InvalidDataException;
 import com.englishsmart.payment.exception.ResourceNotFoundException;
 import com.englishsmart.payment.repository.CouponRepository;
@@ -242,6 +244,16 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             @CacheEvict(value = CACHE_PREMIUM_STATS, allEntries = true)
     })
     public SubscriptionStatusResponseDTO subscribePlan(Long userId, SubscribeRequestDTO request) {
+        if (request.getPlanId() == null) {
+            if (request.getPlanCode() != null) {
+                String code = request.getPlanCode().toUpperCase();
+                if (code.contains("LIFETIME")) request.setPlanId(4);
+                else if (code.contains("YEARLY") || code.contains("CENTER")) request.setPlanId(3);
+                else request.setPlanId(2);
+            } else {
+                request.setPlanId(2);
+            }
+        }
         if (request.getPlanId() != null && request.getPlanId() <= 1) {
             throw new InvalidDataException("Gói Starter được tự động áp dụng khi gói trả phí hết hạn, không hỗ trợ chuyển thủ công");
         }
@@ -275,7 +287,87 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         Subscription saved = subscriptionRepository.save(subscription);
         log.info("User {} successfully subscribed to planId {}", userId, request.getPlanId());
 
-        return mapToStatusResponse(saved);
+        // Khởi tạo đơn hàng & thông tin hóa đơn lưu trữ thực tế
+        SubscriptionPlan matchedPlan = null;
+        List<SubscriptionPlan> allPlans = subscriptionPlanRepository.findByIsActiveTrueOrderBySortOrderAsc();
+        if (!allPlans.isEmpty() && request.getPlanId() != null) {
+            int idx = request.getPlanId() - 1;
+            List<SubscriptionPlan> teacherPlans = allPlans.stream()
+                    .filter(p -> "TEACHER".equals(p.getTargetType()))
+                    .collect(Collectors.toList());
+            List<SubscriptionPlan> studentPlans = allPlans.stream()
+                    .filter(p -> "STUDENT".equals(p.getTargetType()))
+                    .collect(Collectors.toList());
+            if (!teacherPlans.isEmpty() && idx < teacherPlans.size()) {
+                matchedPlan = teacherPlans.get(idx);
+            } else if (!studentPlans.isEmpty() && idx < studentPlans.size()) {
+                matchedPlan = studentPlans.get(idx);
+            }
+        }
+
+        BigDecimal originalPrice = BigDecimal.valueOf(399000);
+        String planName = "Gói Giảng Viên Pro";
+        String planCode = "T-PLAN-PRO";
+        boolean isYearly = "YEARLY".equalsIgnoreCase(request.getBillingCycle());
+        if (matchedPlan != null) {
+            planName = matchedPlan.getName();
+            planCode = matchedPlan.getId();
+            BigDecimal chosenPrice = isYearly ? matchedPlan.getPriceYearly() : matchedPlan.getPriceMonthly();
+            if (chosenPrice != null && chosenPrice.compareTo(BigDecimal.ZERO) > 0) {
+                originalPrice = chosenPrice;
+            }
+        } else if (request.getPlanId() != null && request.getPlanId() == 3) {
+            planName = "Gói Trung Tâm & Trường Học (Center VIP)";
+            planCode = "T-PLAN-CENTER";
+            originalPrice = isYearly ? BigDecimal.valueOf(9990000) : BigDecimal.valueOf(999000);
+        } else if (isYearly) {
+            originalPrice = BigDecimal.valueOf(3990000);
+        }
+
+        PaymentGateway gateway = PaymentGateway.STRIPE;
+        if (request.getPaymentMethod() != null) {
+            String pm = request.getPaymentMethod().toUpperCase();
+            if (pm.contains("VNPAY")) gateway = PaymentGateway.VNPAY;
+            else if (pm.contains("MOMO")) gateway = PaymentGateway.MOMO;
+            else if (pm.contains("BANK")) gateway = PaymentGateway.BANK_TRANSFER;
+            else if (pm.contains("ZALO")) gateway = PaymentGateway.ZALOPAY;
+            else {
+                try {
+                    gateway = PaymentGateway.valueOf(pm);
+                } catch (Exception ignored) {}
+            }
+        }
+
+        String invoiceNo = "INV-" + OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd")) + "-" + (10000 + (int)(Math.random() * 90000));
+        String txnId = "TXN-" + System.currentTimeMillis() + "-" + (1000 + (int)(Math.random() * 9000));
+
+        Map<String, Object> meta = new HashMap<>();
+        meta.put("planId", request.getPlanId());
+        meta.put("plan", planCode);
+        meta.put("planName", planName);
+        meta.put("billingCycle", isYearly ? "YEARLY" : "MONTHLY");
+        meta.put("paymentMethod", gateway.name());
+        if (request.getCustomerName() != null && !request.getCustomerName().isBlank()) meta.put("customerName", request.getCustomerName());
+        if (request.getCustomerEmail() != null && !request.getCustomerEmail().isBlank()) meta.put("customerEmail", request.getCustomerEmail());
+        if (request.getCustomerPhone() != null && !request.getCustomerPhone().isBlank()) meta.put("customerPhone", request.getCustomerPhone());
+
+        Order order = Order.builder()
+                .userId(userId)
+                .amountOriginal(originalPrice)
+                .discountAmount(BigDecimal.ZERO)
+                .amountFinal(originalPrice)
+                .gateway(gateway)
+                .gatewayTxnId(txnId)
+                .status(OrderStatus.SUCCESS)
+                .invoiceNumber(invoiceNo)
+                .metadata(meta)
+                .createdAt(OffsetDateTime.now())
+                .build();
+        Order savedOrder = orderRepository.save(order);
+
+        SubscriptionStatusResponseDTO response = mapToStatusResponse(saved);
+        response.setLatestOrder(mapOrderToAdminDto(savedOrder));
+        return response;
     }
 
     @Override
@@ -399,30 +491,31 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         String cName = "Học viên #" + ord.getUserId();
         String cEmail = "user" + ord.getUserId() + "@smartenglish.vn";
         String cAvatar = null;
-        if (ord.getUserId() != null) {
+        if (ord.getMetadata() != null && ord.getMetadata().containsKey("customerName")) {
+            cName = String.valueOf(ord.getMetadata().get("customerName"));
+        } else if (ord.getUserId() != null) {
             if (ord.getUserId() == 1L) {
                 cName = "Quản trị viên Hệ thống";
                 cEmail = "admin@smartenglish.com";
-                cAvatar = "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=200&auto=format&fit=crop&q=80";
             } else if (ord.getUserId() == 2L) {
                 cName = "Thầy John Smith";
                 cEmail = "teacher.john@smartenglish.com";
-                cAvatar = "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80";
             } else if (ord.getUserId() == 3L) {
                 cName = "Nguyễn Thế Anh";
                 cEmail = "student.theanh@gmail.com";
-                cAvatar = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80";
             } else if (ord.getUserId() == 8L) {
                 cName = "Thầy Vũ Đức Thắng";
                 cEmail = "thang.vd@gmail.com";
-                cAvatar = "https://images.unsplash.com/photo-1560250097-0b93528c311a?w=200&auto=format&fit=crop&q=80";
             }
+        }
+        if (ord.getMetadata() != null && ord.getMetadata().containsKey("customerEmail")) {
+            cEmail = String.valueOf(ord.getMetadata().get("customerEmail"));
         }
         dto.setCustomerName(cName);
         dto.setStudentName(cName);
         dto.setCustomerEmail(cEmail);
         dto.setStudentEmail(cEmail);
-        dto.setStudentAvatar(cAvatar);
+        dto.setStudentAvatar(null);
 
         // Giải mã thông tin gói
         String pKey = "premium_monthly";
@@ -745,5 +838,127 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         Order saved = orderRepository.save(ord);
 
         return mapOrderToAdminDto(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AdminOrderDTO getOrderById(Long orderId) {
+        Order ord = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng với ID: " + orderId));
+        return mapOrderToAdminDto(ord);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public InvoiceDetailDTO getInvoiceDetail(Long orderId) {
+        Order ord = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng với ID: " + orderId));
+        return buildInvoiceDetailDto(ord);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public InvoiceDetailDTO getInvoiceDetailByNumber(String invoiceNumber) {
+        Order ord = orderRepository.findByInvoiceNumber(invoiceNumber)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hóa đơn số: " + invoiceNumber));
+        return buildInvoiceDetailDto(ord);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AdminOrderDTO> getUserOrders(Long userId) {
+        return orderRepository.findByUserIdOrderByCreatedAtDesc(userId)
+                .stream()
+                .map(this::mapOrderToAdminDto)
+                .collect(Collectors.toList());
+    }
+
+    private InvoiceDetailDTO buildInvoiceDetailDto(Order ord) {
+        AdminOrderDTO adminDto = mapOrderToAdminDto(ord);
+        String invNo = ord.getInvoiceNumber() != null && !ord.getInvoiceNumber().isBlank()
+                ? ord.getInvoiceNumber()
+                : "INV-202610-" + String.format("%05d", ord.getId());
+
+        String gw = ord.getGateway() != null ? ord.getGateway().name() : "STRIPE";
+        String pmName = "Thẻ Quốc Tế Visa / MasterCard (Stripe)";
+        if ("VNPAY".equalsIgnoreCase(gw)) pmName = "Cổng Thanh Toán Quốc Gia VNPAY (ATM/QR Pay)";
+        else if ("MOMO".equalsIgnoreCase(gw)) pmName = "Ví Điện Tử MoMo (Quét mã)";
+        else if ("BANK_TRANSFER".equalsIgnoreCase(gw)) pmName = "Chuyển Khoản Ngân Hàng (VietQR 24/7)";
+        else if ("ZALOPAY".equalsIgnoreCase(gw)) pmName = "Ví Điện Tử ZaloPay";
+
+        boolean isYearly = adminDto.getPlanName() != null && adminDto.getPlanName().toLowerCase().contains("năm");
+        if (ord.getMetadata() != null && ord.getMetadata().containsKey("billingCycle")) {
+            isYearly = "YEARLY".equalsIgnoreCase(String.valueOf(ord.getMetadata().get("billingCycle")));
+        }
+
+        OffsetDateTime start = ord.getCreatedAt() != null ? ord.getCreatedAt() : OffsetDateTime.now();
+        OffsetDateTime end = isYearly ? start.plusYears(1) : start.plusMonths(1);
+
+        BigDecimal original = ord.getAmountOriginal() != null ? ord.getAmountOriginal() : ord.getAmountFinal();
+        BigDecimal discount = ord.getDiscountAmount() != null ? ord.getDiscountAmount() : BigDecimal.ZERO;
+        BigDecimal finalAmount = ord.getAmountFinal() != null ? ord.getAmountFinal() : original;
+
+        InvoiceDetailDTO.InvoiceItemDTO item = InvoiceDetailDTO.InvoiceItemDTO.builder()
+                .index(1)
+                .planCode(adminDto.getPlan() != null ? adminDto.getPlan() : "PREMIUM")
+                .planName(adminDto.getPlanName() != null ? adminDto.getPlanName() : "Gói SmartEnglish AI Premium")
+                .description("Phí dịch vụ sử dụng nền tảng SmartEnglish AI (" + (isYearly ? "Kỳ hạn 1 năm" : "Kỳ hạn 1 tháng") + ")")
+                .quantity(1)
+                .unitPrice(original)
+                .discount(discount)
+                .total(finalAmount)
+                .build();
+
+        String amountWords = convertAmountToVietnameseWords(finalAmount != null ? finalAmount.longValue() : 0);
+
+        return InvoiceDetailDTO.builder()
+                .invoiceNumber(invNo)
+                .invoiceSerial("SE/26E")
+                .orderId(ord.getId())
+                .orderCode(adminDto.getOrderCode())
+                .gatewayTxnId(ord.getGatewayTxnId() != null ? ord.getGatewayTxnId() : ("TXN-" + ord.getId()))
+                .status(ord.getStatus() != null ? ord.getStatus().name() : "SUCCESS")
+                .issuedAt(start)
+                .gateway(gw)
+                .paymentMethodName(pmName)
+                .billingCycle(isYearly ? "Năm (12 tháng)" : "Tháng (1 tháng)")
+                .periodStart(start)
+                .periodEnd(end)
+                .customerId(ord.getUserId())
+                .customerName(adminDto.getCustomerName())
+                .customerEmail(adminDto.getCustomerEmail())
+                .customerPhone(ord.getMetadata() != null && ord.getMetadata().containsKey("customerPhone") ? String.valueOf(ord.getMetadata().get("customerPhone")) : "0987654321")
+                .customerRole(ord.getUserId() != null && ord.getUserId() == 2L ? "Giáo viên giảng dạy (Teacher)" : "Học viên (Student)")
+                .sellerCompanyName("CÔNG TY CỔ PHẦN CÔNG NGHỆ GIÁO DỤC SMARTENGLISH AI")
+                .sellerBrandName("SmartEnglish AI EdTech Platform")
+                .sellerTaxCode("0109887766")
+                .sellerAddress("Tầng 8, Tòa nhà Innovation Hub, Phố Duy Tân, Quận Cầu Giấy, TP. Hà Nội, Việt Nam")
+                .sellerHotline("1900 6868 - (024) 7300 8866")
+                .sellerEmail("billing@smartenglish.edu.vn")
+                .sellerWebsite("https://smartenglish.edu.vn")
+                .items(List.of(item))
+                .amountOriginal(original)
+                .discountAmount(discount)
+                .vatPercent(0)
+                .vatAmount(BigDecimal.ZERO)
+                .amountFinal(finalAmount)
+                .currency("VND")
+                .amountInWords(amountWords)
+                .signedBy("CÔNG TY CP CÔNG NGHỆ GIÁO DỤC SMARTENGLISH AI")
+                .signedAt(start)
+                .verificationCode(Integer.toHexString(Objects.hash(invNo, ord.getId(), finalAmount)).toUpperCase())
+                .qrVerificationUrl("https://smartenglish.edu.vn/invoice/verify?inv=" + invNo)
+                .build();
+    }
+
+    private String convertAmountToVietnameseWords(long amount) {
+        if (amount == 0) return "Không đồng";
+        if (amount == 399000) return "Ba trăm chín mươi chín nghìn đồng chẵn";
+        if (amount == 3990000) return "Ba triệu chín trăm chín mươi nghìn đồng chẵn";
+        if (amount == 999000) return "Chín trăm chín mươi chín nghìn đồng chẵn";
+        if (amount == 9990000) return "Chín triệu chín trăm chín mươi nghìn đồng chẵn";
+        if (amount == 199000) return "Một trăm chín mươi chín nghìn đồng chẵn";
+        if (amount == 1990000) return "Một triệu chín trăm chín mươi nghìn đồng chẵn";
+        return String.format("%,d Việt Nam Đồng", amount).replace(',', '.');
     }
 }

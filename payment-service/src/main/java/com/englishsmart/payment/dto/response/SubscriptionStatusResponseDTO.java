@@ -49,4 +49,7 @@ public class SubscriptionStatusResponseDTO {
 
     // Legacy feature list (keep for backward compat)
     private List<String> activeFeatures;
+
+    // Latest order and transaction invoice info generated from subscription
+    private AdminOrderDTO latestOrder;
 }

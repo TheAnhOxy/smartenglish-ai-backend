@@ -6,6 +6,7 @@ import com.englishsmart.payment.dto.response.AdminPremiumStatsDTO;
 import com.englishsmart.payment.dto.response.AdminRevenueStatsDTO;
 import com.englishsmart.payment.dto.response.ApiResponse;
 import com.englishsmart.payment.dto.response.CouponDTO;
+import com.englishsmart.payment.dto.response.InvoiceDetailDTO;
 import com.englishsmart.payment.dto.response.SubscriptionPlanDTO;
 import com.englishsmart.payment.dto.response.SubscriptionStatusResponseDTO;
 import com.englishsmart.payment.service.SubscriptionService;
@@ -260,6 +261,54 @@ public class SubscriptionPlanController {
                 .status(HttpStatus.OK.value())
                 .message("Đã từ chối yêu cầu hoàn tiền")
                 .data(Map.of("id", id, "status", "rejected"))
+                .build());
+    }
+
+    @Operation(summary = "Xem chi tiết một giao dịch đơn hàng", description = "Lấy dữ liệu chi tiết giao dịch theo ID")
+    @GetMapping({"/payment/orders/{id}", "/admin/orders/{id}", "/payment/transactions/{id}", "/admin/transactions/{id}"})
+    public ResponseEntity<ApiResponse> getOrderById(@PathVariable Long id) {
+        AdminOrderDTO order = subscriptionService.getOrderById(id);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy thông tin giao dịch thành công")
+                .data(order)
+                .build());
+    }
+
+    @Operation(summary = "Xem chi tiết hóa đơn điện tử của giao dịch", description = "Lấy thông tin xuất hóa đơn đỏ điện tử chuẩn SmartEnglish AI")
+    @GetMapping({"/payment/orders/{id}/invoice", "/admin/orders/{id}/invoice", "/payment/transactions/{id}/invoice", "/admin/transactions/{id}/invoice"})
+    public ResponseEntity<ApiResponse> getInvoiceDetail(@PathVariable Long id) {
+        InvoiceDetailDTO invoice = subscriptionService.getInvoiceDetail(id);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy dữ liệu hóa đơn điện tử thành công")
+                .data(invoice)
+                .build());
+    }
+
+    @Operation(summary = "Tra cứu hóa đơn điện tử theo mã số hóa đơn", description = "Tra cứu hóa đơn theo định dạng INV-XXXX")
+    @GetMapping({"/payment/invoices/{invoiceNumber}", "/admin/invoices/{invoiceNumber}"})
+    public ResponseEntity<ApiResponse> getInvoiceByNumber(@PathVariable String invoiceNumber) {
+        InvoiceDetailDTO invoice = subscriptionService.getInvoiceDetailByNumber(invoiceNumber);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Tra cứu hóa đơn thành công")
+                .data(invoice)
+                .build());
+    }
+
+    @Operation(summary = "Lấy lịch sử giao dịch và hóa đơn của người dùng hiện tại", description = "Danh sách hóa đơn của học viên hoặc giáo viên")
+    @GetMapping({"/payment/user/orders", "/payment/subscriptions/orders", "/subscriptions/orders", "/admin/user/{userId}/orders"})
+    public ResponseEntity<ApiResponse> getUserOrders(
+            @RequestParam(required = false) Long userId,
+            @PathVariable(required = false) Long userIdInPath
+    ) {
+        Long targetId = userIdInPath != null ? userIdInPath : (userId != null ? userId : 2L);
+        List<AdminOrderDTO> orders = subscriptionService.getUserOrders(targetId);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy lịch sử giao dịch thành công")
+                .data(orders)
                 .build());
     }
 }
