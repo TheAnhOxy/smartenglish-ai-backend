@@ -5,6 +5,7 @@ import com.englishsmart.learning.dto.response.ApiResponse;
 import com.englishsmart.learning.dto.response.AttemptResultResponseDTO;
 import com.englishsmart.learning.dto.response.QuizResponseDTO;
 import com.englishsmart.learning.service.QuizAssessmentService;
+import com.englishsmart.learning.security.JwtIdentityService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -17,12 +18,12 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/learning")
-@CrossOrigin(origins = "*", allowedHeaders = "*")
 @RequiredArgsConstructor
 @Tag(name = "Quiz & Exams", description = "APIs Kiểm tra, Quiz ngữ pháp, Thi thử TOEIC và IELTS")
 public class QuizAssessmentController {
 
     private final QuizAssessmentService quizAssessmentService;
+    private final JwtIdentityService identityService;
 
     @Operation(summary = "Danh sách bài thi / quiz kiểm tra", description = "Lọc bài thi theo loại (VOCABULARY_QUIZ, GRAMMAR_TEST, TOEIC_MOCK, IELTS_MOCK, AI_GENERATED) hoặc kỹ năng")
     @GetMapping("/quizzes")
@@ -52,9 +53,10 @@ public class QuizAssessmentController {
     @Operation(summary = "Bắt đầu làm bài thi / quiz", description = "Tạo lượt thi mới (Attempt) và lưu thời gian bắt đầu")
     @PostMapping("/quizzes/{id}/start")
     public ResponseEntity<ApiResponse> startAttempt(
-            @RequestParam(defaultValue = "1") Long userId,
+            @RequestHeader("Authorization") String authorization,
             @PathVariable("id") Long quizId
     ) {
+        Long userId = identityService.requireUser(authorization).id();
         AttemptResultResponseDTO attempt = quizAssessmentService.startAttempt(userId, quizId);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.builder()
                 .status(HttpStatus.CREATED.value())
@@ -66,9 +68,10 @@ public class QuizAssessmentController {
     @Operation(summary = "Nộp bài thi / quiz", description = "Nộp danh sách câu trả lời, tính điểm phần trăm, thống kê kỹ năng và giải thích chi tiết đáp án")
     @PostMapping("/attempts/submit")
     public ResponseEntity<ApiResponse> submitAttempt(
-            @RequestParam(defaultValue = "1") Long userId,
+            @RequestHeader("Authorization") String authorization,
             @Valid @RequestBody SubmitAttemptRequestDTO request
     ) {
+        Long userId = identityService.requireUser(authorization).id();
         AttemptResultResponseDTO result = quizAssessmentService.submitAttempt(userId, request);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
@@ -80,9 +83,10 @@ public class QuizAssessmentController {
     @Operation(summary = "Xem kết quả bài thi chi tiết", description = "Lấy thông tin lượt thi đã thực hiện kèm danh sách câu trả lời và đáp án đúng")
     @GetMapping("/attempts/{id}")
     public ResponseEntity<ApiResponse> getAttemptResult(
-            @RequestParam(defaultValue = "1") Long userId,
+            @RequestHeader("Authorization") String authorization,
             @PathVariable("id") Long attemptId
     ) {
+        Long userId = identityService.requireUser(authorization).id();
         AttemptResultResponseDTO result = quizAssessmentService.getAttemptResult(userId, attemptId);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
