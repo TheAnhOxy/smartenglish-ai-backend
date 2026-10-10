@@ -18,16 +18,20 @@ camelCase toàn bộ để Mobile/Admin FE không cần sửa.
 import logging
 import math
 from typing import Optional, List
-from fastapi import APIRouter, Query, Path, HTTPException, status
+from fastapi import APIRouter, Depends, Query, Path, HTTPException, status
 from pydantic import BaseModel, Field
 
 from database import execute_query
 from agents.scenario_generator_agent import scenario_generator_agent
+from middleware.auth_middleware import require_admin_role
 
 logger = logging.getLogger(__name__)
 
 # Hai prefix để tương thích với dual-mapping của Java
-router = APIRouter(tags=["Admin Speaking Scenario Management"])
+router = APIRouter(
+    tags=["Admin Speaking Scenario Management"],
+    dependencies=[Depends(require_admin_role)],
+)
 
 
 # ---------------------------------------------------------------------------

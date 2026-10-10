@@ -12,13 +12,14 @@ Tất cả API URL cũ và schema giữ nguyên 100% — Mobile không cần s�
 import logging
 import math
 from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, Query, HTTPException, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Query, HTTPException, status
+from pydantic import BaseModel, Field
 
 from database import execute_query
 from agents.pronunciation_agent import pronunciation_agent
 from agents.roleplay_agent import roleplay_agent
 import services.redis_service as redis_svc
+from middleware.auth_middleware import CurrentIdentity, get_current_identity
 
 logger = logging.getLogger(__name__)
 
@@ -26,18 +27,17 @@ router = APIRouter(prefix="/ai-practice/speaking", tags=["Speaking & AI Roleplay
 
 
 class PronunciationEvaluateRequest(BaseModel):
-    sessionType: Optional[str] = "SINGLE_WORD"
-    targetText: str
-    targetIpa: Optional[str] = None
-    audioBase64: Optional[str] = None
+    sessionType: Optional[str] = Field(default="SINGLE_WORD", max_length=32)
+    targetText: str = Field(min_length=1, max_length=2000)
+    targetIpa: Optional[str] = Field(default=None, max_length=4000)
+    audioBase64: Optional[str] = Field(default=None, max_length=20_000_000)
 
 
 class RoleplayChatRequest(BaseModel):
-    scenarioId: int
-    userMessage: str
-    userText: Optional[str] = None
-    history: Optional[List[Dict[str, Any]]] = []
-    isPremium: Optional[bool] = False
+    scenarioId: int = Field(gt=0)
+    userMessage: str = Field(min_length=1, max_length=4000)
+    userText: Optional[str] = Field(default=None, max_length=4000)
+    history: List[Dict[str, Any]] = Field(default_factory=list, max_length=20)
 
 
 # ---------------------------------------------------------------------------
@@ -45,15 +45,15 @@ class RoleplayChatRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 @router.post("/pronunciation/evaluate", status_code=status.HTTP_201_CREATED)
-async def evaluate_pronunciation(request: PronunciationEvaluateRequest, userId: int = Query(1)):
-    logger.info(f"🎙️ [Pronunciation] userId={userId} target='{request.targetText}' type={request.sessionType}")
+async def evaluate_pronunciation(request: PronunciationEvaluateRequest, identity: CurrentIdentity = Depends(get_current_identity)):
+    logger.info("[Pronunciation] userId=%s type=%s", identity.user_id, request.sessionType)
 
     result = await pronunciation_agent.evaluate(
         target_text=request.targetText,
         target_ipa=request.targetIpa,
         audio_base64=request.audioBase64,
         session_type=request.sessionType or "SINGLE_WORD",
-        user_id=userId
+        user_id=identity.user_id
     )
 
     return {
@@ -69,7 +69,7 @@ async def evaluate_pronunciation(request: PronunciationEvaluateRequest, userId: 
 
 @router.get("/pronunciation/history")
 def get_pronunciation_history(
-    userId: int = Query(1),
+    identity: CurrentIdentity = Depends(get_current_identity),
     limit: int = Query(10, ge=1, le=50),
     page: int = Query(0, ge=0)
 ):
@@ -86,13 +86,13 @@ def get_pronunciation_history(
         ORDER BY created_at DESC
         LIMIT %s OFFSET %s;
         """,
-        (userId, limit, offset),
+        (identity.user_id, limit, offset),
         fetch_all=True
     ) or []
 
     count_row = execute_query(
         "SELECT COUNT(*) as total FROM ai_practice.pronunciation_sessions WHERE user_id = %s;",
-        (userId,),
+        (identity.user_id,),
         fetch_one=True
     )
     total = count_row["total"] if count_row else 0
@@ -133,7 +133,10 @@ def get_pronunciation_history(
 # ---------------------------------------------------------------------------
 
 @router.get("/roleplay/scenarios")
-def get_roleplay_scenarios(cefrLevel: Optional[str] = None):
+def get_roleplay_scenarios(
+    cefrLevel: Optional[str] = Query(default=None, pattern="^(A1|A2|B1|B2|C1|C2)$"),
+    identity: CurrentIdentity = Depends(get_current_identity),
+):
     query = """
         SELECT *
         FROM ai_practice.roleplay_scenarios
@@ -171,22 +174,6 @@ def get_roleplay_scenarios(cefrLevel: Optional[str] = None):
         for row in rows
     ]
 
-    if not scenarios:
-        scenarios = [
-            {
-                "id": 1, "aiPersona": "Lễ tân khách sạn (Mr. David)",
-                "openingLine": "Good afternoon, welcome to Grand Hotel! How can I assist you today?",
-                "systemPrompt": "You are a polite hotel receptionist. Help the user check-in.",
-                "cefrLevel": "B1", "isPremium": False, "category": "Travel & Hospitality"
-            },
-            {
-                "id": 2, "aiPersona": "Nhà tuyển dụng (Ms. Sarah)",
-                "openingLine": "Hello, thank you for coming to this interview. Could you introduce yourself?",
-                "systemPrompt": "You are a professional HR interviewer.",
-                "cefrLevel": "B2", "isPremium": True, "category": "Career & Professional"
-            }
-        ]
-
     return {
         "status": 200,
         "message": "Lấy danh sách kịch bản AI Roleplay thành công",
@@ -199,15 +186,15 @@ def get_roleplay_scenarios(cefrLevel: Optional[str] = None):
 # ---------------------------------------------------------------------------
 
 @router.post("/roleplay/chat")
-async def chat_roleplay_turn(request: RoleplayChatRequest, userId: int = Query(1)):
-    logger.info(f"🎭 [Roleplay] scenarioId={request.scenarioId} userId={userId}")
+async def chat_roleplay_turn(request: RoleplayChatRequest, identity: CurrentIdentity = Depends(get_current_identity)):
+    logger.info("[Roleplay] scenarioId=%s userId=%s", request.scenarioId, identity.user_id)
 
     try:
         result = await roleplay_agent.chat_turn(
             scenario_id=request.scenarioId,
             user_message=request.userMessage,
-            user_id=userId,
-            is_premium=bool(request.isPremium),
+            user_id=identity.user_id,
+            is_premium=identity.is_premium,
             history=request.history or [],
             user_text=request.userText
         )
@@ -226,19 +213,19 @@ async def chat_roleplay_turn(request: RoleplayChatRequest, userId: int = Query(1
 # ---------------------------------------------------------------------------
 
 @router.get("/roleplay/quota")
-async def get_roleplay_quota(userId: int = Query(1), isPremium: bool = Query(False)):
-    used = await redis_svc.get_daily_chats(userId)
-    limit = 9999 if isPremium else 20
-    remaining = 9999 if isPremium else max(0, limit - used)
+async def get_roleplay_quota(identity: CurrentIdentity = Depends(get_current_identity)):
+    used = await redis_svc.get_daily_chats(identity.user_id)
+    limit = 9999 if identity.is_premium else 20
+    remaining = 9999 if identity.is_premium else max(0, limit - used)
 
     return {
         "status": 200,
         "message": "Lấy thông tin hạn mức luyện nói thành công",
         "data": {
-            "userId": userId,
+            "userId": identity.user_id,
             "dailyLimit": limit,
             "usedDailyChats": used,
             "remainingDailyChats": remaining,
-            "isPremium": isPremium
+            "isPremium": identity.is_premium
         }
     }

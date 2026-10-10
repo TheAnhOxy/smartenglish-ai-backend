@@ -9,12 +9,17 @@ if os.path.exists(parent_env):
 
 class Config:
     PORT: int = int(os.getenv("PORT", os.getenv("SERVER_PORT", "8084")))
-    GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "AQ.Ab8RN6K4bxDrTUPJ9zn0IwptPzorMhalGMBFhboVxwr3dj6TLg")
+    GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+    JWT_SECRET: str = os.getenv("JWT_SECRET", "")
+    CORS_ALLOWED_ORIGINS: str = os.getenv(
+        "CORS_ALLOWED_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:19006",
+    )
     DB_HOST: str = os.getenv("DB_HOST", "ep-long-base-b3dzhceu-pooler.c-4.ap-southeast-1.aws.neon.tech")
     DB_PORT: int = int(os.getenv("DB_PORT", "5432"))
     DB_NAME: str = os.getenv("DB_NAME", "ai-practice-service")
     DB_USER: str = os.getenv("DB_USER", "neondb_owner")
-    DB_PASSWORD: str = os.getenv("DB_PASSWORD", "npg_FGroDAhm0P5J")
+    DB_PASSWORD: str = os.getenv("DB_PASSWORD", "")
     DB_SCHEMA: str = os.getenv("DB_SCHEMA", "ai_practice")
 
     # Redis — hỗ trợ cả REDIS_URL và SPRING_DATA_REDIS_HOST (khi chạy trong Docker)
@@ -32,4 +37,9 @@ class Config:
     ]
 
 config = Config()
+
+if not config.JWT_SECRET:
+    raise RuntimeError("JWT_SECRET is required")
+if not config.DB_PASSWORD:
+    raise RuntimeError("DB_PASSWORD is required")
 

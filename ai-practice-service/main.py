@@ -87,7 +87,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[origin.strip() for origin in config.CORS_ALLOWED_ORIGINS.split(",") if origin.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -160,11 +160,6 @@ app.include_router(chat.router)
 app.include_router(speaking.router)
 app.include_router(admin_scenarios.router)
 
-# Direct access with /api/v1 prefix (bypass Gateway)
-app.include_router(image_scan.router, prefix="/api/v1")
-app.include_router(chat.router, prefix="/api/v1")
-app.include_router(speaking.router, prefix="/api/v1")
-app.include_router(admin_scenarios.router, prefix="/api/v1")
 
 
 # ---------------------------------------------------------------------------
