@@ -11,25 +11,86 @@ import lombok.*;
 @Builder
 public class NotificationUserSetting {
     @Id
+    @Column(name = "user_id")
     private Long userId; // Khóa chính 1-1 với auth.users
 
-    private Boolean studyReminder; // Bật/Tắt nhắc nhở học tập
+    @Column(name = "notification_enabled")
+    @Builder.Default
+    private Boolean notificationEnabled = true;
 
-    private Short preferredHour; // Khung giờ mong muốn nhận nhắc nhở
+    @Column(name = "in_app_enabled")
+    @Builder.Default
+    private Boolean inAppEnabled = true;
 
-    private Short aiDetectedHour; // Khung giờ vàng AI phát hiện thói quen học
+    @Column(name = "web_enabled")
+    @Builder.Default
+    private Boolean webEnabled = true;
 
-    private Boolean streakAlert; // Cảnh báo nguy cơ đứt chuỗi streak
+    @Column(name = "push_enabled")
+    @Builder.Default
+    private Boolean pushEnabled = true;
 
-    private Boolean leaderboardNotify; // Thông báo biến động giải đấu
+    @Column(name = "email_enabled")
+    @Builder.Default
+    private Boolean emailEnabled = true;
 
-    private Boolean weeklySummary; // Báo cáo tổng kết tuần
+    @Column(name = "sound_enabled")
+    @Builder.Default
+    private Boolean soundEnabled = true;
 
-    private Boolean newContentNotify; // Thông báo khi có học liệu mới
+    @Column(name = "vibration_enabled")
+    @Builder.Default
+    private Boolean vibrationEnabled = true;
 
-    private Boolean achievementNotify; // Thông báo khi đạt thành tích mới
+    @Column(name = "timezone", length = 50)
+    @Builder.Default
+    private String timezone = "Asia/Ho_Chi_Minh";
 
-    private Short quietHoursStart; // Giờ bắt đầu chế độ yên tĩnh không làm phiền
+    @Column(name = "locale", length = 10)
+    @Builder.Default
+    private String locale = "vi-VN";
 
-    private Short quietHoursEnd; // Giờ kết thúc chế độ yên tĩnh
+    @Column(name = "study_reminder")
+    @Builder.Default
+    private Boolean studyReminder = true;
+
+    @Column(name = "preferred_hour")
+    private Short preferredHour;
+
+    @Column(name = "ai_detected_hour")
+    private Short aiDetectedHour;
+
+    @Column(name = "streak_alert")
+    @Builder.Default
+    private Boolean streakAlert = true;
+
+    @Column(name = "leaderboard_notify")
+    @Builder.Default
+    private Boolean leaderboardNotify = true;
+
+    @Column(name = "weekly_summary")
+    @Builder.Default
+    private Boolean weeklySummary = true;
+
+    @Column(name = "new_content_notify")
+    @Builder.Default
+    private Boolean newContentNotify = true;
+
+    @Column(name = "achievement_notify")
+    @Builder.Default
+    private Boolean achievementNotify = true;
+
+    @Column(name = "social_notify")
+    @Builder.Default
+    private Boolean socialNotify = true;
+
+    @Column(name = "marketing_notify")
+    @Builder.Default
+    private Boolean marketingNotify = false;
+
+    @Column(name = "quiet_hours_start")
+    private Short quietHoursStart; // Ví dụ: 22 (22:00)
+
+    @Column(name = "quiet_hours_end")
+    private Short quietHoursEnd;   // Ví dụ: 7 (07:00)
 }

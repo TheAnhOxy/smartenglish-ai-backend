@@ -40,7 +40,8 @@ public class UserActivityLog {
     @Builder.Default
     private String status = "SUCCESS"; // SUCCESS, FAILED
 
-    @Column(columnDefinition = "TEXT")
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "metadata", columnDefinition = "jsonb")
     private String metadata; // JSON dữ liệu chi tiết
 
     @CreationTimestamp

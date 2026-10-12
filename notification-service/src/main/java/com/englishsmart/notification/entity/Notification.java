@@ -47,7 +47,8 @@ public class Notification {
     @Column(name = "sender_avatar", columnDefinition = "TEXT")
     private String senderAvatar;
 
-    @Column(columnDefinition = "TEXT")
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "metadata", columnDefinition = "jsonb")
     private String metadata; // JSON chuỗi dữ liệu phụ trợ
 
     @Column(name = "is_read", nullable = false)

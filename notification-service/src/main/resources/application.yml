@@ -8,9 +8,9 @@ spring:
     active: dev
 
   datasource:
-    url: jdbc:postgresql://ep-long-base-b3dzhceu-pooler.c-4.ap-southeast-1.aws.neon.tech/notification_db?sslmode=require&channel_binding=require
-    username: neondb_owner
-    password: npg_FGroDAhm0P5J
+    url: ${SPRING_DATASOURCE_URL:${DATABASE_URL:jdbc:postgresql://ep-long-base-b3dzhceu-pooler.c-4.ap-southeast-1.aws.neon.tech/notification_db?sslmode=require&channel_binding=require}}
+    username: ${SPRING_DATASOURCE_USERNAME:${DATABASE_USERNAME:neondb_owner}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${DATABASE_PASSWORD:npg_FGroDAhm0P5J}}
     driver-class-name: org.postgresql.Driver
 
   jpa:
@@ -21,6 +21,13 @@ spring:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
         default_schema: notification
+
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:${REDIS_HOST:localhost}}
+      port: ${SPRING_DATA_REDIS_PORT:${REDIS_PORT:6379}}
+      password: ${SPRING_DATA_REDIS_PASSWORD:${REDIS_PASSWORD:}}
+      timeout: 2000ms
 
   # Mail Configuration (Hỗ trợ SMTP / Gmail / SendGrid / Amazon SES)
   mail:
@@ -49,14 +56,17 @@ spring:
         core-size: 5
         max-size: 20
 
-  # Cấu hình Flyway Migration tự động chạy khi khởi động notification-service
+  # Cấu hình Flyway Migration an toàn (Tắt clean tự động)
   flyway:
     enabled: true
     baseline-on-migrate: true
-    clean-disabled: false
-    clean-on-validation-error: true
+    clean-disabled: true
+    clean-on-validation-error: false
     schemas: notification
     locations: classpath:db/migration
+
+jwt:
+  secret: ${JWT_SECRET:SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
 
 openapi:
   service:
