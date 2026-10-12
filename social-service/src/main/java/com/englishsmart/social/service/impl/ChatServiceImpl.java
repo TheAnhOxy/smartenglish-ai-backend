@@ -32,19 +32,22 @@ public class ChatServiceImpl implements ChatService {
     private final SimpMessagingTemplate messagingTemplate;
     private final MongoTemplate mongoTemplate;
     private final org.modelmapper.ModelMapper modelMapper;
+    private final com.englishsmart.social.client.NotificationProducerClient notificationProducerClient;
 
     public ChatServiceImpl(
             ChatConversationRepository conversationRepository,
             ChatMessageRepository messageRepository,
             @org.springframework.context.annotation.Lazy SimpMessagingTemplate messagingTemplate,
             MongoTemplate mongoTemplate,
-            org.modelmapper.ModelMapper modelMapper
+            org.modelmapper.ModelMapper modelMapper,
+            com.englishsmart.social.client.NotificationProducerClient notificationProducerClient
     ) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.messagingTemplate = messagingTemplate;
         this.mongoTemplate = mongoTemplate;
         this.modelMapper = modelMapper;
+        this.notificationProducerClient = notificationProducerClient;
     }
 
     @Override
@@ -310,6 +313,11 @@ public class ChatServiceImpl implements ChatService {
                         userEvent.put("message", savedMessage);
                         log.info("Dispatching NEW_MESSAGE to /topic/user/{} for convId {}", memberIdLong, conversationId);
                         messagingTemplate.convertAndSend("/topic/user/" + memberIdLong, userEvent);
+
+                        // Phát sự kiện Tin nhắn mới sang notification-service (In-app + Mobile Push)
+                        if (notificationProducerClient != null) {
+                            notificationProducerClient.sendChatMessage(memberIdLong, req.getSenderName(), preview, conversationId);
+                        }
                     }
                 }
             }

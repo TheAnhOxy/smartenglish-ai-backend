@@ -53,6 +53,7 @@ public class AuthServiceImpl implements AuthService {
     private final JwtProvider jwtProvider;
     private final ObjectMapper objectMapper;
     private final ModelMapper modelMapper;
+    private final com.smartenglish.auth.client.NotificationProducerClient notificationProducerClient;
 
     @Override
     @Transactional
@@ -70,6 +71,9 @@ public class AuthServiceImpl implements AuthService {
 
         User user = userAuthConverter.toEntity(request);
         user = userRepository.save(user);
+
+        // Phát sự kiện Chào mừng học viên mới sang notification-service (Async)
+        notificationProducerClient.sendAuthWelcome(user.getId(), user.getEmail(), user.getDisplayName());
 
         return buildAuthTokenResponse(user);
     }

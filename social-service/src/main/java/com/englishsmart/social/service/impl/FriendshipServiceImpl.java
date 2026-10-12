@@ -28,6 +28,7 @@ public class FriendshipServiceImpl implements FriendshipService {
     private final ChatService chatService;
     private final SimpMessagingTemplate messagingTemplate;
     private final ModelMapper modelMapper;
+    private final com.englishsmart.social.client.NotificationProducerClient notificationProducerClient;
 
     @Override
     public List<Friendship> getFriends(Long userId) {
@@ -73,8 +74,11 @@ public class FriendshipServiceImpl implements FriendshipService {
             event.put("type", "FRIEND_REQUEST_RECEIVED");
             event.put("request", saved);
             messagingTemplate.convertAndSend("/topic/user/" + saved.getAddresseeId(), event);
+
+            // Phát sự kiện Lời mời kết bạn sang notification-service (In-app + Mobile Push)
+            notificationProducerClient.sendFriendRequest(saved.getAddresseeId(), saved.getRequesterName());
         } catch (Exception e) {
-            log.warn("Không thể gửi WS notification FRIEND_REQUEST_RECEIVED: {}", e.getMessage());
+            log.warn("Không thể gửi notification FRIEND_REQUEST_RECEIVED: {}", e.getMessage());
         }
 
         return saved;
@@ -120,6 +124,9 @@ public class FriendshipServiceImpl implements FriendshipService {
                 eventForAddressee.put("friendAvatar", saved.getRequesterAvatar());
                 eventForAddressee.put("conversation", conv);
                 messagingTemplate.convertAndSend("/topic/user/" + saved.getAddresseeId(), eventForAddressee);
+
+                // Phát sự kiện Chấp nhận kết bạn sang notification-service (In-app + Mobile Push)
+                notificationProducerClient.sendFriendAccepted(saved.getRequesterId(), saved.getAddresseeName());
             } catch (Exception e) {
                 log.warn("Không thể tự động tạo conversation hoặc gửi WS notification: {}", e.getMessage());
             }
