@@ -20,6 +20,7 @@ public interface ChatService {
     );
     ChatConversation createGroupConversation(CreateConversationRequest req);
     List<ChatMessage> getMessages(String conversationId);
+    List<ChatMessage> getMessages(String conversationId, int page, int size, java.time.Instant before);
     ChatMessage sendMessage(String conversationId, SendMessageRequest req);
     ChatMessage upsertReaction(String conversationId, String messageId, Long userId, String reactionType);
     ChatMessage recallMessage(String conversationId, String messageId, Long userId);
