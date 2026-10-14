@@ -44,6 +44,9 @@ class NotificationE2ETest {
     private NotificationTemplateRepository templateRepository;
 
     @Mock
+    private UserActivityLogRepository activityLogRepository;
+
+    @Mock
     private ChannelDeliveryWorker inAppWorker;
 
     @Mock
@@ -70,6 +73,7 @@ class NotificationE2ETest {
                 notificationRepository,
                 userSettingRepository,
                 templateRepository,
+                activityLogRepository,
                 objectMapper,
                 modelMapper
         );

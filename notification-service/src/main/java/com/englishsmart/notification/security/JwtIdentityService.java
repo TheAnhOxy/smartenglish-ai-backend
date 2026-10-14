@@ -75,6 +75,10 @@ public class JwtIdentityService {
                 mockId = 8L;
                 mockRole = "TEACHER";
                 mockName = "Thầy Vũ Đức Thắng";
+            } else if (token.contains("-43") || token.contains("43")) {
+                mockId = 43L;
+                mockRole = "TEACHER";
+                mockName = "Thầy Nguyễn Tuấn Anh";
             } else if (token.contains("teacher") || token.contains("-2")) {
                 mockId = 2L;
                 mockRole = "TEACHER";

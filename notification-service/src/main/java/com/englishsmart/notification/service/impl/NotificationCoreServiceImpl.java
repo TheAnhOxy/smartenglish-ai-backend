@@ -34,6 +34,7 @@ public class NotificationCoreServiceImpl implements NotificationCoreService {
     private final NotificationRepository notificationRepository;
     private final NotificationUserSettingRepository userSettingRepository;
     private final NotificationTemplateRepository templateRepository;
+    private final UserActivityLogRepository activityLogRepository;
     private final ObjectMapper objectMapper;
     private final ModelMapper modelMapper;
 
@@ -108,6 +109,22 @@ public class NotificationCoreServiceImpl implements NotificationCoreService {
                 .build();
 
         event = eventRepository.save(event);
+
+        // 3.1. Tự động ghi nhận UserActivityLog cho chính người dùng nhận thông báo
+        try {
+            UserActivityLog activity = UserActivityLog.builder()
+                    .userId(intent.getRecipientId())
+                    .activityType(intent.getNotificationType() != null ? intent.getNotificationType().toUpperCase() : "GENERAL")
+                    .title(title)
+                    .description(body)
+                    .status("SUCCESS")
+                    .metadata(payloadJson)
+                    .build();
+            activityLogRepository.save(activity);
+            log.info("Đã tự động lưu UserActivityLog cho User {}: {}", intent.getRecipientId(), title);
+        } catch (Exception ex) {
+            log.warn("Không thể lưu UserActivityLog cho User {}: {}", intent.getRecipientId(), ex.getMessage());
+        }
 
         // 4. Lấy cài đặt kênh của User
         NotificationUserSetting userSetting = userSettingRepository.findByUserId(intent.getRecipientId())
