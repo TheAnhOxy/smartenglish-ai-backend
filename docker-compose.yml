@@ -177,6 +177,13 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - SEPAY_MERCHANT_ID=${SEPAY_MERCHANT_ID}
+      - SEPAY_API_TOKEN=${SEPAY_API_TOKEN}
+      - SEPAY_WEBHOOK_TOKEN=${SEPAY_WEBHOOK_TOKEN}
+      - SEPAY_BANK_CODE=${SEPAY_BANK_CODE}
+      - SEPAY_ACCOUNT_NUMBER=${SEPAY_ACCOUNT_NUMBER}
+      - SEPAY_ACCOUNT_NAME=${SEPAY_ACCOUNT_NAME}
+      - APP_SERVICES_NOTIFICATION_URL=http://smartenglish-notification-service:8086
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
@@ -195,6 +202,10 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - SPRING_MAIL_HOST=smtp.gmail.com
+      - SPRING_MAIL_PORT=587
+      - SPRING_MAIL_USERNAME=${SPRING_MAIL_USERNAME}
+      - SPRING_MAIL_PASSWORD=${SPRING_MAIL_PASSWORD}
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka

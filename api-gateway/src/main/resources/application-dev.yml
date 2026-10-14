@@ -74,7 +74,7 @@ spring:
         - id: content-service
           uri: ${CONTENT_SERVICE_URL:http://localhost:8082}
           predicates:
-            - Path=/api/v1/content/**, /content/**, /api/content/**, /admin/upload, /admin/upload/**, /api/admin/upload/**, /admin/words, /admin/words/**, /api/admin/words, /api/admin/words/**, /admin/topics/**, /api/admin/topics/**, /admin/courses, /admin/courses/**, /api/admin/courses/**, /admin/lessons, /admin/lessons/**, /api/admin/lessons/**, /admin/reading-passages, /admin/reading-passages/**, /api/admin/reading-passages/**, /admin/listening-lessons, /admin/listening-lessons/**, /api/admin/listening-lessons/**, /admin/readings/**, /api/admin/readings/**, /admin/listenings/**, /api/admin/listenings/**, /admin/phrases/**, /api/admin/phrases/**, /admin/pronunciation-lessons, /admin/pronunciation-lessons/**, /api/admin/pronunciation-lessons/**, /admin/grammar-lessons, /admin/grammar-lessons/**, /api/admin/grammar-lessons/**, /admin/ai, /admin/ai/**, /api/admin/ai/**
+            - Path=/api/v1/content/**, /content/**, /api/content/**, /admin/upload, /admin/upload/**, /api/admin/upload/**, /admin/words, /admin/words/**, /api/admin/words, /api/admin/words/**, /admin/topics/**, /api/admin/topics/**, /admin/courses, /admin/courses/**, /api/admin/courses/**, /admin/lessons, /admin/lessons/**, /api/admin/lessons/**, /admin/reading-passages, /admin/reading-passages/**, /api/admin/reading-passages/**, /admin/listening-lessons, /admin/listening-lessons/**, /api/admin/listening-lessons/**, /admin/readings/**, /api/admin/readings/**, /admin/listenings/**, /api/admin/listenings/**, /admin/phrases/**, /api/admin/phrases/**, /admin/pronunciation-lessons, /admin/pronunciation-lessons/**, /api/admin/pronunciation-lessons/**, /admin/grammar-lessons, /admin/grammar-lessons/**, /api/admin/grammar-lessons/**, /admin/exams, /admin/exams/**, /api/admin/exams/**, /admin/ai, /admin/ai/**, /api/admin/ai/**
           filters:
             - RewritePath=/api/v1/(?<segment>.*), /${segment}
             - RewritePath=/api/(?<segment>.*), /${segment}
@@ -102,7 +102,7 @@ spring:
         - id: payment-service
           uri: ${PAYMENT_SERVICE_URL:http://localhost:8085}
           predicates:
-            - Path=/api/v1/payment/**, /payment/**, /payments/**, /api/payment/**, /admin/revenue, /admin/revenue/**, /api/admin/revenue/**, /admin/orders, /admin/orders/**, /api/admin/orders/**, /admin/transactions, /admin/transactions/**, /api/admin/transactions/**, /admin/plans, /admin/plans/**, /api/admin/plans/**, /admin/coupons, /admin/coupons/**, /api/admin/coupons/**
+            - Path=/api/v1/payment/**, /payment/**, /payments/**, /api/payment/**, /admin/revenue, /admin/revenue/**, /api/admin/revenue/**, /admin/orders, /admin/orders/**, /api/admin/orders/**, /admin/transactions, /admin/transactions/**, /api/admin/transactions/**, /admin/plans, /admin/plans/**, /api/admin/plans/**, /admin/coupons, /admin/coupons/**, /api/admin/coupons/**, /admin/sepay/**, /admin/sepay-transactions, /admin/sepay-transactions/**
           filters:
             - RewritePath=/api/v1/(?<segment>.*), /${segment}
             - RewritePath=/api/(?<segment>.*), /${segment}
