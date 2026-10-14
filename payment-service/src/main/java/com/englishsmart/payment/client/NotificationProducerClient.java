@@ -27,19 +27,25 @@ public class NotificationProducerClient {
             .connectTimeout(Duration.ofSeconds(3))
             .build();
 
-    @Value("${app.services.notification.url:http://localhost:8086}")
+    @Value("${app.services.notification.url:${APP_SERVICES_NOTIFICATION_URL:http://smartenglish-notification-service:8086}}")
     private String notificationServiceUrl;
 
     @Value("${app.internal.secret:SmartEnglishInternalSecretKey2026}")
     private String internalSecret;
 
-    public void sendPaymentReceipt(Long userId, String planName, BigDecimal amount, String invoiceNo, String billingCycle) {
+    public void sendPaymentReceipt(Long userId, String userEmail, String customerName, String planName, BigDecimal amount, String invoiceNo, String billingCycle, String gateway) {
         String formattedAmount = amount != null ? NumberFormat.getInstance(new Locale("vi", "VN")).format(amount) : "0";
         Map<String, Object> payload = new HashMap<>();
         payload.put("planName", planName != null ? planName : "Gói Premium");
         payload.put("amount", formattedAmount);
         payload.put("invoiceNo", invoiceNo != null ? invoiceNo : ("INV-" + System.currentTimeMillis()));
+        payload.put("orderId", invoiceNo != null ? invoiceNo : ("INV-" + System.currentTimeMillis()));
         payload.put("billingCycle", billingCycle != null ? billingCycle : "MONTHLY");
+        payload.put("userEmail", userEmail != null ? userEmail : "");
+        payload.put("email", userEmail != null ? userEmail : "");
+        payload.put("recipientEmail", userEmail != null ? userEmail : "");
+        payload.put("customerName", customerName != null ? customerName : "Quý khách hàng");
+        payload.put("gateway", gateway != null ? gateway : "VietQR Napas 24/7 (SePay)");
 
         Map<String, Object> intent = new HashMap<>();
         intent.put("eventId", "evt-pay-" + invoiceNo);
@@ -50,12 +56,17 @@ public class NotificationProducerClient {
         intent.put("title", "Biên lai thanh toán thành công gói " + planName);
         intent.put("body", "Bạn đã thanh toán thành công " + formattedAmount + " VNĐ cho gói " + planName + ". Mã hóa đơn: " + invoiceNo);
         intent.put("payload", payload);
-        intent.put("targetLink", "/transactions");
+        intent.put("recipientEmail", userEmail != null ? userEmail : "");
+        intent.put("targetLink", "/app/giao-dich");
         intent.put("channels", List.of("IN_APP", "WEB", "PUSH", "EMAIL"));
         intent.put("priority", "HIGH");
         intent.put("isMandatory", true);
 
         dispatchAsync(intent);
+    }
+
+    public void sendPaymentReceipt(Long userId, String planName, BigDecimal amount, String invoiceNo, String billingCycle) {
+        sendPaymentReceipt(userId, null, null, planName, amount, invoiceNo, billingCycle, "VietQR Napas 24/7 (SePay)");
     }
 
     public void sendRenewalCancelled(Long userId, String planName, OffsetDateTime expiryDate) {

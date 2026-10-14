@@ -17,8 +17,11 @@ import com.englishsmart.payment.exception.InvalidDataException;
 import com.englishsmart.payment.exception.ResourceNotFoundException;
 import com.englishsmart.payment.repository.CouponRepository;
 import com.englishsmart.payment.repository.OrderRepository;
+import com.englishsmart.payment.client.NotificationProducerClient;
 import com.englishsmart.payment.repository.SubscriptionPlanRepository;
 import com.englishsmart.payment.repository.SubscriptionRepository;
+import com.englishsmart.payment.repository.InvoiceRepository;
+import com.englishsmart.payment.service.SepayQrService;
 import com.englishsmart.payment.service.SubscriptionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,8 +45,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final SubscriptionRepository subscriptionRepository;
     private final SubscriptionPlanRepository subscriptionPlanRepository;
     private final OrderRepository orderRepository;
+    private final InvoiceRepository invoiceRepository;
     private final CouponRepository couponRepository;
     private final ModelMapper modelMapper;
+    private final SepayQrService sepayQrService;
+    private final NotificationProducerClient notificationProducerClient;
 
     // ─── Cache constants ──────────────────────────────────────────────────────
     private static final String CACHE_PLANS_ACTIVE     = "subscription_plans";
@@ -129,7 +135,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         long activeCoupons = couponRepository.countByValidUntilAfterOrValidUntilIsNull(now);
 
         return AdminPremiumStatsDTO.builder()
-                .monthlyRevenue(currentMonthRevenue != null && currentMonthRevenue.compareTo(BigDecimal.ZERO) > 0 ? currentMonthRevenue : BigDecimal.valueOf(7870000))
+                .monthlyRevenue(currentMonthRevenue != null ? currentMonthRevenue : BigDecimal.ZERO)
                 .revenueDelta(Math.round(revenueDelta * 10.0) / 10.0)
                 .activeSubscribers(activeSubs > 0 ? activeSubs : 3L)
                 .studentSubscribers(Math.max(1L, (long) (Math.max(activeSubs, 3L) * 0.65)))
@@ -269,39 +275,26 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             throw new InvalidDataException("Không thể hạ gói khi kỳ thanh toán hiện tại chưa kết thúc");
         }
 
-        subscription.setPlanId(request.getPlanId());
-        subscription.setStatus(SubscriptionStatus.ACTIVE);
-        subscription.setStore(SubscriptionStore.STRIPE);
-        subscription.setStoreSubscriptionId("SUB_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
-        subscription.setCurrentPeriodStart(OffsetDateTime.now());
-        subscription.setCancelAtPeriodEnd(false);
-        subscription.setCancelledAt(null);
-        subscription.setCancelReason(null);
-
-        if ("YEARLY".equalsIgnoreCase(request.getBillingCycle())) {
-            subscription.setCurrentPeriodEnd(OffsetDateTime.now().plusYears(1));
-        } else {
-            subscription.setCurrentPeriodEnd(OffsetDateTime.now().plusMonths(1));
-        }
-
-        Subscription saved = subscriptionRepository.save(subscription);
-        log.info("User {} successfully subscribed to planId {}", userId, request.getPlanId());
-
         // Khởi tạo đơn hàng & thông tin hóa đơn lưu trữ thực tế
         SubscriptionPlan matchedPlan = null;
-        List<SubscriptionPlan> allPlans = subscriptionPlanRepository.findByIsActiveTrueOrderBySortOrderAsc();
-        if (!allPlans.isEmpty() && request.getPlanId() != null) {
-            int idx = request.getPlanId() - 1;
-            List<SubscriptionPlan> teacherPlans = allPlans.stream()
-                    .filter(p -> "TEACHER".equals(p.getTargetType()))
-                    .collect(Collectors.toList());
-            List<SubscriptionPlan> studentPlans = allPlans.stream()
-                    .filter(p -> "STUDENT".equals(p.getTargetType()))
-                    .collect(Collectors.toList());
-            if (!teacherPlans.isEmpty() && idx < teacherPlans.size()) {
-                matchedPlan = teacherPlans.get(idx);
-            } else if (!studentPlans.isEmpty() && idx < studentPlans.size()) {
-                matchedPlan = studentPlans.get(idx);
+        if (request.getPlanCode() != null && !request.getPlanCode().trim().isEmpty()) {
+            matchedPlan = subscriptionPlanRepository.findById(request.getPlanCode().trim()).orElse(null);
+        }
+        if (matchedPlan == null) {
+            List<SubscriptionPlan> allPlans = subscriptionPlanRepository.findByIsActiveTrueOrderBySortOrderAsc();
+            if (!allPlans.isEmpty() && request.getPlanId() != null) {
+                int idx = request.getPlanId() - 1;
+                List<SubscriptionPlan> teacherPlans = allPlans.stream()
+                        .filter(p -> "TEACHER".equals(p.getTargetType()))
+                        .collect(Collectors.toList());
+                List<SubscriptionPlan> studentPlans = allPlans.stream()
+                        .filter(p -> "STUDENT".equals(p.getTargetType()))
+                        .collect(Collectors.toList());
+                if (!teacherPlans.isEmpty() && idx < teacherPlans.size()) {
+                    matchedPlan = teacherPlans.get(idx);
+                } else if (!studentPlans.isEmpty() && idx < studentPlans.size()) {
+                    matchedPlan = studentPlans.get(idx);
+                }
             }
         }
 
@@ -322,12 +315,16 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             originalPrice = isYearly ? BigDecimal.valueOf(9990000) : BigDecimal.valueOf(999000);
         } else if (isYearly) {
             originalPrice = BigDecimal.valueOf(3990000);
+        } else if (request.getPlanId() != null && request.getPlanId() == 2) {
+            originalPrice = BigDecimal.valueOf(20000);
         }
 
-        PaymentGateway gateway = PaymentGateway.STRIPE;
+        PaymentGateway gateway = PaymentGateway.SEPAY;
         if (request.getPaymentMethod() != null) {
             String pm = request.getPaymentMethod().toUpperCase();
-            if (pm.contains("VNPAY")) gateway = PaymentGateway.VNPAY;
+            if (pm.contains("SEPAY") || pm.contains("VIETQR")) gateway = PaymentGateway.SEPAY;
+            else if (pm.contains("STRIPE")) gateway = PaymentGateway.STRIPE;
+            else if (pm.contains("VNPAY")) gateway = PaymentGateway.VNPAY;
             else if (pm.contains("MOMO")) gateway = PaymentGateway.MOMO;
             else if (pm.contains("BANK")) gateway = PaymentGateway.BANK_TRANSFER;
             else if (pm.contains("ZALO")) gateway = PaymentGateway.ZALOPAY;
@@ -351,6 +348,117 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         if (request.getCustomerEmail() != null && !request.getCustomerEmail().isBlank()) meta.put("customerEmail", request.getCustomerEmail());
         if (request.getCustomerPhone() != null && !request.getCustomerPhone().isBlank()) meta.put("customerPhone", request.getCustomerPhone());
 
+        if (gateway == PaymentGateway.SEPAY) {
+            // Kiểm tra chống spam đơn hàng PENDING khi người dùng tắt mở modal nhiều lần
+            List<Order> userOrders = orderRepository.findByUserIdOrderByCreatedAtDesc(userId);
+            OffsetDateTime now = OffsetDateTime.now();
+            Optional<Order> existingPendingOpt = userOrders.stream()
+                    .filter(o -> o.getStatus() == OrderStatus.PENDING)
+                    .filter(o -> {
+                        OffsetDateTime exp = o.getExpiresAt();
+                        if (exp == null && o.getCreatedAt() != null) {
+                            exp = o.getCreatedAt().plusMinutes(10);
+                        }
+                        return exp != null && exp.isAfter(now);
+                    })
+                    .findFirst();
+
+            if (existingPendingOpt.isPresent()) {
+                Order existingOrder = existingPendingOpt.get();
+                // Nếu cùng số tiền / cùng gói: Tái sử dụng đơn hàng cũ, không tạo đơn rác mới
+                if (existingOrder.getAmountFinal() != null && existingOrder.getAmountFinal().compareTo(originalPrice) == 0) {
+                    log.info("Tái sử dụng đơn hàng PENDING còn hiệu lực cho User {}: Mã đơn={}, Hết hạn lúc={}",
+                            userId, existingOrder.getOrderCode(), existingOrder.getExpiresAt());
+                    SubscriptionStatusResponseDTO response = mapToStatusResponse(subscription);
+                    AdminOrderDTO orderDto = mapOrderToAdminDto(existingOrder);
+                    orderDto.setOrderCode(existingOrder.getOrderCode());
+                    orderDto.setQrUrl(existingOrder.getQrUrl());
+                    OffsetDateTime effectiveExp = existingOrder.getExpiresAt() != null ? existingOrder.getExpiresAt() : existingOrder.getCreatedAt().plusMinutes(10);
+                    orderDto.setExpiresAt(effectiveExp);
+                    orderDto.setStatus("pending");
+                    response.setLatestOrder(orderDto);
+                    return response;
+                } else {
+                    // Người dùng đổi sang gói khác: Đánh dấu hủy đơn cũ
+                    existingOrder.setStatus(OrderStatus.CANCELLED);
+                    if (existingOrder.getMetadata() == null) existingOrder.setMetadata(new HashMap<>());
+                    existingOrder.getMetadata().put("cancelReason", "Người dùng đổi sang gói khác");
+                    orderRepository.save(existingOrder);
+                    log.info("Hủy đơn hàng PENDING cũ {} do người dùng đổi sang gói khác", existingOrder.getOrderCode());
+                }
+            }
+
+            // Tự động dọn dẹp các đơn PENDING cũ đã quá 10 phút sang CANCELLED
+            userOrders.stream()
+                    .filter(o -> o.getStatus() == OrderStatus.PENDING)
+                    .filter(o -> {
+                        OffsetDateTime exp = o.getExpiresAt() != null ? o.getExpiresAt() : (o.getCreatedAt() != null ? o.getCreatedAt().plusMinutes(10) : null);
+                        return exp == null || !exp.isAfter(now);
+                    })
+                    .forEach(expiredOrder -> {
+                        expiredOrder.setStatus(OrderStatus.CANCELLED);
+                        if (expiredOrder.getMetadata() == null) expiredOrder.setMetadata(new HashMap<>());
+                        expiredOrder.getMetadata().put("cancelReason", "Đã hết hạn thanh toán sau 10 phút");
+                        orderRepository.save(expiredOrder);
+                        log.info("Tự động hủy đơn hàng PENDING quá hạn: {}", expiredOrder.getOrderCode());
+                    });
+
+            long tempId = System.currentTimeMillis() % 100000;
+            String orderCode = sepayQrService.generateOrderCode(tempId);
+            String qrUrl = sepayQrService.generateDynamicQrUrl(orderCode, originalPrice);
+            // Chuẩn hóa thời gian tồn tại của mã QR tức thời là 10 phút
+            OffsetDateTime expiresAt = OffsetDateTime.now().plusMinutes(10);
+
+            Order order = Order.builder()
+                    .userId(userId)
+                    .amountOriginal(originalPrice)
+                    .discountAmount(BigDecimal.ZERO)
+                    .amountFinal(originalPrice)
+                    .gateway(gateway)
+                    .status(OrderStatus.PENDING)
+                    .orderCode(orderCode)
+                    .qrUrl(qrUrl)
+                    .expiresAt(expiresAt)
+                    .invoiceNumber(invoiceNo)
+                    .customerName(request.getCustomerName())
+                    .customerEmail(request.getCustomerEmail())
+                    .customerPhone(request.getCustomerPhone())
+                    .courseName(planName)
+                    .metadata(meta)
+                    .createdAt(OffsetDateTime.now())
+                    .build();
+            Order savedOrder = orderRepository.save(order);
+
+            SubscriptionStatusResponseDTO response = mapToStatusResponse(subscription);
+            AdminOrderDTO orderDto = mapOrderToAdminDto(savedOrder);
+            orderDto.setOrderCode(orderCode);
+            orderDto.setQrUrl(qrUrl);
+            orderDto.setExpiresAt(expiresAt);
+            orderDto.setStatus("pending");
+            response.setLatestOrder(orderDto);
+            log.info("User {} khởi tạo đơn thanh toán SePay: Mã={}, Tiền={} VNĐ", userId, orderCode, originalPrice);
+            return response;
+        }
+
+        // Logic dự phòng cho Stripe/giả lập kích hoạt ngay lập tức
+        subscription.setPlanId(request.getPlanId());
+        subscription.setStatus(SubscriptionStatus.ACTIVE);
+        subscription.setStore(SubscriptionStore.STRIPE);
+        subscription.setStoreSubscriptionId("SUB_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        subscription.setCurrentPeriodStart(OffsetDateTime.now());
+        subscription.setCancelAtPeriodEnd(false);
+        subscription.setCancelledAt(null);
+        subscription.setCancelReason(null);
+
+        if (isYearly) {
+            subscription.setCurrentPeriodEnd(OffsetDateTime.now().plusYears(1));
+        } else {
+            subscription.setCurrentPeriodEnd(OffsetDateTime.now().plusMonths(1));
+        }
+
+        Subscription saved = subscriptionRepository.save(subscription);
+        log.info("User {} successfully subscribed to planId {}", userId, request.getPlanId());
+
         Order order = Order.builder()
                 .userId(userId)
                 .amountOriginal(originalPrice)
@@ -364,6 +472,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .createdAt(OffsetDateTime.now())
                 .build();
         Order savedOrder = orderRepository.save(order);
+        try {
+            activateSubscriptionForOrder(savedOrder);
+        } catch (Exception ex) {
+            log.warn("Lỗi kích hoạt quyền lợi gói hoặc gửi thông báo: {}", ex.getMessage());
+        }
 
         SubscriptionStatusResponseDTO response = mapToStatusResponse(saved);
         response.setLatestOrder(mapOrderToAdminDto(savedOrder));
@@ -524,10 +637,10 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             String rawPlan = String.valueOf(ord.getMetadata().get("plan"));
             if (rawPlan.contains("YEARLY")) {
                 pKey = "premium_yearly";
-                pName = "Gói Premium Năm (Tiết kiệm 30%)";
+                pName = "Gói Premium Năm";
             } else if (rawPlan.contains("LIFETIME")) {
                 pKey = "lifetime";
-                pName = "Gói Trọn Đời (Lifetime VIP)";
+                pName = "Gói Trọn Đời";
             } else if (rawPlan.contains("PRO") || rawPlan.contains("TEACHER")) {
                 pKey = "teacher_pro";
                 pName = "Gói Giảng Viên Pro";
@@ -543,9 +656,15 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         String st = "completed";
         if (ord.getStatus() != null) {
             if (ord.getStatus() == OrderStatus.REFUNDED) st = "refunded";
-            else if (ord.getStatus() == OrderStatus.FAILED || ord.getStatus() == OrderStatus.CANCELLED) st = "failed";
-            else if (ord.getStatus() == OrderStatus.PENDING || ord.getStatus() == OrderStatus.PROCESSING) st = "pending";
-            else st = "completed";
+            else if (ord.getStatus() == OrderStatus.FAILED) st = "failed";
+            else if (ord.getStatus() == OrderStatus.CANCELLED) st = "cancelled";
+            else if (ord.getStatus() == OrderStatus.PENDING || ord.getStatus() == OrderStatus.PROCESSING) {
+                if (ord.getExpiresAt() != null && ord.getExpiresAt().isBefore(OffsetDateTime.now())) {
+                    st = "expired";
+                } else {
+                    st = "pending";
+                }
+            } else st = "completed";
         }
         dto.setStatus(st);
 
@@ -562,12 +681,21 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         dto.setPaymentMethod(payMethod);
         dto.setGatewayTxnId(ord.getGatewayTxnId() != null ? ord.getGatewayTxnId() : invoice);
 
-        // Thông tin hoàn tiền
+        // Thông tin hoàn tiền & lý do hủy
         String reason = ord.getRefundReason();
         if (reason == null && ("refunded".equals(st) || "pending".equals(st) || "refund_requested".equals(st))) {
             reason = "Khách hàng gửi yêu cầu hoàn tiền trong thời hạn 7 ngày cam kết hoàn phí.";
         }
         dto.setRefundReason(reason);
+
+        String cancelReason = null;
+        if (ord.getMetadata() != null && ord.getMetadata().containsKey("cancelReason")) {
+            cancelReason = String.valueOf(ord.getMetadata().get("cancelReason"));
+        } else if ("cancelled".equals(st)) {
+            cancelReason = "Đã hủy do có gói đã thành công";
+        }
+        dto.setCancelReason(cancelReason);
+
         dto.setRefundAmount(finalAmt);
         dto.setRefundPercent(100);
 
@@ -584,6 +712,33 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 "gateway=" + gwName + "\n" +
                 "status=" + ord.getStatus();
         dto.setWebhookLog(webhookLog);
+
+        if (ord.getOrderCode() != null && !ord.getOrderCode().isBlank()) {
+            dto.setOrderCode(ord.getOrderCode());
+        }
+        dto.setQrUrl(ord.getQrUrl());
+        dto.setExpiresAt(ord.getExpiresAt());
+        dto.setCourseName(ord.getCourseName());
+
+        // Trích xuất metadata hoàn tiền & thông tin cơ quan phục vụ hoàn ứng
+        if (ord.getMetadata() != null) {
+            Map<String, Object> meta = ord.getMetadata();
+            if (meta.get("refundBankName") != null) dto.setRefundBankName(String.valueOf(meta.get("refundBankName")));
+            if (meta.get("refundAccountNumber") != null) dto.setRefundAccountNumber(String.valueOf(meta.get("refundAccountNumber")));
+            if (meta.get("refundAccountHolderName") != null) dto.setRefundAccountHolderName(String.valueOf(meta.get("refundAccountHolderName")));
+            if (meta.get("refundStatus") != null) dto.setRefundStatus(String.valueOf(meta.get("refundStatus")));
+            if (meta.get("companyName") != null) dto.setCompanyName(String.valueOf(meta.get("companyName")));
+        }
+        if (dto.getRefundStatus() == null) {
+            if (ord.getStatus() == OrderStatus.REFUNDED) dto.setRefundStatus("APPROVED");
+            else if (ord.getStatus() == OrderStatus.PROCESSING && ord.getRefundReason() != null) dto.setRefundStatus("PENDING_REVIEW");
+            else dto.setRefundStatus("NONE");
+        }
+        dto.setCustomerTaxCode(ord.getCustomerTaxCode());
+        dto.setCustomerAddress(ord.getCustomerAddress());
+        if (dto.getCompanyName() == null && ord.getCustomerName() != null) {
+            dto.setCompanyName(ord.getCustomerName());
+        }
 
         return dto;
     }
@@ -835,7 +990,123 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         ord.setStatus(OrderStatus.REFUNDED);
         ord.setRefundedAt(OffsetDateTime.now());
         ord.setRefundReason(reason != null && !reason.trim().isEmpty() ? reason.trim() : "Hoàn tiền theo phê duyệt của Quản trị viên");
+        if (ord.getMetadata() == null) {
+            ord.setMetadata(new HashMap<>());
+        }
+        ord.getMetadata().put("refundStatus", "APPROVED");
         Order saved = orderRepository.save(ord);
+
+        // Thu hồi quyền Pro/Premium của user (hạ cấp subscription về Free/Cancelled)
+        if (saved.getUserId() != null) {
+            subscriptionRepository.findByUserId(saved.getUserId()).ifPresent(sub -> {
+                sub.setPlanId(1);
+                sub.setStatus(SubscriptionStatus.CANCELLED);
+                sub.setCancelAtPeriodEnd(true);
+                sub.setCancelledAt(OffsetDateTime.now());
+                sub.setCancelReason("Hoàn tiền đơn hàng #" + saved.getId());
+                sub.setCurrentPeriodEnd(OffsetDateTime.now());
+                subscriptionRepository.save(sub);
+                log.info("Đã thu hồi gói trả phí của User {} sau khi hoàn tiền đơn #{}", saved.getUserId(), saved.getId());
+            });
+        }
+
+        return mapOrderToAdminDto(saved);
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_REVENUE_STATS, allEntries = true),
+            @CacheEvict(value = CACHE_ADMIN_ORDERS, allEntries = true)
+    })
+    public AdminOrderDTO rejectRefund(Long orderId, String reason) {
+        Order ord = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng với ID: " + orderId));
+        ord.setStatus(OrderStatus.SUCCESS);
+        if (ord.getMetadata() == null) {
+            ord.setMetadata(new HashMap<>());
+        }
+        ord.getMetadata().put("refundStatus", "REJECTED");
+        ord.getMetadata().put("refundRejectReason", reason != null && !reason.trim().isEmpty() ? reason.trim() : "Không đáp ứng đủ điều kiện hoàn tiền theo quy chế sử dụng");
+        Order saved = orderRepository.save(ord);
+        log.info("Admin đã từ chối yêu cầu hoàn tiền đơn #{}: Lý do={}", orderId, reason);
+        return mapOrderToAdminDto(saved);
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_ADMIN_ORDERS, allEntries = true)
+    })
+    public AdminOrderDTO requestRefund(Long orderId, Long userId, String reason, String bankName, String accountNumber, String accountHolderName) {
+        Order ord = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng với ID: " + orderId));
+
+        if (userId != null && !userId.equals(ord.getUserId())) {
+            throw new InvalidDataException("Bạn không có quyền yêu cầu hoàn tiền cho đơn hàng này");
+        }
+
+        if (ord.getStatus() == OrderStatus.REFUNDED) {
+            throw new InvalidDataException("Đơn hàng này đã được hoàn tiền trước đó");
+        }
+
+        // Kiểm tra thời gian mua (chính sách trong vòng 7 ngày)
+        if (ord.getCreatedAt() != null && ord.getCreatedAt().plusDays(7).isBefore(OffsetDateTime.now())) {
+            throw new InvalidDataException("Đã quá thời hạn 7 ngày cam kết hoàn tiền kể từ ngày thanh toán thành công");
+        }
+
+        ord.setStatus(OrderStatus.PROCESSING); // Chờ Admin kiểm tra đối soát
+        ord.setRefundReason(reason != null && !reason.trim().isEmpty() ? reason.trim() : "Khách hàng yêu cầu hoàn tiền trong thời hạn 7 ngày");
+
+        if (ord.getMetadata() == null) {
+            ord.setMetadata(new HashMap<>());
+        }
+        ord.getMetadata().put("refundStatus", "PENDING_REVIEW");
+        ord.getMetadata().put("refundRequestedAt", OffsetDateTime.now().toString());
+        if (bankName != null && !bankName.isBlank()) ord.getMetadata().put("refundBankName", bankName.trim());
+        if (accountNumber != null && !accountNumber.isBlank()) ord.getMetadata().put("refundAccountNumber", accountNumber.trim());
+        if (accountHolderName != null && !accountHolderName.isBlank()) ord.getMetadata().put("refundAccountHolderName", accountHolderName.trim().toUpperCase());
+
+        Order saved = orderRepository.save(ord);
+        log.info("Khách hàng {} gửi yêu cầu hoàn tiền cho đơn #{}: Lý do={}, Ngân hàng={}", ord.getUserId(), orderId, reason, bankName);
+        return mapOrderToAdminDto(saved);
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "invoice_detail_order", allEntries = true),
+            @CacheEvict(value = "invoice_detail_num", allEntries = true)
+    })
+    public AdminOrderDTO updateInvoiceInfo(Long orderId, Long userId, String customerTaxCode, String companyName, String customerAddress, String customerEmail) {
+        Order ord = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng với ID: " + orderId));
+
+        if (userId != null && !userId.equals(ord.getUserId())) {
+            throw new InvalidDataException("Bạn không có quyền chỉnh sửa thông tin hóa đơn của đơn hàng này");
+        }
+
+        if (customerTaxCode != null && !customerTaxCode.isBlank()) ord.setCustomerTaxCode(customerTaxCode.trim());
+        if (customerAddress != null && !customerAddress.isBlank()) ord.setCustomerAddress(customerAddress.trim());
+        if (customerEmail != null && !customerEmail.isBlank()) ord.setCustomerEmail(customerEmail.trim());
+
+        if (companyName != null && !companyName.isBlank()) {
+            if (ord.getMetadata() == null) ord.setMetadata(new HashMap<>());
+            ord.getMetadata().put("companyName", companyName.trim());
+            ord.setCustomerName(companyName.trim());
+        }
+
+        Order saved = orderRepository.save(ord);
+
+        // Đồng bộ sang bảng Invoices nếu có bản ghi Invoice tương ứng
+        invoiceRepository.findByOrderId(saved.getId()).ifPresent(inv -> {
+            if (customerTaxCode != null && !customerTaxCode.isBlank()) inv.setCustomerTaxCode(customerTaxCode.trim());
+            if (customerAddress != null && !customerAddress.isBlank()) inv.setCustomerAddress(customerAddress.trim());
+            if (customerEmail != null && !customerEmail.isBlank()) inv.setCustomerEmail(customerEmail.trim());
+            if (companyName != null && !companyName.isBlank()) inv.setCustomerName(companyName.trim());
+            invoiceRepository.save(inv);
+            log.info("Đã đồng bộ thông tin hoàn ứng vào Hóa đơn #{}: MST={}, Đơn vị={}", inv.getInvoiceNumber(), customerTaxCode, companyName);
+        });
 
         return mapOrderToAdminDto(saved);
     }
@@ -865,10 +1136,36 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public List<AdminOrderDTO> getUserOrders(Long userId) {
-        return orderRepository.findByUserIdOrderByCreatedAtDesc(userId)
-                .stream()
+        List<Order> orders = orderRepository.findByUserIdOrderByCreatedAtDesc(userId);
+        OffsetDateTime now = OffsetDateTime.now();
+
+        // Kiểm tra xem người dùng đã có gói nào SUCCESS hoặc subscription ACTIVE chưa:
+        boolean hasActiveOrCompleted = orders.stream()
+                .anyMatch(ord -> ord.getStatus() == OrderStatus.SUCCESS);
+        if (!hasActiveOrCompleted) {
+            hasActiveOrCompleted = subscriptionRepository.findByUserId(userId)
+                    .map(sub -> sub.getStatus() == SubscriptionStatus.ACTIVE)
+                    .orElse(false);
+        }
+
+        for (Order o : orders) {
+            if (o.getStatus() == OrderStatus.PENDING) {
+                if (hasActiveOrCompleted) {
+                    o.setStatus(OrderStatus.CANCELLED);
+                    if (o.getMetadata() == null) o.setMetadata(new HashMap<>());
+                    o.getMetadata().put("cancelReason", "Đã hủy do có gói đã thành công");
+                    orderRepository.save(o);
+                } else if (o.getExpiresAt() != null && o.getExpiresAt().isBefore(now)) {
+                    o.setStatus(OrderStatus.CANCELLED);
+                    if (o.getMetadata() == null) o.setMetadata(new HashMap<>());
+                    o.getMetadata().put("cancelReason", "Hết hạn thanh toán (quá 15 phút)");
+                    orderRepository.save(o);
+                }
+            }
+        }
+        return orders.stream()
                 .map(this::mapOrderToAdminDto)
                 .collect(Collectors.toList());
     }
@@ -960,5 +1257,104 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         if (amount == 199000) return "Một trăm chín mươi chín nghìn đồng chẵn";
         if (amount == 1990000) return "Một triệu chín trăm chín mươi nghìn đồng chẵn";
         return String.format("%,d Việt Nam Đồng", amount).replace(',', '.');
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_REVENUE_STATS, allEntries = true),
+            @CacheEvict(value = CACHE_REVENUE_MONTHLY, allEntries = true),
+            @CacheEvict(value = CACHE_ADMIN_ORDERS, allEntries = true),
+            @CacheEvict(value = CACHE_PREMIUM_STATS, allEntries = true),
+            @CacheEvict(value = CACHE_PLANS_ACTIVE, allEntries = true)
+    })
+    public void activateSubscriptionForOrder(Order order) {
+        if (order == null || order.getUserId() == null) {
+            log.warn("activateSubscriptionForOrder: order hoặc userId null");
+            return;
+        }
+
+        Long userId = order.getUserId();
+        Subscription subscription = subscriptionRepository.findByUserId(userId)
+                .orElseGet(() -> Subscription.builder().userId(userId).build());
+
+        // Đọc planId và billingCycle từ metadata của order
+        Integer planId = 2; // Default Gói Pro
+        String planName = "Gói Giảng Viên Pro";
+        String billingCycle = "MONTHLY";
+
+        if (order.getMetadata() != null) {
+            if (order.getMetadata().containsKey("planId")) {
+                try {
+                    planId = Integer.parseInt(String.valueOf(order.getMetadata().get("planId")));
+                } catch (Exception ignored) {}
+            }
+            if (order.getMetadata().containsKey("planName")) {
+                planName = String.valueOf(order.getMetadata().get("planName"));
+            }
+            if (order.getMetadata().containsKey("billingCycle")) {
+                billingCycle = String.valueOf(order.getMetadata().get("billingCycle"));
+            }
+        }
+
+        boolean isYearly = "YEARLY".equalsIgnoreCase(billingCycle);
+
+        subscription.setPlanId(planId);
+        subscription.setStatus(SubscriptionStatus.ACTIVE);
+        subscription.setStore(SubscriptionStore.SEPAY);
+        subscription.setStoreSubscriptionId(order.getOrderCode() != null ? order.getOrderCode() : "SUB_SEPAY_" + order.getId());
+        subscription.setCurrentPeriodStart(OffsetDateTime.now());
+        subscription.setCancelAtPeriodEnd(false);
+        subscription.setCancelledAt(null);
+        subscription.setCancelReason(null);
+
+        if (isYearly) {
+            subscription.setCurrentPeriodEnd(OffsetDateTime.now().plusYears(1));
+        } else {
+            subscription.setCurrentPeriodEnd(OffsetDateTime.now().plusMonths(1));
+        }
+
+        Subscription saved = subscriptionRepository.save(subscription);
+        log.info("Đã kích hoạt gói VIP thành công cho User {}: PlanId={}, Thời hạn đến {}",
+                userId, planId, saved.getCurrentPeriodEnd());
+
+        // Tự động hủy các đơn PENDING cũ còn lại của người dùng này để tránh quét lại nhầm
+        try {
+            List<Order> otherPending = orderRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                    .filter(o -> o.getStatus() == OrderStatus.PENDING && !o.getId().equals(order.getId()))
+                    .collect(Collectors.toList());
+            for (Order po : otherPending) {
+                po.setStatus(OrderStatus.CANCELLED);
+                if (po.getMetadata() == null) po.setMetadata(new HashMap<>());
+                po.getMetadata().put("cancelReason", "Đã kích hoạt gói bằng giao dịch " + order.getOrderCode());
+                orderRepository.save(po);
+            }
+            if (!otherPending.isEmpty()) {
+                log.info("Đã tự động hủy {} đơn PENDING cũ của User {} do đã kích hoạt gói thành công", otherPending.size(), userId);
+            }
+        } catch (Exception ex) {
+            log.warn("Lỗi dọn dẹp đơn PENDING cũ cho User {}: {}", userId, ex.getMessage());
+        }
+
+        // Phát thông báo Realtime & Email qua NotificationProducerClient
+        try {
+            String cEmail = order.getCustomerEmail();
+            String cName = order.getCustomerName();
+            String gwName = order.getGateway() != null ? order.getGateway().name() : "SEPAY";
+            
+            notificationProducerClient.sendPaymentReceipt(
+                    userId,
+                    cEmail,
+                    cName,
+                    planName,
+                    order.getAmountFinal(),
+                    order.getInvoiceNumber() != null ? order.getInvoiceNumber() : order.getOrderCode(),
+                    billingCycle,
+                    gwName
+            );
+            log.info("Đã gửi thông báo biên lai thanh toán cho User {} (Email: {})", userId, cEmail);
+        } catch (Exception ex) {
+            log.warn("Lỗi gửi thông báo thanh toán cho User {}: {}", userId, ex.getMessage());
+        }
     }
 }

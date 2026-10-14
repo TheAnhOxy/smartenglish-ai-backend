@@ -1,6 +1,9 @@
 package com.englishsmart.payment.controller;
 
+import com.englishsmart.payment.dto.request.AdminRefundRequestDTO;
 import com.englishsmart.payment.dto.request.SubscribeRequestDTO;
+import com.englishsmart.payment.dto.request.UpdateInvoiceInfoRequestDTO;
+import com.englishsmart.payment.dto.request.UserRefundRequestDTO;
 import com.englishsmart.payment.dto.response.AdminOrderDTO;
 import com.englishsmart.payment.dto.response.AdminPremiumStatsDTO;
 import com.englishsmart.payment.dto.response.AdminRevenueStatsDTO;
@@ -240,9 +243,9 @@ public class SubscriptionPlanController {
     @PostMapping({"/admin/orders/{id}/refund", "/admin/transactions/{id}/refund", "/payment/admin/orders/{id}/refund"})
     public ResponseEntity<ApiResponse> refundOrder(
             @PathVariable Long id,
-            @RequestBody(required = false) Map<String, String> body
+            @Valid @RequestBody(required = false) AdminRefundRequestDTO body
     ) {
-        String reason = body != null ? body.get("reason") : null;
+        String reason = body != null ? body.getReason() : null;
         AdminOrderDTO refunded = subscriptionService.refundOrder(id, reason);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
@@ -255,12 +258,52 @@ public class SubscriptionPlanController {
     @PostMapping({"/admin/transactions/{id}/reject-refund", "/payment/admin/orders/{id}/reject-refund"})
     public ResponseEntity<ApiResponse> rejectRefundOrder(
             @PathVariable Long id,
-            @RequestBody(required = false) Map<String, String> body
+            @Valid @RequestBody(required = false) AdminRefundRequestDTO body
     ) {
+        String reason = body != null ? body.getReason() : null;
+        AdminOrderDTO rejected = subscriptionService.rejectRefund(id, reason);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
                 .message("Đã từ chối yêu cầu hoàn tiền")
-                .data(Map.of("id", id, "status", "rejected"))
+                .data(rejected)
+                .build());
+    }
+
+    @Operation(summary = "Người dùng gửi yêu cầu hoàn tiền", description = "Học viên hoặc giáo viên gửi yêu cầu hoàn tiền trong 7 ngày")
+    @PostMapping({"/payment/orders/{id}/request-refund", "/payment/user/orders/{id}/request-refund", "/user/orders/{id}/request-refund"})
+    public ResponseEntity<ApiResponse> requestRefund(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long userId,
+            @Valid @RequestBody UserRefundRequestDTO body
+    ) {
+        String reason = body != null ? body.getReason() : null;
+        String bankName = body != null ? body.getBankName() : null;
+        String accountNumber = body != null ? body.getAccountNumber() : null;
+        String accountHolderName = body != null ? body.getAccountHolderName() : null;
+        AdminOrderDTO order = subscriptionService.requestRefund(id, userId, reason, bankName, accountNumber, accountHolderName);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã gửi yêu cầu hoàn tiền thành công. Quản trị viên sẽ đối soát và xử lý trong 24-48 giờ.")
+                .data(order)
+                .build());
+    }
+
+    @Operation(summary = "Cập nhật thông tin xuất hóa đơn cơ quan", description = "Cập nhật MST, Tên cơ quan/trường học, Địa chỉ phục vụ hoàn ứng")
+    @PutMapping({"/payment/orders/{id}/invoice-info", "/payment/user/orders/{id}/invoice-info", "/user/orders/{id}/invoice-info"})
+    public ResponseEntity<ApiResponse> updateInvoiceInfo(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long userId,
+            @Valid @RequestBody UpdateInvoiceInfoRequestDTO body
+    ) {
+        String customerTaxCode = body != null ? body.getCustomerTaxCode() : null;
+        String companyName = body != null ? body.getCompanyName() : null;
+        String customerAddress = body != null ? body.getCustomerAddress() : null;
+        String customerEmail = body != null ? body.getCustomerEmail() : null;
+        AdminOrderDTO order = subscriptionService.updateInvoiceInfo(id, userId, customerTaxCode, companyName, customerAddress, customerEmail);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Cập nhật thông tin xuất hóa đơn hoàn ứng thành công")
+                .data(order)
                 .build());
     }
 
