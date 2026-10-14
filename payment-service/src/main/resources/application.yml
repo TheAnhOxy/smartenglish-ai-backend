@@ -43,6 +43,25 @@ openapi:
     title: Payment Service API
     version: 1.0.0
 
+app:
+  services:
+    notification:
+      url: ${APP_SERVICES_NOTIFICATION_URL:http://localhost:8086}
+  internal:
+    secret: ${INTERNAL_SECRET:SmartEnglishInternalSecretKey2026}
+
+
+sepay:
+  account-number: ${SEPAY_ACCOUNT_NUMBER:0963684871}
+  bank-code: ${SEPAY_BANK_CODE:MB}
+  account-name: ${SEPAY_ACCOUNT_NAME:NGUYEN TUAN ANH}
+  merchant-id: ${SEPAY_MERCHANT_ID:}
+  api-token: ${SEPAY_API_TOKEN:}
+  webhook-token: ${SEPAY_WEBHOOK_TOKEN:SmartEnglishSepayWebhook2026}
+  qr-template: ${SEPAY_QR_TEMPLATE:compact}
+  qr-base-url: ${SEPAY_QR_BASE_URL:https://qr.sepay.vn/img}
+
+
 logging:
   level:
     root: INFO

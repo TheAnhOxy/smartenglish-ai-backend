@@ -123,17 +123,29 @@ public class ChatController {
     }
 
     @GetMapping("/{conversationId}/messages")
-    @Operation(summary = "Lấy danh sách tin nhắn của cuộc trò chuyện")
+    @Operation(summary = "Lấy danh sách tin nhắn của cuộc trò chuyện (Hỗ trợ phân trang & con trỏ thời gian)")
     public ResponseEntity<Map<String, Object>> getMessages(
             @PathVariable String conversationId,
             @RequestParam(value = "userId", required = false) Long userIdParam,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "50") int size,
+            @RequestParam(value = "before", required = false) String beforeStr,
             @RequestHeader(value = "Authorization", required = false) String authorization) {
         Long userId = resolveUserId(userIdParam, authorization);
         requireMember(conversationId, userId);
-        List<ChatMessage> messages = chatService.getMessages(conversationId);
+
+        java.time.Instant before = null;
+        if (beforeStr != null && !beforeStr.isBlank()) {
+            try {
+                before = java.time.Instant.parse(beforeStr);
+            } catch (Exception ignored) {}
+        }
+
+        List<ChatMessage> messages = chatService.getMessages(conversationId, page, size, before);
         Map<String, Object> res = new HashMap<>();
         res.put("status", "SUCCESS");
         res.put("data", messages);
+        res.put("hasMore", size > 0 && messages.size() >= size);
         return ResponseEntity.ok(res);
     }
 

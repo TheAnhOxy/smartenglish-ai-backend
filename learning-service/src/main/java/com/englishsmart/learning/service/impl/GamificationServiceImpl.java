@@ -31,6 +31,7 @@ public class GamificationServiceImpl implements GamificationService {
     private final UserStatRepository userStatRepository;
     private final BadgeDefinitionRepository badgeDefinitionRepository;
     private final UserBadgeRepository userBadgeRepository;
+    private final com.englishsmart.learning.client.NotificationProducerClient notificationProducerClient;
 
     @Override
     @Transactional
@@ -142,11 +143,25 @@ public class GamificationServiceImpl implements GamificationService {
         long currentXp = stat.getXpTotal() != null ? stat.getXpTotal() : 350L;
         int currentGems = stat.getGems() != null ? stat.getGems() : 85;
 
-        stat.setXpTotal(currentXp + 50);
+        long newXp = currentXp + 50;
+        stat.setXpTotal(newXp);
         stat.setGems(currentGems + 10);
         userStatRepository.save(stat);
 
         log.info("User {} claimed daily quest reward! New XP: {}, New Gems: {}", userId, stat.getXpTotal(), stat.getGems());
+
+        // Phát sự kiện Hoàn thành mục tiêu học tập & Thăng cấp sang notification-service (Async)
+        try {
+            int oldLevel = (int) Math.floor(Math.sqrt(currentXp / 100.0)) + 1;
+            int newLevel = (int) Math.floor(Math.sqrt(newXp / 100.0)) + 1;
+            if (newLevel > oldLevel) {
+                notificationProducerClient.sendLevelUp(userId, newLevel, newXp);
+            }
+            notificationProducerClient.sendDailyGoalAchieved(userId, 50);
+        } catch (Exception e) {
+            log.warn("Lỗi phát notification quest reward: {}", e.getMessage());
+        }
+
         return getDashboard(userId);
     }
 

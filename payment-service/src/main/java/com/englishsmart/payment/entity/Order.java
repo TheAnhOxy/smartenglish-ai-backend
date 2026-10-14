@@ -59,6 +59,33 @@ public class Order {
     @Column(columnDefinition = "TEXT")
     private String paymentUrl; // Đường dẫn thanh toán đơn hàng
 
+    @Column(name = "order_code", length = 50, unique = true)
+    private String orderCode; // Mã đơn hàng ngắn gọn làm cú pháp chuyển khoản VietQR (VD: KH2610051747)
+
+    @Column(name = "qr_url", columnDefinition = "TEXT")
+    private String qrUrl; // Đường dẫn ảnh VietQR động của SePay
+
+    @Column(name = "expires_at")
+    private OffsetDateTime expiresAt; // Thời hạn thanh toán (mặc định 48 giờ)
+
+    @Column(name = "customer_name", length = 150)
+    private String customerName; // Họ tên học viên / người mua
+
+    @Column(name = "customer_email", length = 150)
+    private String customerEmail; // Email kích hoạt / nhận HĐĐT
+
+    @Column(name = "customer_phone", length = 30)
+    private String customerPhone; // Số điện thoại
+
+    @Column(name = "customer_address", columnDefinition = "TEXT")
+    private String customerAddress; // Địa chỉ học viên
+
+    @Column(name = "customer_tax_code", length = 30)
+    private String customerTaxCode; // Mã số thuế (B2B)
+
+    @Column(name = "course_name", length = 255)
+    private String courseName; // Tên khóa học / gói đào tạo đăng ký
+
     @Column(length = 50, unique = true)
     private String invoiceNumber; // Mã số hóa đơn tài chính
 

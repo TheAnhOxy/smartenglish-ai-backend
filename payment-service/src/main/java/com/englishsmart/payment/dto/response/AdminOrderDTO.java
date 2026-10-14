@@ -37,7 +37,18 @@ public class AdminOrderDTO implements Serializable {
     private Integer courseProgress;
     private Integer purchaseAgeDays;
     private String supportTicket;
+    private String courseName;
+    private String qrUrl;
+    private OffsetDateTime expiresAt;
     private String webhookLog;
     private BigDecimal refundAmount;
     private Integer refundPercent;
+    private String refundBankName;
+    private String refundAccountNumber;
+    private String refundAccountHolderName;
+    private String refundStatus;
+    private String customerTaxCode;
+    private String customerAddress;
+    private String companyName;
+    private String cancelReason;
 }

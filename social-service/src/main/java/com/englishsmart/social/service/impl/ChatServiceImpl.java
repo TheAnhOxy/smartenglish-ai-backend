@@ -32,19 +32,22 @@ public class ChatServiceImpl implements ChatService {
     private final SimpMessagingTemplate messagingTemplate;
     private final MongoTemplate mongoTemplate;
     private final org.modelmapper.ModelMapper modelMapper;
+    private final com.englishsmart.social.client.NotificationProducerClient notificationProducerClient;
 
     public ChatServiceImpl(
             ChatConversationRepository conversationRepository,
             ChatMessageRepository messageRepository,
             @org.springframework.context.annotation.Lazy SimpMessagingTemplate messagingTemplate,
             MongoTemplate mongoTemplate,
-            org.modelmapper.ModelMapper modelMapper
+            org.modelmapper.ModelMapper modelMapper,
+            com.englishsmart.social.client.NotificationProducerClient notificationProducerClient
     ) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.messagingTemplate = messagingTemplate;
         this.mongoTemplate = mongoTemplate;
         this.modelMapper = modelMapper;
+        this.notificationProducerClient = notificationProducerClient;
     }
 
     @Override
@@ -256,7 +259,27 @@ public class ChatServiceImpl implements ChatService {
 
     @Override
     public List<ChatMessage> getMessages(String conversationId) {
-        return messageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId);
+        return getMessages(conversationId, 0, 50, null);
+    }
+
+    @Override
+    public List<ChatMessage> getMessages(String conversationId, int page, int size, Instant before) {
+        if (size <= 0) {
+            return messageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId);
+        }
+        List<ChatMessage> messages;
+        if (before != null) {
+            messages = new ArrayList<>(messageRepository.findByConversationIdAndCreatedAtBeforeOrderByCreatedAtDesc(
+                    conversationId, before, org.springframework.data.domain.PageRequest.of(0, size)));
+        } else {
+            org.springframework.data.domain.Page<ChatMessage> pageResult = messageRepository.findByConversationId(
+                    conversationId, org.springframework.data.domain.PageRequest.of(
+                            Math.max(0, page), size, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "createdAt")));
+            messages = new ArrayList<>(pageResult.getContent());
+        }
+        // Đảo ngược lại theo thứ tự thời gian tăng dần (cũ ở trên, mới ở dưới) để UI hiển thị từ trên xuống dưới
+        Collections.reverse(messages);
+        return messages;
     }
 
     @Override
@@ -310,6 +333,11 @@ public class ChatServiceImpl implements ChatService {
                         userEvent.put("message", savedMessage);
                         log.info("Dispatching NEW_MESSAGE to /topic/user/{} for convId {}", memberIdLong, conversationId);
                         messagingTemplate.convertAndSend("/topic/user/" + memberIdLong, userEvent);
+
+                        // Phát sự kiện Tin nhắn mới sang notification-service (In-app + Mobile Push)
+                        if (notificationProducerClient != null) {
+                            notificationProducerClient.sendChatMessage(memberIdLong, req.getSenderName(), preview, conversationId);
+                        }
                     }
                 }
             }

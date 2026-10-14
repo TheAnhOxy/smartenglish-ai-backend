@@ -57,6 +57,7 @@ public class ClassServiceImpl implements ClassService {
     private final AssignmentSubmissionRepository assignmentSubmissionRepository;
     private final ModelMapper modelMapper;
     private final TeacherQuotaClient teacherQuotaClient;
+    private final com.englishsmart.teacher.client.NotificationProducerClient notificationProducerClient;
 
     private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -312,6 +313,25 @@ public class ClassServiceImpl implements ClassService {
 
         Assignment saved = assignmentRepository.save(assignment);
         log.info("Đã giao bài tập mới ID={} cho lớp ID={}", saved.getId(), classId);
+
+        // Phát sự kiện Bài tập mới tới tất cả học viên trong lớp qua notification-service (Async)
+        try {
+            List<ClassMember> members = classMemberRepository.findByClassIdOrderByJoinedAtDesc(classId);
+            for (ClassMember m : members) {
+                if (m.getRole() == ClassMemberRole.STUDENT && m.getUserId() != null) {
+                    notificationProducerClient.sendHomeworkAssigned(
+                            m.getUserId(),
+                            saved.getTitle(),
+                            clazz.getName(),
+                            "Giáo viên",
+                            saved.getDueDate()
+                    );
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Không thể phát notification bài tập mới: {}", e.getMessage());
+        }
+
         return mapToAssignmentResponse(saved);
     }
 
@@ -412,6 +432,18 @@ public class ClassServiceImpl implements ClassService {
 
         AssignmentSubmission saved = assignmentSubmissionRepository.save(submission);
         log.info("Đã chấm điểm bài nộp ID={}: score={}", saved.getId(), saved.getScore());
+
+        // Phát sự kiện Nhận xét/Chấm điểm bài nộp tới học viên qua notification-service (Async)
+        if (saved.getStudentId() != null) {
+            notificationProducerClient.sendTeacherFeedback(
+                    saved.getStudentId(),
+                    submission.getAssignment() != null ? submission.getAssignment().getTitle() : "Bài tập",
+                    "Giáo viên",
+                    saved.getScore(),
+                    saved.getFeedbackText()
+            );
+        }
+
         return mapToSubmissionResponse(saved);
     }
 

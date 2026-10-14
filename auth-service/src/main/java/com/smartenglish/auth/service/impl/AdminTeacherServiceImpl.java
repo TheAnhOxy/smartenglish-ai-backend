@@ -45,6 +45,7 @@ public class AdminTeacherServiceImpl implements AdminTeacherService {
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
     private final org.modelmapper.ModelMapper modelMapper;
+    private final com.smartenglish.auth.client.NotificationProducerClient notificationProducerClient;
 
     @Override
     @Transactional(readOnly = true)
@@ -148,6 +149,10 @@ public class AdminTeacherServiceImpl implements AdminTeacherService {
 
         reg.setUserId(teacherUser.getId());
         TeacherRegistration updated = teacherRegistrationRepository.save(reg);
+
+        // Phát sự kiện Duyệt hồ sơ Giảng viên sang notification-service (Async)
+        notificationProducerClient.sendTeacherApproved(teacherUser.getId(), teacherUser.getEmail(), reg.getFullName());
+
         return mapToDTO(updated);
     }
 
@@ -171,6 +176,10 @@ public class AdminTeacherServiceImpl implements AdminTeacherService {
 
         TeacherRegistration updated = teacherRegistrationRepository.save(reg);
         log.info("Rejected teacher registration ID: {}", id);
+
+        // Phát sự kiện Từ chối hồ sơ Giảng viên sang notification-service (Async)
+        notificationProducerClient.sendTeacherRejected(reg.getUserId(), reg.getEmail(), reg.getFullName(), reg.getNote());
+
         return mapToDTO(updated);
     }
 

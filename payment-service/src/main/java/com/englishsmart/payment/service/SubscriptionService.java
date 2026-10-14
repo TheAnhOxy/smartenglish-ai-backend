@@ -63,4 +63,12 @@ public interface SubscriptionService {
     InvoiceDetailDTO getInvoiceDetailByNumber(String invoiceNumber);
 
     List<AdminOrderDTO> getUserOrders(Long userId);
+
+    AdminOrderDTO requestRefund(Long orderId, Long userId, String reason, String bankName, String accountNumber, String accountHolderName);
+
+    AdminOrderDTO rejectRefund(Long orderId, String reason);
+
+    AdminOrderDTO updateInvoiceInfo(Long orderId, Long userId, String customerTaxCode, String companyName, String customerAddress, String customerEmail);
+
+    void activateSubscriptionForOrder(com.englishsmart.payment.entity.Order order);
 }
