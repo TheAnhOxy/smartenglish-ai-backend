@@ -2,7 +2,7 @@ server:
   port: 8083
 
 jwt:
-  secret: ${JWT_SECRET}
+  secret: ${JWT_SECRET:SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
 
 spring:
   application:
