@@ -86,6 +86,7 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - JWT_SECRET=${JWT_SECRET:-SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
@@ -104,6 +105,7 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - JWT_SECRET=${JWT_SECRET:-SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - GEMINI_MODELS=${GEMINI_MODELS}
       - GEMINI_IMPORT_MODELS=${GEMINI_IMPORT_MODELS}
@@ -135,6 +137,7 @@ services:
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - CONTENT_SERVICE_URL=http://smartenglish-content-service:8082
+      - JWT_SECRET=${JWT_SECRET:-SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
@@ -159,6 +162,8 @@ services:
       - LEARNING_SERVICE_URL=http://smartenglish-learning-service:8083
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - JWT_SECRET=${JWT_SECRET:-SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
+      - DB_PASSWORD=${DB_PASSWORD:-npg_FGroDAhm0P5J}
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
@@ -206,6 +211,7 @@ services:
       - SPRING_MAIL_PORT=587
       - SPRING_MAIL_USERNAME=${SPRING_MAIL_USERNAME}
       - SPRING_MAIL_PASSWORD=${SPRING_MAIL_PASSWORD}
+      - JWT_SECRET=${JWT_SECRET:-SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
@@ -243,6 +249,7 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - JWT_SECRET=${JWT_SECRET:-SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
