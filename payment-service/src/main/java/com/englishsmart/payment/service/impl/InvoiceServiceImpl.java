@@ -169,7 +169,14 @@ public class InvoiceServiceImpl implements InvoiceService {
                 .customerName(inv.getCustomerName())
                 .customerEmail(inv.getCustomerEmail())
                 .customerPhone(inv.getCustomerPhone())
-                .customerRole(order != null && order.getUserId() != null && order.getUserId() == 2L ? "Giáo viên giảng dạy" : "Học viên")
+                .customerRole(
+                    (order != null && order.getUserId() != null && order.getUserId() == 2L)
+                    || (inv.getCustomerEmail() != null && inv.getCustomerEmail().toLowerCase().contains("teacher"))
+                    || (inv.getCustomerName() != null && (inv.getCustomerName().toLowerCase().contains("thầy") || inv.getCustomerName().toLowerCase().contains("cô")))
+                    || (order != null && order.getMetadata() != null && "TEACHER".equalsIgnoreCase(String.valueOf(order.getMetadata().get("userRole"))))
+                    ? "Giáo viên giảng dạy (Teacher)"
+                    : "Học viên (Student)"
+                )
                 .sellerCompanyName(SELLER_NAME)
                 .sellerBrandName("SMARTENGLISH AI")
                 .sellerTaxCode(SELLER_TAX_CODE)

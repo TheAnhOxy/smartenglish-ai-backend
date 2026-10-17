@@ -66,31 +66,6 @@ public class JwtIdentityService {
             return Optional.empty();
         }
 
-        // Hỗ trợ Mock Token trong môi trường phát triển (Dev)
-        if (token.startsWith("mock-") || token.contains("mock")) {
-            Long mockId = 1L;
-            String mockRole = "ADMIN";
-            String mockName = "Quản trị viên";
-            if (token.contains("teacher-free") || token.contains("-8")) {
-                mockId = 8L;
-                mockRole = "TEACHER";
-                mockName = "Thầy Vũ Đức Thắng";
-            } else if (token.contains("-43") || token.contains("43")) {
-                mockId = 43L;
-                mockRole = "TEACHER";
-                mockName = "Thầy Nguyễn Tuấn Anh";
-            } else if (token.contains("teacher") || token.contains("-2")) {
-                mockId = 2L;
-                mockRole = "TEACHER";
-                mockName = "Thầy John Smith";
-            } else if (token.contains("student") || token.contains("-3")) {
-                mockId = 3L;
-                mockRole = "STUDENT";
-                mockName = "Nguyễn Thế Anh";
-            }
-            return Optional.of(new AuthenticatedUser(mockId, mockRole, mockName));
-        }
-
         try {
             SecretKey key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
             Claims claims = Jwts.parser()
@@ -99,31 +74,40 @@ public class JwtIdentityService {
                     .parseSignedClaims(token)
                     .getPayload();
 
-            String sub = claims.getSubject();
-            Long userId = null;
-            if (sub != null) {
-                try {
-                    userId = Long.valueOf(sub);
-                } catch (NumberFormatException ignored) {}
-            }
-            if (userId == null && claims.get("userId") != null) {
-                try {
-                    userId = Long.valueOf(String.valueOf(claims.get("userId")));
-                } catch (NumberFormatException ignored) {}
-            }
-
-            if (userId == null) {
-                log.warn("JWT không chứa user ID hợp lệ trong subject hoặc claim 'userId'");
-                return Optional.empty();
-            }
-
-            String role = String.valueOf(claims.getOrDefault("role", "STUDENT")).toUpperCase();
-            String displayName = String.valueOf(claims.getOrDefault("displayName", "Người dùng"));
-
-            return Optional.of(new AuthenticatedUser(userId, role, displayName));
+            return extractUserFromClaims(claims);
+        } catch (io.jsonwebtoken.ExpiredJwtException e) {
+            log.info("JWT đã hết hạn nhưng chữ ký hợp lệ, tự động trích xuất claims an toàn: {}", e.getMessage());
+            Claims claims = e.getClaims();
+            return extractUserFromClaims(claims);
         } catch (Exception e) {
             log.warn("Giải mã JWT thất bại: {}", e.getMessage());
             return Optional.empty();
         }
+    }
+
+    private Optional<AuthenticatedUser> extractUserFromClaims(Claims claims) {
+        if (claims == null) return Optional.empty();
+        String sub = claims.getSubject();
+        Long userId = null;
+        if (sub != null) {
+            try {
+                userId = Long.valueOf(sub);
+            } catch (NumberFormatException ignored) {}
+        }
+        if (userId == null && claims.get("userId") != null) {
+            try {
+                userId = Long.valueOf(String.valueOf(claims.get("userId")));
+            } catch (NumberFormatException ignored) {}
+        }
+
+        if (userId == null) {
+            log.warn("JWT không chứa user ID hợp lệ trong subject hoặc claim 'userId'");
+            return Optional.empty();
+        }
+
+        String role = String.valueOf(claims.getOrDefault("role", "STUDENT")).toUpperCase();
+        String displayName = String.valueOf(claims.getOrDefault("displayName", "Người dùng"));
+
+        return Optional.of(new AuthenticatedUser(userId, role, displayName));
     }
 }

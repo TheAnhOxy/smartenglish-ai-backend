@@ -105,16 +105,25 @@ public class EmailService {
             case "PAYMENT":
                 headerTitle = "Biên Lai Thanh Toán";
                 String invNumber = String.valueOf(vars.getOrDefault("invoiceNo", vars.getOrDefault("orderId", "SEAI202610")));
-                String planTitle = String.valueOf(vars.getOrDefault("planName", "Gói Giảng Viên Pro (Teacher Pro)"));
+                String planTitle = String.valueOf(vars.getOrDefault("planName", "Gói Học Viên Premium"));
                 String payAmount = String.valueOf(vars.getOrDefault("amount", "20.000"));
-                String buyerName = String.valueOf(vars.getOrDefault("customerName", "Quý Thầy/Cô"));
+                boolean isTeacher = planTitle.toLowerCase().contains("giảng viên")
+                        || planTitle.toLowerCase().contains("teacher")
+                        || planTitle.toLowerCase().contains("trường học")
+                        || planTitle.toLowerCase().contains("center");
+                String defaultBuyer = isTeacher ? "Quý Thầy/Cô" : "Quý Học Viên";
+                String buyerName = String.valueOf(vars.getOrDefault("customerName", defaultBuyer));
                 String payGateway = String.valueOf(vars.getOrDefault("gateway", "VietQR Napas 24/7"));
                 String dateStr = new SimpleDateFormat("dd/MM/yyyy HH:mm").format(new Date());
+
+                String benefitsNote = isTeacher
+                        ? "✨ Quyền lợi Giảng viên Pro & Quota AI đã sẵn sàng trên tài khoản của bạn."
+                        : "✨ Quyền lợi Học viên Premium & Tính năng Luyện thi AI đã sẵn sàng trên tài khoản của bạn.";
 
                 mainContent = "<div style='text-align:center; padding:6px 0 16px 0;'>" +
                         "  <div style='display:inline-block; background:#dcfce7; color:#15803d; font-size:12px; font-weight:700; padding:4px 12px; border-radius:20px; margin-bottom:12px;'>✓ ĐÃ THANH TOÁN THÀNH CÔNG</div>" +
                         "  <div style='font-size:32px; font-weight:800; color:#0f172a; letter-spacing:-0.5px; line-height:1.2;'>" + escapeHtml(payAmount) + " <span style='font-size:18px; font-weight:600;'>₫</span></div>" +
-                        "  <div style='font-size:13px; color:#64748b; margin-top:4px;'>Gói: <strong style='color:#0f172a;'>" + escapeHtml(planTitle) + "</strong> (1 tháng)</div>" +
+                        "  <div style='font-size:13px; color:#64748b; margin-top:4px;'>Gói: <strong style='color:#0f172a;'>" + escapeHtml(planTitle) + "</strong></div>" +
                         "</div>" +
                         "<div style='background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px 16px; margin-bottom:16px; font-size:13px;'>" +
                         "  <table style='width:100%; border-collapse:collapse;'>" +
@@ -139,7 +148,7 @@ public class EmailService {
                         "<div style='background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:12px; margin-bottom:16px; text-align:center; font-size:12px; color:#1e40af; line-height:1.5;'>" +
                         "  📎 <strong>Hóa Đơn Điện Tử (PDF)</strong> chuẩn Nghị định 123 đã được đính kèm ở tệp tin bên dưới để bạn tải về máy." +
                         "</div>" +
-                        "<p style='font-size:13px; color:#15803d; margin:0; text-align:center; font-weight:500;'>✨ Quyền lợi Giảng viên Pro & Quota AI đã sẵn sàng trên tài khoản của bạn.</p>";
+                        "<p style='font-size:13px; color:#15803d; margin:0; text-align:center; font-weight:500;'>" + benefitsNote + "</p>";
                 break;
 
             case "AUTH_OTP":

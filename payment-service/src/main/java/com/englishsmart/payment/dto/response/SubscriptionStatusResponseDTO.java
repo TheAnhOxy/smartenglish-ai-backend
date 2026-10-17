@@ -30,6 +30,7 @@ public class SubscriptionStatusResponseDTO {
     private Boolean isPremium;
     private Boolean cancelAtPeriodEnd;
     private Boolean autoRenew;
+    private String billingCycle; // "MONTHLY" | "YEARLY"
 
     // ─── Teacher quota limits (from SubscriptionPlan) ────────────────────────
     /** Max number of classes teacher can create simultaneously */
