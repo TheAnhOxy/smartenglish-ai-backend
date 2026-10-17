@@ -338,14 +338,19 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         String invoiceNo = "INV-" + OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd")) + "-" + (10000 + (int)(Math.random() * 90000));
         String txnId = "TXN-" + System.currentTimeMillis() + "-" + (1000 + (int)(Math.random() * 9000));
 
+        String effectiveCustomerName = (request.getCustomerName() != null && !request.getCustomerName().isBlank())
+                ? request.getCustomerName().trim() : resolveDefaultName(userId);
+        String effectiveCustomerEmail = (request.getCustomerEmail() != null && !request.getCustomerEmail().isBlank())
+                ? request.getCustomerEmail().trim() : resolveDefaultEmail(userId);
+
         Map<String, Object> meta = new HashMap<>();
         meta.put("planId", request.getPlanId());
         meta.put("plan", planCode);
         meta.put("planName", planName);
         meta.put("billingCycle", isYearly ? "YEARLY" : "MONTHLY");
         meta.put("paymentMethod", gateway.name());
-        if (request.getCustomerName() != null && !request.getCustomerName().isBlank()) meta.put("customerName", request.getCustomerName());
-        if (request.getCustomerEmail() != null && !request.getCustomerEmail().isBlank()) meta.put("customerEmail", request.getCustomerEmail());
+        meta.put("customerName", effectiveCustomerName);
+        meta.put("customerEmail", effectiveCustomerEmail);
         if (request.getCustomerPhone() != null && !request.getCustomerPhone().isBlank()) meta.put("customerPhone", request.getCustomerPhone());
 
         if (gateway == PaymentGateway.SEPAY) {
@@ -420,8 +425,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                     .qrUrl(qrUrl)
                     .expiresAt(expiresAt)
                     .invoiceNumber(invoiceNo)
-                    .customerName(request.getCustomerName())
-                    .customerEmail(request.getCustomerEmail())
+                    .customerName(effectiveCustomerName)
+                    .customerEmail(effectiveCustomerEmail)
                     .customerPhone(request.getCustomerPhone())
                     .courseName(planName)
                     .metadata(meta)
@@ -441,20 +446,25 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         }
 
         // Logic dự phòng cho Stripe/giả lập kích hoạt ngay lập tức
+        OffsetDateTime now = OffsetDateTime.now();
+        boolean isExistingActive = subscription.getStatus() == SubscriptionStatus.ACTIVE
+                && subscription.getCurrentPeriodEnd() != null
+                && subscription.getCurrentPeriodEnd().isAfter(now);
+
+        OffsetDateTime baseTime = isExistingActive ? subscription.getCurrentPeriodEnd() : now;
+        OffsetDateTime newPeriodEnd = isYearly ? baseTime.plusYears(1) : baseTime.plusMonths(1);
+
         subscription.setPlanId(request.getPlanId());
         subscription.setStatus(SubscriptionStatus.ACTIVE);
         subscription.setStore(SubscriptionStore.STRIPE);
         subscription.setStoreSubscriptionId("SUB_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
-        subscription.setCurrentPeriodStart(OffsetDateTime.now());
+        if (!isExistingActive || subscription.getCurrentPeriodStart() == null) {
+            subscription.setCurrentPeriodStart(now);
+        }
         subscription.setCancelAtPeriodEnd(false);
         subscription.setCancelledAt(null);
         subscription.setCancelReason(null);
-
-        if (isYearly) {
-            subscription.setCurrentPeriodEnd(OffsetDateTime.now().plusYears(1));
-        } else {
-            subscription.setCurrentPeriodEnd(OffsetDateTime.now().plusMonths(1));
-        }
+        subscription.setCurrentPeriodEnd(newPeriodEnd);
 
         Subscription saved = subscriptionRepository.save(subscription);
         log.info("User {} successfully subscribed to planId {}", userId, request.getPlanId());
@@ -819,6 +829,14 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 "Unlimited Hearts"
         ) : List.of("Basic Vocabulary", "Basic Flashcards");
 
+        String resolvedCycle = "MONTHLY";
+        if (sub.getCurrentPeriodStart() != null && sub.getCurrentPeriodEnd() != null) {
+            long days = java.time.temporal.ChronoUnit.DAYS.between(sub.getCurrentPeriodStart(), sub.getCurrentPeriodEnd());
+            if (days > 60) {
+                resolvedCycle = "YEARLY";
+            }
+        }
+
         return SubscriptionStatusResponseDTO.builder()
                 .subscriptionId(sub.getId())
                 .userId(sub.getUserId())
@@ -832,6 +850,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .isPremium(isPremium)
                 .cancelAtPeriodEnd(Boolean.TRUE.equals(sub.getCancelAtPeriodEnd()))
                 .autoRenew(isPremium && !Boolean.TRUE.equals(sub.getCancelAtPeriodEnd()))
+                .billingCycle(resolvedCycle)
                 .maxClasses(resolvedMaxClasses)
                 .maxStudents(resolvedMaxStudents)
                 .aiQuotaMonthly(resolvedAiQuota)
@@ -1208,6 +1227,14 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         String amountWords = convertAmountToVietnameseWords(finalAmount != null ? finalAmount.longValue() : 0);
 
+        boolean isTeacherUser = (ord.getUserId() != null && ord.getUserId() == 2L)
+                || (adminDto.getPlanName() != null && (adminDto.getPlanName().toLowerCase().contains("giảng viên") || adminDto.getPlanName().toLowerCase().contains("teacher") || adminDto.getPlanName().toLowerCase().contains("center")))
+                || (adminDto.getCustomerEmail() != null && adminDto.getCustomerEmail().toLowerCase().contains("teacher"))
+                || (adminDto.getCustomerName() != null && (adminDto.getCustomerName().toLowerCase().contains("thầy") || adminDto.getCustomerName().toLowerCase().contains("cô")))
+                || (ord.getMetadata() != null && "TEACHER".equalsIgnoreCase(String.valueOf(ord.getMetadata().get("userRole"))));
+
+        String resolvedCustomerRole = isTeacherUser ? "Giáo viên giảng dạy (Teacher)" : "Học viên (Student)";
+
         return InvoiceDetailDTO.builder()
                 .invoiceNumber(invNo)
                 .invoiceSerial("SE/26E")
@@ -1225,7 +1252,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .customerName(adminDto.getCustomerName())
                 .customerEmail(adminDto.getCustomerEmail())
                 .customerPhone(ord.getMetadata() != null && ord.getMetadata().containsKey("customerPhone") ? String.valueOf(ord.getMetadata().get("customerPhone")) : "0987654321")
-                .customerRole(ord.getUserId() != null && ord.getUserId() == 2L ? "Giáo viên giảng dạy (Teacher)" : "Học viên (Student)")
+                .customerRole(resolvedCustomerRole)
                 .sellerCompanyName("CÔNG TY CỔ PHẦN CÔNG NGHỆ GIÁO DỤC SMARTENGLISH AI")
                 .sellerBrandName("SmartEnglish AI EdTech Platform")
                 .sellerTaxCode("0109887766")
@@ -1280,7 +1307,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         // Đọc planId và billingCycle từ metadata của order
         Integer planId = 2; // Default Gói Pro
-        String planName = "Gói Giảng Viên Pro";
+        String planName = (order.getCourseName() != null && !order.getCourseName().isBlank())
+                ? order.getCourseName()
+                : "Gói Học Viên Premium";
         String billingCycle = "MONTHLY";
 
         if (order.getMetadata() != null) {
@@ -1299,24 +1328,29 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         boolean isYearly = "YEARLY".equalsIgnoreCase(billingCycle);
 
+        OffsetDateTime now = OffsetDateTime.now();
+        boolean isExistingActive = subscription.getStatus() == SubscriptionStatus.ACTIVE
+                && subscription.getCurrentPeriodEnd() != null
+                && subscription.getCurrentPeriodEnd().isAfter(now);
+
+        OffsetDateTime baseTime = isExistingActive ? subscription.getCurrentPeriodEnd() : now;
+        OffsetDateTime newPeriodEnd = isYearly ? baseTime.plusYears(1) : baseTime.plusMonths(1);
+
         subscription.setPlanId(planId);
         subscription.setStatus(SubscriptionStatus.ACTIVE);
         subscription.setStore(SubscriptionStore.SEPAY);
         subscription.setStoreSubscriptionId(order.getOrderCode() != null ? order.getOrderCode() : "SUB_SEPAY_" + order.getId());
-        subscription.setCurrentPeriodStart(OffsetDateTime.now());
+        if (!isExistingActive || subscription.getCurrentPeriodStart() == null) {
+            subscription.setCurrentPeriodStart(now);
+        }
         subscription.setCancelAtPeriodEnd(false);
         subscription.setCancelledAt(null);
         subscription.setCancelReason(null);
-
-        if (isYearly) {
-            subscription.setCurrentPeriodEnd(OffsetDateTime.now().plusYears(1));
-        } else {
-            subscription.setCurrentPeriodEnd(OffsetDateTime.now().plusMonths(1));
-        }
+        subscription.setCurrentPeriodEnd(newPeriodEnd);
 
         Subscription saved = subscriptionRepository.save(subscription);
-        log.info("Đã kích hoạt gói VIP thành công cho User {}: PlanId={}, Thời hạn đến {}",
-                userId, planId, saved.getCurrentPeriodEnd());
+        log.info("Đã kích hoạt gói VIP thành công cho User {}: PlanId={}, Mốc bắt đầu={}, Thời hạn cộng dồn đến {}",
+                userId, planId, baseTime, saved.getCurrentPeriodEnd());
 
         // Tự động hủy các đơn PENDING cũ còn lại của người dùng này để tránh quét lại nhầm
         try {
@@ -1339,7 +1373,22 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // Phát thông báo Realtime & Email qua NotificationProducerClient
         try {
             String cEmail = order.getCustomerEmail();
+            if (cEmail == null || cEmail.isBlank()) {
+                if (order.getMetadata() != null && order.getMetadata().get("customerEmail") != null) {
+                    cEmail = String.valueOf(order.getMetadata().get("customerEmail"));
+                } else if (order.getUserId() != null) {
+                    cEmail = resolveDefaultEmail(order.getUserId());
+                }
+            }
+
             String cName = order.getCustomerName();
+            if (cName == null || cName.isBlank()) {
+                if (order.getMetadata() != null && order.getMetadata().get("customerName") != null) {
+                    cName = String.valueOf(order.getMetadata().get("customerName"));
+                } else if (order.getUserId() != null) {
+                    cName = resolveDefaultName(order.getUserId());
+                }
+            }
             String gwName = order.getGateway() != null ? order.getGateway().name() : "SEPAY";
             
             notificationProducerClient.sendPaymentReceipt(
@@ -1356,5 +1405,25 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         } catch (Exception ex) {
             log.warn("Lỗi gửi thông báo thanh toán cho User {}: {}", userId, ex.getMessage());
         }
+    }
+
+    private String resolveDefaultEmail(Long userId) {
+        if (userId == null) return "student01@smartenglish.vn";
+        if (userId == 1L) return "admin@smartenglish.com";
+        if (userId == 2L) return "teacher.john@smartenglish.com";
+        if (userId == 3L) return "student.theanh@gmail.com";
+        if (userId == 8L) return "thang.vd@gmail.com";
+        if (userId == 43L) return "anhn07929@gmail.com";
+        return "student" + userId + "@smartenglish.vn";
+    }
+
+    private String resolveDefaultName(Long userId) {
+        if (userId == null) return "Học viên SmartEnglish";
+        if (userId == 1L) return "Quản trị viên Hệ thống";
+        if (userId == 2L) return "Thầy John Smith";
+        if (userId == 3L) return "Nguyễn Thế Anh (Học Viên)";
+        if (userId == 8L) return "Thầy Vũ Đức Thắng";
+        if (userId == 43L) return "Thầy Nguyễn Tuấn Anh";
+        return "Học viên #" + userId;
     }
 }

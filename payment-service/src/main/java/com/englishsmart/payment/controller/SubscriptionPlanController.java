@@ -156,10 +156,11 @@ public class SubscriptionPlanController {
     @Operation(summary = "Đăng ký nâng cấp gói Premium", description = "Khởi tạo và đăng ký gói dịch vụ Premium cho tài khoản")
     @PostMapping({"/payment/subscriptions/subscribe", "/subscriptions/subscribe"})
     public ResponseEntity<ApiResponse> subscribePlan(
-            @RequestParam(defaultValue = "1") Long userId,
+            @RequestParam(name = "userId", required = false) String userId,
             @Valid @RequestBody SubscribeRequestDTO request
     ) {
-        SubscriptionStatusResponseDTO response = subscriptionService.subscribePlan(userId, request);
+        Long parsedUserId = parseUserIdSafe(userId, 1L);
+        SubscriptionStatusResponseDTO response = subscriptionService.subscribePlan(parsedUserId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.builder()
                 .status(HttpStatus.CREATED.value())
                 .message("Đăng ký gói Premium thành công")
@@ -169,8 +170,9 @@ public class SubscriptionPlanController {
 
     @Operation(summary = "Kiểm tra trạng thái gói Premium hiện tại", description = "Xem thông tin thuê bao, ngày hết hạn và danh sách quyền hạn Premium đang kích hoạt")
     @GetMapping({"/payment/subscriptions/status", "/subscriptions/status"})
-    public ResponseEntity<ApiResponse> getSubscriptionStatus(@RequestParam(defaultValue = "1") Long userId) {
-        SubscriptionStatusResponseDTO status = subscriptionService.getSubscriptionStatus(userId);
+    public ResponseEntity<ApiResponse> getSubscriptionStatus(@RequestParam(name = "userId", required = false) String userId) {
+        Long parsedUserId = parseUserIdSafe(userId, 1L);
+        SubscriptionStatusResponseDTO status = subscriptionService.getSubscriptionStatus(parsedUserId);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
                 .message("Lấy trạng thái gói dịch vụ thành công")
@@ -353,6 +355,23 @@ public class SubscriptionPlanController {
                 .message("Lấy lịch sử giao dịch thành công")
                 .data(orders)
                 .build());
+    }
+
+    private Long parseUserIdSafe(String userIdRaw, Long defaultId) {
+        if (userIdRaw == null || userIdRaw.isBlank()) {
+            return defaultId;
+        }
+        try {
+            return Long.parseLong(userIdRaw.trim());
+        } catch (NumberFormatException e) {
+            // Hỗ trợ map ID demo giả lập của mobile sang ID số tương ứng trong DB
+            if (userIdRaw.contains("11111111") || userIdRaw.toLowerCase().contains("student")) {
+                return 3L; // Học viên demo Nguyễn Thế Anh (userId: 3)
+            } else if (userIdRaw.contains("22222222") || userIdRaw.toLowerCase().contains("teacher")) {
+                return 2L; // Giáo viên demo John Smith (userId: 2)
+            }
+            return defaultId;
+        }
     }
 }
 
