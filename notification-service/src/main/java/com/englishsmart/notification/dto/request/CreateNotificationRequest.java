@@ -10,7 +10,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @Builder
 public class CreateNotificationRequest {
-    private Long userId; // Người nhận
+    private Long userId; // Người nhận đơn lẻ
+    private java.util.List<Long> userIds; // Danh sách nhiều người nhận (phát tán / broadcast)
     private String title;
     private String content;
     private String type; // SYSTEM, SUBMISSION, QUESTION, APPROVAL, PAYMENT_SUCCESS, REMINDER, CLASS_JOIN

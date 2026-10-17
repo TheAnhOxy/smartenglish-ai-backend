@@ -18,4 +18,6 @@ public interface NotificationService {
     void deleteNotification(Long id, Long userId);
 
     NotificationResponse createNotification(CreateNotificationRequest request);
+
+    java.util.List<NotificationResponse> createBulkNotifications(CreateNotificationRequest request);
 }

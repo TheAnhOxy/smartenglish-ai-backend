@@ -154,7 +154,7 @@ public class NotificationController {
         if (request.getContent() == null || request.getContent().trim().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nội dung thông báo không được để trống");
         }
-        if (request.getUserId() == null) {
+        if (request.getUserId() == null && (request.getUserIds() == null || request.getUserIds().isEmpty())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ID người nhận không được để trống");
         }
 
@@ -170,6 +170,15 @@ public class NotificationController {
         if (!"ADMIN".equalsIgnoreCase(currentUser.role())) {
             request.setSenderId(currentUser.id());
             request.setSenderName(currentUser.displayName());
+        }
+
+        if (request.getUserIds() != null && !request.getUserIds().isEmpty()) {
+            List<NotificationResponse> list = notificationService.createBulkNotifications(request);
+            return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.builder()
+                    .status(HttpStatus.CREATED.value())
+                    .message("Đã tạo và gửi thông báo thành công tới " + list.size() + " người nhận")
+                    .data(list)
+                    .build());
         }
 
         NotificationResponse res = notificationService.createNotification(request);
