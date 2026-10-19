@@ -332,4 +332,40 @@ public class AuthServiceImpl implements AuthService {
         dto.setProofFiles(parsedProofFiles);
         return dto;
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public com.smartenglish.auth.dto.response.SudoVerifyResponseDTO verifySudoPassword(String authHeader, String password) {
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            throw new InvalidDataException("Phiên đăng nhập không hợp lệ hoặc thiếu tiền tố Bearer");
+        }
+        String token = authHeader.substring(7).trim();
+        if (!jwtProvider.validateToken(token)) {
+            throw new InvalidDataException("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại!");
+        }
+
+        var claims = jwtProvider.parseToken(token);
+        String userIdStr = claims.getSubject();
+        Long userId = Long.valueOf(userIdStr);
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông tin tài khoản ID: " + userId));
+
+        if (!user.getIsActive()) {
+            throw new ForBiddenException("Tài khoản đã bị tạm khóa");
+        }
+
+        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
+            log.warn("Xác thực Sudo thất bại cho tài khoản: {}", user.getEmail());
+            throw new InvalidDataException("Mật khẩu xác thực quản trị viên không chính xác. Vui lòng kiểm tra lại!");
+        }
+
+        log.info("Xác thực Sudo Mode thành công cho Admin ID: {}, hiệu lực 15 phút", user.getId());
+        return com.smartenglish.auth.dto.response.SudoVerifyResponseDTO.builder()
+                .success(true)
+                .expiresInSeconds(900)
+                .unlockedAt(System.currentTimeMillis())
+                .message("Xác thực phiên bảo mật Sudo Mode thành công")
+                .build();
+    }
 }
