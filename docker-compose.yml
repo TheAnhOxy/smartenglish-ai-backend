@@ -8,6 +8,7 @@ services:
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
+      KAFKA_JVM_PERFORMANCE_OPTS: "-Xmx128M -Xms64M"
     networks:
       - smartenglish-net
 
@@ -21,6 +22,7 @@ services:
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: smartenglish-zookeeper:2181
+      KAFKA_JVM_PERFORMANCE_OPTS: "-Xmx256M -Xms128M"
       KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:29092
       KAFKA_ADVERTISED_LISTENERS: INTERNAL://smartenglish-kafka:9092,EXTERNAL://localhost:9092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
@@ -47,6 +49,7 @@ services:
     ports:
       - "8080:8080"
     environment:
+      - JAVA_TOOL_OPTIONS=-Xms128m -Xmx256m -XX:+UseG1GC
       - AUTH_SERVICE_URL=http://smartenglish-auth-service:8081
       - CONTENT_SERVICE_URL=http://smartenglish-content-service:8082
       - LEARNING_SERVICE_URL=http://smartenglish-learning-service:8083
@@ -81,6 +84,7 @@ services:
     ports:
       - "8081:8081"
     environment:
+      - JAVA_TOOL_OPTIONS=-Xms128m -Xmx256m -XX:+UseG1GC
       - SERVER_PORT=8081
       - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
@@ -100,6 +104,7 @@ services:
     ports:
       - "8082:8082"
     environment:
+      - JAVA_TOOL_OPTIONS=-Xms128m -Xmx256m -XX:+UseG1GC
       - SERVER_PORT=8082
       - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
@@ -131,6 +136,7 @@ services:
     ports:
       - "8083:8083"
     environment:
+      - JAVA_TOOL_OPTIONS=-Xms128m -Xmx256m -XX:+UseG1GC
       - SERVER_PORT=8083
       - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
@@ -177,6 +183,7 @@ services:
     ports:
       - "8085:8085"
     environment:
+      - JAVA_TOOL_OPTIONS=-Xms128m -Xmx256m -XX:+UseG1GC
       - SERVER_PORT=8085
       - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
@@ -202,6 +209,7 @@ services:
     ports:
       - "8086:8086"
     environment:
+      - JAVA_TOOL_OPTIONS=-Xms128m -Xmx256m -XX:+UseG1GC
       - SERVER_PORT=8086
       - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
@@ -225,6 +233,7 @@ services:
     ports:
       - "8087:8087"
     environment:
+      - JAVA_TOOL_OPTIONS=-Xms128m -Xmx256m -XX:+UseG1GC
       - SERVER_PORT=8087
       - APP_SERVICES_PAYMENT_URL=http://smartenglish-payment-service:8085
       - SPRING_DATA_REDIS_HOST=smartenglish-redis
@@ -244,15 +253,20 @@ services:
     ports:
       - "8088:8088"
     environment:
+      - JAVA_TOOL_OPTIONS=-Xms128m -Xmx256m -XX:+UseG1GC
       - SERVER_PORT=8088
       - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - JWT_SECRET=${JWT_SECRET:-SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
+      - APP_SERVICES_NOTIFICATION_URL=http://smartenglish-notification-service:8086
+      - APP_SERVICES_AUTH_URL=http://smartenglish-auth-service:8081
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
+      - notification-service
+      - auth-service
     networks:
       - smartenglish-net
 

@@ -25,9 +25,10 @@ public class AiChatIdentityService {
             Claims claims = Jwts.parser().verifyWith(key).build()
                     .parseSignedClaims(token).getPayload();
             Long userId = Long.valueOf(claims.getSubject());
-            String role = String.valueOf(claims.getOrDefault("role", "STUDENT")).toLowerCase();
+            String rawRole = String.valueOf(claims.getOrDefault("role", "STUDENT")).toLowerCase();
+            String role = rawRole.startsWith("role_") ? rawRole.substring(5) : rawRole;
             if (!"admin".equals(role) && !"teacher".equals(role)) {
-                throw new ForBiddenException("Teacher Cáo chỉ dành cho giáo viên và quản trị viên");
+                throw new ForBiddenException("Quyền hạn không hợp lệ: Yêu cầu tài khoản Quản trị viên hoặc Giáo viên");
             }
             return new AiChatIdentity(userId, role,
                     String.valueOf(claims.getOrDefault("plan", "FREE")));

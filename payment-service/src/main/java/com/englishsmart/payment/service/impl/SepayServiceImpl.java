@@ -139,18 +139,22 @@ public class SepayServiceImpl implements SepayService {
 
                     log.info("Gạch nợ đơn hàng thành công: Mã đơn {}, Số tiền {} VNĐ", matchedOrder.getOrderCode(), transferred);
 
-                    // Kích hoạt quyền lợi gói VIP cho người dùng
+                    // 1. Tự động phát hành Hóa đơn điện tử chuẩn Nghị định 123 trước
+                    try {
+                        com.englishsmart.payment.entity.Invoice inv = invoiceService.issueInvoiceForOrder(matchedOrder);
+                        if (inv != null && inv.getInvoiceNumber() != null) {
+                            matchedOrder.setInvoiceNumber(inv.getInvoiceNumber());
+                            orderRepository.save(matchedOrder);
+                        }
+                    } catch (Exception ex) {
+                        log.error("Lỗi tự động xuất hóa đơn điện tử cho Order {}: {}", matchedOrder.getId(), ex.getMessage());
+                    }
+
+                    // 2. Kích hoạt quyền lợi gói VIP cho người dùng & gửi thông báo/email
                     try {
                         subscriptionService.activateSubscriptionForOrder(matchedOrder);
                     } catch (Exception ex) {
                         log.error("Lỗi kích hoạt quyền lợi gói VIP cho Order {}: {}", matchedOrder.getId(), ex.getMessage());
-                    }
-
-                    // Tự động phát hành Hóa đơn điện tử chuẩn Nghị định 123
-                    try {
-                        invoiceService.issueInvoiceForOrder(matchedOrder);
-                    } catch (Exception ex) {
-                        log.error("Lỗi tự động xuất hóa đơn điện tử cho Order {}: {}", matchedOrder.getId(), ex.getMessage());
                     }
                 } else {
                     log.warn("Cảnh báo chuyển thiếu tiền: Đơn {} cần {} nhưng khách chỉ chuyển {}!",
@@ -250,17 +254,22 @@ public class SepayServiceImpl implements SepayService {
         order.setGatewayTxnId("SEPAY-MANUAL-" + tx.getSepayId());
         orderRepository.save(order);
 
-        // Kích hoạt VIP và lập Hóa đơn điện tử NĐ 123
+        // 1. Lập Hóa đơn điện tử NĐ 123 trước
+        try {
+            com.englishsmart.payment.entity.Invoice inv = invoiceService.issueInvoiceForOrder(order);
+            if (inv != null && inv.getInvoiceNumber() != null) {
+                order.setInvoiceNumber(inv.getInvoiceNumber());
+                orderRepository.save(order);
+            }
+        } catch (Exception ex) {
+            log.error("Lỗi xuất hóa đơn NĐ 123 khi khớp lệnh thủ công: {}", ex.getMessage());
+        }
+
+        // 2. Kích hoạt VIP và gửi thông báo/email
         try {
             subscriptionService.activateSubscriptionForOrder(order);
         } catch (Exception ex) {
             log.error("Lỗi kích hoạt VIP khi khớp lệnh thủ công: {}", ex.getMessage());
-        }
-
-        try {
-            invoiceService.issueInvoiceForOrder(order);
-        } catch (Exception ex) {
-            log.error("Lỗi xuất hóa đơn NĐ 123 khi khớp lệnh thủ công: {}", ex.getMessage());
         }
 
         tx.setOrder(order);
