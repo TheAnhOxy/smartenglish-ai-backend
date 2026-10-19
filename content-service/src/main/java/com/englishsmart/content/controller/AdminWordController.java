@@ -137,6 +137,28 @@ public class AdminWordController {
                 .build());
     }
 
+    @GetMapping("/auto-lookup")
+    @Operation(summary = "Tra cứu nhanh từ vựng từ từ điển online & AI để tự động điền form")
+    public ResponseEntity<ApiResponse<WordExtractDTO>> autoLookup(@RequestParam("word") String word) {
+        WordExtractDTO result = wordService.autoLookup(word);
+        return ResponseEntity.ok(ApiResponse.<WordExtractDTO>builder()
+                .status(HttpStatus.OK.value())
+                .message("Tra cứu từ điển online & AI thành công")
+                .data(result)
+                .build());
+    }
+
+    @PostMapping("/auto-import")
+    @Operation(summary = "Tra cứu và nạp ngay từ vựng vào CSDL")
+    public ResponseEntity<ApiResponse<WordResponseDTO>> autoImport(@RequestParam("word") String word) {
+        WordResponseDTO created = wordService.autoLookupAndSave(word);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.<WordResponseDTO>builder()
+                .status(HttpStatus.CREATED.value())
+                .message("Đã tra cứu và nạp thành công từ '" + word + "' vào CSDL")
+                .data(created)
+                .build());
+    }
+
     @DeleteMapping("/{id}")
     @Operation(summary = "Xóa từ vựng theo ID")
     public ResponseEntity<ApiResponse<Void>> deleteWord(@PathVariable("id") Long id) {

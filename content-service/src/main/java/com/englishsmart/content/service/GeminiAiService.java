@@ -12,4 +12,5 @@ public interface GeminiAiService {
     String chat(List<Map<String, Object>> messages, String userRole);
     Map<String, Object> generateContent(String type, String topic, String level, int questionCount);
     Map<String, Object> generateCurriculum(String topic, String level, String courseType);
+    WordExtractDTO lookupAndEnrichWord(String wordText);
 }
