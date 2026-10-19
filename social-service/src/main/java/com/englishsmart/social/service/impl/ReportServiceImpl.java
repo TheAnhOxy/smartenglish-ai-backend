@@ -27,6 +27,8 @@ import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import com.englishsmart.social.client.AuthServiceClient;
+import com.englishsmart.social.client.NotificationProducerClient;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -40,6 +42,8 @@ public class ReportServiceImpl implements ReportService {
     private final CommunityPostRepository postRepository;
     private final MongoTemplate mongoTemplate;
     private final ModelMapper modelMapper;
+    private final NotificationProducerClient notificationProducerClient;
+    private final AuthServiceClient authServiceClient;
 
     @PostConstruct
     public void seedInitialReportsIfEmpty() {
@@ -307,9 +311,17 @@ public class ReportServiceImpl implements ReportService {
         } else {
             report.setStatus(ReportStatus.RESOLVED);
 
-            // Xử lý ẩn nội dung bài viết nếu action là HIDE_CONTENT
+            // 1. Xử lý ẩn nội dung bài viết nếu action là HIDE_CONTENT
             if ("HIDE_CONTENT".equalsIgnoreCase(action)) {
                 hideTargetContent(report);
+            }
+            // 2. Gửi cảnh cáo người dùng (WARN_USER): Bắn thông báo + gửi email cảnh cáo qua notification-service
+            else if ("WARN_USER".equalsIgnoreCase(action)) {
+                handleWarnUser(report, req.getNote());
+            }
+            // 3. Khóa tài khoản người dùng (BAN_USER): Ẩn nội dung + gọi auth-service set isActive=false + bắn thông báo/email
+            else if ("BAN_USER".equalsIgnoreCase(action)) {
+                handleBanUser(report, req.getNote());
             }
         }
 
@@ -346,6 +358,64 @@ public class ReportServiceImpl implements ReportService {
         result.put("processedCount", count);
         result.put("action", req.getAction());
         return result;
+    }
+
+    private void handleWarnUser(ViolationReport report, String adminNote) {
+        Long reportedUserId = report.getReportedUserId();
+        if (reportedUserId == null) {
+            log.warn("[ReportService] Không thể gửi cảnh cáo: reportedUserId là null (Report ID: {})", report.getId());
+            return;
+        }
+
+        try {
+            String userEmail = authServiceClient.getUserEmail(reportedUserId);
+            String note = (adminNote != null && !adminNote.isBlank()) ? adminNote : report.getResolutionNote();
+            notificationProducerClient.sendViolationWarning(
+                    reportedUserId,
+                    userEmail,
+                    report.getReason(),
+                    note,
+                    report.getId()
+            );
+            log.info("[ReportService] Đã gửi thông báo/email cảnh cáo vi phạm tới người dùng ID: {} (Email: {})", reportedUserId, userEmail);
+        } catch (Exception ex) {
+            log.warn("[ReportService] Lỗi khi kích hoạt thông báo cảnh cáo cho user {}: {}", reportedUserId, ex.getMessage());
+        }
+    }
+
+    private void handleBanUser(ViolationReport report, String adminNote) {
+        Long reportedUserId = report.getReportedUserId();
+        if (reportedUserId == null) {
+            log.warn("[ReportService] Không thể khóa tài khoản: reportedUserId là null (Report ID: {})", report.getId());
+            return;
+        }
+
+        // 1. Tự động ẩn nội dung vi phạm
+        hideTargetContent(report);
+
+        // 2. Gọi auth-service để khóa tài khoản (set isActive = false trong PostgreSQL Neon)
+        try {
+            boolean lockSuccess = authServiceClient.lockUser(reportedUserId);
+            log.info("[ReportService] Khóa tài khoản ID: {} tại auth-service: {}", reportedUserId, lockSuccess ? "THÀNH CÔNG" : "THẤT BẠI");
+        } catch (Exception ex) {
+            log.warn("[ReportService] Lỗi khi gọi auth-service khóa user {}: {}", reportedUserId, ex.getMessage());
+        }
+
+        // 3. Gửi thông báo/email thông báo việc khóa tài khoản
+        try {
+            String userEmail = authServiceClient.getUserEmail(reportedUserId);
+            String note = (adminNote != null && !adminNote.isBlank()) ? adminNote : report.getResolutionNote();
+            notificationProducerClient.sendAccountBanned(
+                    reportedUserId,
+                    userEmail,
+                    report.getReason(),
+                    note,
+                    report.getId()
+            );
+            log.info("[ReportService] Đã gửi thông báo/email khóa tài khoản tới người dùng ID: {} (Email: {})", reportedUserId, userEmail);
+        } catch (Exception ex) {
+            log.warn("[ReportService] Lỗi khi gửi thông báo khóa tài khoản cho user {}: {}", reportedUserId, ex.getMessage());
+        }
     }
 
     private void hideTargetContent(ViolationReport report) {

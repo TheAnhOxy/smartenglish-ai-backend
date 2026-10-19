@@ -18,4 +18,6 @@ public interface WordService {
     void deleteWord(Long id);
     List<TopicResponseDTO> getTopics();
     void syncTopicWordCounts();
+    com.englishsmart.content.dto.response.WordExtractDTO autoLookup(String word);
+    WordResponseDTO autoLookupAndSave(String word);
 }

@@ -27,14 +27,9 @@ class Config:
     _redis_port = os.getenv("SPRING_DATA_REDIS_PORT", "6379")
     REDIS_URL: str = os.getenv("REDIS_URL", f"redis://{_redis_host}:{_redis_port}")
 
-    # Priority models for Gemini (flash-lite models respond in <1.5s, reliable and fast)
-    GEMINI_MODELS: list[str] = [
-        "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite",
-        "gemini-2.5-flash",
-        "gemini-3.7-flash",
-        "gemini-3.5-flash",
-    ]
+    # Priority models for Gemini (gemini-2.5-flash is ultra fast and stable)
+    _models_env = os.getenv("GEMINI_MODELS", "gemini-2.5-flash,gemini-2.5-flash-lite,gemini-2.0-flash,gemini-1.5-flash")
+    GEMINI_MODELS: list[str] = [m.strip() for m in _models_env.split(",") if m.strip()]
 
 config = Config()
 
