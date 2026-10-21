@@ -2,7 +2,7 @@ server:
   port: 8083
 
 jwt:
-  secret: ${JWT_SECRET:SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
+  secret: ${JWT_SECRET}
 
 spring:
   application:
@@ -16,10 +16,13 @@ spring:
       port: ${SPRING_DATA_REDIS_PORT:6379}
       timeout: 3000ms
 
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}}
+
   datasource:
-    url: jdbc:postgresql://ep-long-base-b3dzhceu-pooler.c-4.ap-southeast-1.aws.neon.tech/learning_db?sslmode=require&channel_binding=require
-    username: neondb_owner
-    password: npg_FGroDAhm0P5J
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
   jpa:
@@ -58,6 +61,10 @@ springdoc:
     path: /swagger-ui.html
 
 app:
+  internal:
+    secret: ${INTERNAL_SECRET}
   services:
+    auth-service:
+      url: ${AUTH_SERVICE_URL:http://localhost:8081}
     content-service:
       url: ${CONTENT_SERVICE_URL:http://localhost:8082}

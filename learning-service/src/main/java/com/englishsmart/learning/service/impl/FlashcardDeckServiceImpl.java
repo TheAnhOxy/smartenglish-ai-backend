@@ -40,7 +40,7 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
 
     @Override
     @Transactional
-    @CacheEvict(value = "user_decks", key = "#userId != null ? #userId : 1")
+    @CacheEvict(value = "user_decks", key = "#userId")
     public DeckResponseDTO createDeck(Long userId, DeckRequestDTO request) {
         log.info("Tạo bộ thẻ mới cho userId: {}, name: {}", userId, request.getName());
         Deck deck = deckConverter.toDeckEntity(userId, request);
@@ -50,7 +50,7 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
 
     @Override
     @Transactional(readOnly = true)
-    @Cacheable(value = "user_decks", key = "#userId != null ? #userId : 1")
+    @Cacheable(value = "user_decks", key = "#userId")
     public List<DeckResponseDTO> getUserDecks(Long userId) {
         log.info("Lấy danh sách tất cả bộ thẻ của userId: {}", userId);
         List<Deck> decks = deckRepository.findByUserIdOrderByCreatedAtDesc(userId);
@@ -155,6 +155,13 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
     public DeckResponseDTO getDeckById(Long userId, Long deckId) {
         Deck deck = deckRepository.findById(deckId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bộ thẻ với ID: " + deckId));
+        boolean isOwner = deck.getUserId() != null && deck.getUserId().equals(userId);
+        boolean isPublic = Boolean.TRUE.equals(deck.getIsPublic());
+        boolean isSystem = deck.getSource() == com.englishsmart.learning.enums.DeckSource.SYSTEM_TOPIC;
+        if (!isOwner && !isPublic && !isSystem) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập bộ thẻ này");
+        }
         return deckConverter.toDeckResponse(deck);
     }
 
@@ -272,7 +279,12 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
     }
 
     private Deck findDeckByIdAndUser(Long deckId, Long userId) {
-        return deckRepository.findByIdAndUserId(deckId, userId)
+        Deck deck = deckRepository.findById(deckId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bộ thẻ với ID: " + deckId));
+        if (deck.getUserId() == null || !deck.getUserId().equals(userId)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Bạn không có quyền chỉnh sửa bộ thẻ này");
+        }
+        return deck;
     }
 }
