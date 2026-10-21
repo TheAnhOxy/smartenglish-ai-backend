@@ -26,7 +26,7 @@ public class NotificationProducerClient {
     @Value("${app.services.notification.url:${APP_SERVICES_NOTIFICATION_URL:http://smartenglish-notification-service:8086}}")
     private String notificationServiceUrl;
 
-    @Value("${app.internal.secret:SmartEnglishInternalSecretKey2026}")
+    @Value("${app.internal.secret}")
     private String internalSecret;
 
     public void sendFriendRequest(Long recipientId, String requesterName) {

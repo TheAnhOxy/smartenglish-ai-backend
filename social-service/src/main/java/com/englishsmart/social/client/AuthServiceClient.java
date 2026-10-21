@@ -26,7 +26,7 @@ public class AuthServiceClient {
     @Value("${app.services.auth.url:${APP_SERVICES_AUTH_URL:http://smartenglish-auth-service:8081}}")
     private String authServiceUrl;
 
-    @Value("${app.internal.secret:SmartEnglishInternalSecretKey2026}")
+    @Value("${app.internal.secret}")
     private String internalSecret;
 
     /**

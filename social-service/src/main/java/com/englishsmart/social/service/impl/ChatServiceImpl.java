@@ -386,10 +386,10 @@ public class ChatServiceImpl implements ChatService {
     @Override
     public ChatMessage recallMessage(String conversationId, String messageId, Long userId) {
         ChatMessage message = messageRepository.findById(messageId)
-                .orElseThrow(() -> new RuntimeException("Không tìm thấy tin nhắn: " + messageId));
+                .orElseThrow(() -> new com.englishsmart.social.exception.ResourceNotFoundException("Không tìm thấy tin nhắn: " + messageId));
 
         if (!message.getSenderId().equals(userId)) {
-            throw new RuntimeException("Chỉ người gửi mới có quyền thu hồi tin nhắn này");
+            throw new com.englishsmart.social.exception.ForBiddenException("Chỉ người gửi mới có quyền thu hồi tin nhắn này");
         }
 
         message.setIsRecalled(true);
