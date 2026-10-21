@@ -2,18 +2,36 @@
 .git
 .gitignore
 
+# Environment & Secrets (NEVER bake into image)
+.env
+.env.*
+.env.local
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+ENV/
+
 # IDE files
 .idea
 *.iml
 .vscode
 
-# Maven target (chỉ cần src/, pom.xml, .mvn/)
+# Maven target
 target/
 
 # Docker files
 Dockerfile
 .dockerignore
-docker-compose.yml
+docker-compose*.yml
 
 # OS files
 .DS_Store
