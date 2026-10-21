@@ -94,6 +94,11 @@ public class ScheduleNotificationService {
                     } catch (NumberFormatException ignored) {}
                 }
 
+                String targetLabel = item.getTargetLabel() != null && !item.getTargetLabel().isBlank()
+                        ? item.getTargetLabel()
+                        : "Chỉ bản thân";
+                String metaJson = "{\"targetLabel\":\"" + targetLabel.replace("\"", "\\\"") + "\"}";
+
                 notificationService.createNotification(CreateNotificationRequest.builder()
                         .userId(targetUserId)
                         .title(item.getTitle())
@@ -103,6 +108,7 @@ public class ScheduleNotificationService {
                         .targetLink("/app/lop-hoc")
                         .senderId(item.getCreatorId())
                         .senderName("Nhắc nhở theo lịch")
+                        .metadata(metaJson)
                         .build());
 
                 item.setStatus("SENT");
