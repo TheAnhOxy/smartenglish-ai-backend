@@ -20,6 +20,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 
 @Service
@@ -27,15 +28,19 @@ import java.util.List;
 @Slf4j
 public class PronunciationLessonServiceImpl implements PronunciationLessonService {
 
+    private static final String CACHE_PAGE = "pronunciation_page";
+    private static final String CACHE_DETAIL = "pronunciation_detail";
+    private static final String CACHE_TRASH = "pronunciation_trash";
+
     private final PronunciationLessonRepository repository;
     private final ModelMapper modelMapper;
 
     @Override
     @Transactional(readOnly = true)
-    @Cacheable(value = "pronunciation_page", key = "{#search, #category, #cefrLevel, #status, #sortBy, #page, #size}")
+    @Cacheable(value = CACHE_PAGE, key = "{#search, #category, #cefrLevel, #status, #sortBy, #page, #size, #trash}")
     public PageResponseDTO<PronunciationLessonResponseDTO> getLessons(
             String search, String category, String cefrLevel, String status,
-            String sortBy, int page, int size
+            String sortBy, int page, int size, boolean trash
     ) {
         Sort sort = resolveSort(sortBy);
         Pageable pageable = PageRequest.of(Math.max(0, page - 1), size, sort);
@@ -46,7 +51,7 @@ public class PronunciationLessonServiceImpl implements PronunciationLessonServic
         String statusParam   = (status    != null && !status.isBlank())    ? status.trim()    : null;
 
         Page<PronunciationLesson> pageData = repository.findWithFilters(
-                searchParam, categoryParam, cefrParam, statusParam, pageable
+                searchParam, categoryParam, cefrParam, statusParam, trash, pageable
         );
 
         List<PronunciationLessonResponseDTO> items = pageData.getContent().stream()
@@ -64,7 +69,7 @@ public class PronunciationLessonServiceImpl implements PronunciationLessonServic
 
     @Override
     @Transactional(readOnly = true)
-    @Cacheable(value = "pronunciation_detail", key = "#id")
+    @Cacheable(value = CACHE_DETAIL, key = "#id")
     public PronunciationLessonResponseDTO getLessonById(Long id) {
         PronunciationLesson entity = findOrThrow(id);
         return modelMapper.map(entity, PronunciationLessonResponseDTO.class);
@@ -73,8 +78,9 @@ public class PronunciationLessonServiceImpl implements PronunciationLessonServic
     @Override
     @Transactional
     @Caching(evict = {
-            @CacheEvict(value = "pronunciation_page", allEntries = true),
-            @CacheEvict(value = "pronunciation_detail", allEntries = true)
+            @CacheEvict(value = CACHE_PAGE, allEntries = true),
+            @CacheEvict(value = CACHE_DETAIL, allEntries = true),
+            @CacheEvict(value = CACHE_TRASH, allEntries = true)
     })
     public PronunciationLessonResponseDTO createLesson(PronunciationLessonRequestDTO request) {
         PronunciationLesson entity = modelMapper.map(request, PronunciationLesson.class);
@@ -93,8 +99,9 @@ public class PronunciationLessonServiceImpl implements PronunciationLessonServic
     @Override
     @Transactional
     @Caching(evict = {
-            @CacheEvict(value = "pronunciation_page", allEntries = true),
-            @CacheEvict(value = "pronunciation_detail", allEntries = true)
+            @CacheEvict(value = CACHE_PAGE, allEntries = true),
+            @CacheEvict(value = CACHE_DETAIL, allEntries = true),
+            @CacheEvict(value = CACHE_TRASH, allEntries = true)
     })
     public PronunciationLessonResponseDTO updateLesson(Long id, PronunciationLessonRequestDTO request) {
         PronunciationLesson entity = findOrThrow(id);
@@ -107,8 +114,9 @@ public class PronunciationLessonServiceImpl implements PronunciationLessonServic
     @Override
     @Transactional
     @Caching(evict = {
-            @CacheEvict(value = "pronunciation_page", allEntries = true),
-            @CacheEvict(value = "pronunciation_detail", allEntries = true)
+            @CacheEvict(value = CACHE_PAGE, allEntries = true),
+            @CacheEvict(value = CACHE_DETAIL, allEntries = true),
+            @CacheEvict(value = CACHE_TRASH, allEntries = true)
     })
     public PronunciationLessonResponseDTO togglePublish(Long id) {
         PronunciationLesson entity = findOrThrow(id);
@@ -122,13 +130,50 @@ public class PronunciationLessonServiceImpl implements PronunciationLessonServic
     @Override
     @Transactional
     @Caching(evict = {
-            @CacheEvict(value = "pronunciation_page", allEntries = true),
-            @CacheEvict(value = "pronunciation_detail", allEntries = true)
+            @CacheEvict(value = CACHE_PAGE, allEntries = true),
+            @CacheEvict(value = CACHE_DETAIL, allEntries = true),
+            @CacheEvict(value = CACHE_TRASH, allEntries = true)
     })
     public void deleteLesson(Long id) {
         PronunciationLesson entity = findOrThrow(id);
+        entity.setDeletedAt(OffsetDateTime.now());
+        repository.save(entity);
+        log.info("Đã xóa mềm bài phát âm (chuyển vào thùng rác): id={}, title={}", id, entity.getTitle());
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_PAGE, allEntries = true),
+            @CacheEvict(value = CACHE_DETAIL, allEntries = true),
+            @CacheEvict(value = CACHE_TRASH, allEntries = true)
+    })
+    public PronunciationLessonResponseDTO restoreLesson(Long id) {
+        PronunciationLesson entity = findOrThrow(id);
+        entity.setDeletedAt(null);
+        PronunciationLesson saved = repository.save(entity);
+        log.info("Đã khôi phục bài phát âm từ thùng rác: id={}, title={}", id, entity.getTitle());
+        return modelMapper.map(saved, PronunciationLessonResponseDTO.class);
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_PAGE, allEntries = true),
+            @CacheEvict(value = CACHE_DETAIL, allEntries = true),
+            @CacheEvict(value = CACHE_TRASH, allEntries = true)
+    })
+    public void permanentDeleteLesson(Long id) {
+        PronunciationLesson entity = findOrThrow(id);
         repository.delete(entity);
-        log.info("Đã xóa bài phát âm: id={}, title={}", id, entity.getTitle());
+        log.info("Đã xóa vĩnh viễn bài phát âm khỏi CSDL: id={}, title={}", id, entity.getTitle());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @Cacheable(value = CACHE_TRASH, key = "'count'")
+    public long getTrashCount() {
+        return repository.countTrash();
     }
 
     // ─── Private helpers ──────────────────────────────────────────────────────

@@ -79,7 +79,7 @@ public class PublicVocabularyServiceImpl implements PublicVocabularyService {
         log.info("Tìm kiếm từ vựng với keyword: {}, topicId: {}, cefrLevel: {}", search, topicId, cefrLevel);
         Pageable pageable = PageRequest.of(Math.max(0, page - 1), Math.max(1, size), Sort.by("word").ascending());
 
-        Page<Word> wordPage = wordRepository.searchWords(search, partOfSpeech, topicId, pageable);
+        Page<Word> wordPage = wordRepository.searchWords(search, partOfSpeech, topicId, false, pageable);
 
         List<WordDetailResponseDTO> content = wordPage.getContent().stream()
                 .filter(w -> cefrLevel == null || cefrLevel.isBlank() || cefrLevel.equalsIgnoreCase(w.getCefrLevel()))

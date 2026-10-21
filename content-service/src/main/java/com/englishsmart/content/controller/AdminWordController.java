@@ -33,14 +33,26 @@ public class AdminWordController {
             @RequestParam(value = "partOfSpeech", required = false) String partOfSpeech,
             @RequestParam(value = "topicId", required = false) Long topicId,
             @RequestParam(value = "sortBy", required = false, defaultValue = "created_desc") String sortBy,
+            @RequestParam(value = "trash", required = false, defaultValue = "false") boolean trash,
             @RequestParam(value = "page", required = false, defaultValue = "1") int page,
             @RequestParam(value = "size", required = false, defaultValue = "10") int size
     ) {
-        PageResponseDTO<WordResponseDTO> response = wordService.getWords(search, partOfSpeech, topicId, sortBy, page, size);
+        PageResponseDTO<WordResponseDTO> response = wordService.getWords(search, partOfSpeech, topicId, sortBy, page, size, trash);
         return ResponseEntity.ok(ApiResponse.<PageResponseDTO<WordResponseDTO>>builder()
                 .status(HttpStatus.OK.value())
                 .message("Lấy danh sách từ vựng thành công")
                 .data(response)
+                .build());
+    }
+
+    @GetMapping("/trash/count")
+    @Operation(summary = "Lấy số lượng từ vựng đang nằm trong thùng rác")
+    public ResponseEntity<ApiResponse<Long>> getTrashCount() {
+        long count = wordService.getTrashCount();
+        return ResponseEntity.ok(ApiResponse.<Long>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy số lượng từ vựng trong thùng rác thành công")
+                .data(count)
                 .build());
     }
 
@@ -160,12 +172,33 @@ public class AdminWordController {
     }
 
     @DeleteMapping("/{id}")
-    @Operation(summary = "Xóa từ vựng theo ID")
+    @Operation(summary = "Xóa mềm từ vựng (chuyển vào thùng rác)")
     public ResponseEntity<ApiResponse<Void>> deleteWord(@PathVariable("id") Long id) {
         wordService.deleteWord(id);
         return ResponseEntity.ok(ApiResponse.<Void>builder()
                 .status(HttpStatus.OK.value())
-                .message("Xóa từ vựng thành công")
+                .message("Đã chuyển từ vựng vào thùng rác")
+                .build());
+    }
+
+    @PatchMapping("/{id}/restore")
+    @Operation(summary = "Khôi phục từ vựng từ thùng rác")
+    public ResponseEntity<ApiResponse<WordResponseDTO>> restoreWord(@PathVariable("id") Long id) {
+        WordResponseDTO restored = wordService.restoreWord(id);
+        return ResponseEntity.ok(ApiResponse.<WordResponseDTO>builder()
+                .status(HttpStatus.OK.value())
+                .message("Khôi phục từ vựng thành công")
+                .data(restored)
+                .build());
+    }
+
+    @DeleteMapping("/{id}/permanent")
+    @Operation(summary = "Xóa vĩnh viễn từ vựng khỏi CSDL")
+    public ResponseEntity<ApiResponse<Void>> permanentDeleteWord(@PathVariable("id") Long id) {
+        wordService.permanentDeleteWord(id);
+        return ResponseEntity.ok(ApiResponse.<Void>builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã xóa vĩnh viễn từ vựng")
                 .build());
     }
 }

@@ -95,6 +95,70 @@ class ExamServiceImplTest {
         assertThat(result.getId()).isEqualTo(12L);
         assertThat(result.getSections()).hasSize(1);
         assertThat(result.getSections().get(0).getQuestionCount()).isEqualTo(2);
+        assertThat(result.getQuestions()).hasSize(2);
+        assertThat(result.getQuestions().get(0)).doesNotContainKey("correctAnswer");
+        assertThat(result.getQuestions().get(0)).doesNotContainKey("explanation");
+        assertThat(result.getQuestions().get(1)).doesNotContainKey("correctAnswer");
+        assertThat(result.getQuestions().get(1)).doesNotContainKey("explanation");
+    }
+
+    @Test
+    void publicPlacementExamStripsCorrectAnswerAndExplanation() {
+        Exam entity = Exam.builder()
+                .id(2L)
+                .title("Official Placement Test")
+                .category("PLACEMENT")
+                .totalQuestions(1)
+                .questions(List.of(
+                        Map.of("id", 1, "questionText", "What is AI?", "correctAnswer", "A", "explanation", "AI is...", "explanationVi", "AI là...")
+                ))
+                .build();
+        PublicExamSummaryResponseDTO summary = PublicExamSummaryResponseDTO.builder()
+                .id(2L)
+                .title("Official Placement Test")
+                .category("PLACEMENT")
+                .totalQuestions(1)
+                .build();
+
+        when(repository.findFirstByCategoryIgnoreCaseAndStatusIgnoreCaseAndDeletedAtIsNullOrderByIdDesc("PLACEMENT", "published"))
+                .thenReturn(Optional.of(entity));
+        when(modelMapper.map(entity, PublicExamSummaryResponseDTO.class)).thenReturn(summary);
+
+        PublicExamDetailResponseDTO result = service.getPublicPlacementExam();
+
+        assertThat(result.getId()).isEqualTo(2L);
+        assertThat(result.getCategory()).isEqualTo("PLACEMENT");
+        assertThat(result.getQuestions()).hasSize(1);
+        assertThat(result.getQuestions().get(0)).containsEntry("questionText", "What is AI?");
+        assertThat(result.getQuestions().get(0)).doesNotContainKey("correctAnswer");
+        assertThat(result.getQuestions().get(0)).doesNotContainKey("explanation");
+        assertThat(result.getQuestions().get(0)).doesNotContainKey("explanationVi");
+    }
+
+    @Test
+    void internalPlacementExamRetainsCorrectAnswerAndExplanation() {
+        Exam entity = Exam.builder()
+                .id(2L)
+                .title("Official Placement Test")
+                .category("PLACEMENT")
+                .totalQuestions(1)
+                .questions(List.of(
+                        Map.of("id", 1, "questionText", "What is AI?", "correctAnswer", "A", "explanation", "AI is...")
+                ))
+                .build();
+        com.englishsmart.content.dto.response.ExamResponseDTO internalDto = new com.englishsmart.content.dto.response.ExamResponseDTO();
+        internalDto.setId(2L);
+        internalDto.setQuestions(entity.getQuestions());
+
+        when(repository.findFirstByCategoryIgnoreCaseAndStatusIgnoreCaseAndDeletedAtIsNullOrderByIdDesc("PLACEMENT", "published"))
+                .thenReturn(Optional.of(entity));
+        when(modelMapper.map(entity, com.englishsmart.content.dto.response.ExamResponseDTO.class)).thenReturn(internalDto);
+
+        var result = service.getInternalPlacementExam();
+
+        assertThat(result.getId()).isEqualTo(2L);
+        assertThat(result.getQuestions()).hasSize(1);
+        assertThat(result.getQuestions().get(0)).containsEntry("correctAnswer", "A");
     }
 
     @Test

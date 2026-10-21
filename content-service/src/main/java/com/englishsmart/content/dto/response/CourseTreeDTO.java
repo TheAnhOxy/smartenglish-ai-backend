@@ -20,5 +20,8 @@ public class CourseTreeDTO {
     private Boolean isPremium;
     private Integer totalLessons;
     private BigDecimal estimatedHours;
+    private String source; // SYSTEM or TEACHER
+    private String ownership; // SYSTEM or TEACHER
+    private Long createdBy;
     private List<LessonResponseDTO> lessons;
 }

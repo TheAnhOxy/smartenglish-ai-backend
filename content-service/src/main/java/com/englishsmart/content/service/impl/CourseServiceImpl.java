@@ -51,6 +51,7 @@ public class CourseServiceImpl implements CourseService {
                     .map(l -> mapToLessonResponse(l, course))
                     .collect(Collectors.toList());
 
+            String source = (course.getCreatedBy() != null && course.getCreatedBy() > 1L) ? "TEACHER" : "SYSTEM";
             tree.add(CourseTreeDTO.builder()
                     .id(course.getId())
                     .chapterNumber(chapterIndex++)
@@ -62,6 +63,9 @@ public class CourseServiceImpl implements CourseService {
                     .isPremium(Boolean.TRUE.equals(course.getIsPremium()))
                     .totalLessons(lessons.size())
                     .estimatedHours(course.getEstimatedHours())
+                    .source(source)
+                    .ownership(source)
+                    .createdBy(course.getCreatedBy() != null ? course.getCreatedBy() : 1L)
                     .lessons(lessonDTOs)
                     .build());
         }
@@ -144,6 +148,9 @@ public class CourseServiceImpl implements CourseService {
         if (dto.getCreatedBy() == null) {
             dto.setCreatedBy(c.getCreatedBy() != null ? c.getCreatedBy() : 1L);
         }
+        String source = (dto.getCreatedBy() != null && dto.getCreatedBy() > 1L) ? "TEACHER" : "SYSTEM";
+        dto.setSource(source);
+        dto.setOwnership(source);
         return dto;
     }
 
