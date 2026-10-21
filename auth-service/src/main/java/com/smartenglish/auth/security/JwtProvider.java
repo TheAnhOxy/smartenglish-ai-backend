@@ -6,7 +6,9 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
@@ -17,11 +19,25 @@ import java.util.UUID;
 @Component
 public class JwtProvider {
 
-    @Value("${jwt.secret:SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}")
+    @Value("${jwt.secret}")
     private String jwtSecret;
 
     @Value("${jwt.expiration-ms:86400000}") // 24 giờ
     private long jwtExpirationMs;
+
+    
+    @jakarta.annotation.PostConstruct
+    public void validateConfiguration() {
+        if (jwtSecret == null || jwtSecret.trim().isEmpty()) {
+            throw new IllegalStateException("JWT secret must not be blank");
+        }
+        if (jwtSecret.contains("CHANGE_ME")) {
+            throw new IllegalStateException("JWT secret must be changed from placeholder before running");
+        }
+        if (jwtSecret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("JWT secret must be at least 32 bytes (256 bits) for HMAC-SHA");
+        }
+    }
 
     private SecretKey getSigningKey() {
         byte[] keyBytes = jwtSecret.getBytes(StandardCharsets.UTF_8);
@@ -63,6 +79,22 @@ public class JwtProvider {
         } catch (Exception e) {
             log.error("Token JWT không hợp lệ: {}", e.getMessage());
             return false;
+        }
+    }
+
+    public Long extractUserId(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Yêu cầu đăng nhập");
+        }
+        try {
+            String token = authorization.substring(7).trim();
+            Claims claims = parseToken(token);
+            return Long.valueOf(claims.getSubject());
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("Token JWT không hợp lệ hoặc đã hết hạn: {}", e.getMessage());
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập không hợp lệ hoặc đã hết hạn");
         }
     }
 }

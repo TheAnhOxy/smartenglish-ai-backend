@@ -4,6 +4,7 @@ import com.englishsmart.teacher.dto.request.AssignmentCreateRequest;
 import com.englishsmart.teacher.dto.request.AssignmentGradeRequest;
 import com.englishsmart.teacher.dto.request.AssignmentSubmitRequest;
 import com.englishsmart.teacher.dto.request.ClassCreateRequest;
+import com.englishsmart.teacher.dto.request.ClassJoinRequest;
 import com.englishsmart.teacher.dto.request.ClassMemberAddRequest;
 import com.englishsmart.teacher.dto.request.ClassUpdateRequest;
 import com.englishsmart.teacher.dto.response.AssignmentResponse;
@@ -12,6 +13,7 @@ import com.englishsmart.teacher.dto.response.ClassMemberResponse;
 import com.englishsmart.teacher.dto.response.ClassResponse;
 import com.englishsmart.teacher.dto.response.TeacherQuotaStatusResponse;
 import com.englishsmart.teacher.enums.ClassStatus;
+import com.englishsmart.teacher.security.AuthenticatedUser;
 
 import java.util.List;
 
@@ -19,35 +21,37 @@ public interface ClassService {
 
     List<ClassResponse> getTeacherClasses(Long teacherId, String search, ClassStatus status);
 
-    ClassResponse getClassById(Long classId);
+    ClassResponse getClassById(Long classId, AuthenticatedUser user);
 
-    ClassResponse createClass(ClassCreateRequest request);
+    ClassResponse createClass(Long teacherId, ClassCreateRequest request);
 
-    ClassResponse updateClass(Long classId, ClassUpdateRequest request);
+    ClassResponse createClass(Long teacherId, boolean isAdmin, ClassCreateRequest request);
 
-    void deleteClass(Long classId);
+    ClassResponse updateClass(Long classId, Long teacherId, boolean isAdmin, ClassUpdateRequest request);
 
-    List<ClassMemberResponse> getClassMembers(Long classId);
+    void deleteClass(Long classId, Long teacherId, boolean isAdmin);
 
-    ClassMemberResponse addMemberToClass(Long classId, ClassMemberAddRequest request);
+    List<ClassMemberResponse> getClassMembers(Long classId, AuthenticatedUser user);
 
-    void removeMemberFromClass(Long classId, Long userId);
+    ClassMemberResponse addMemberToClass(Long classId, Long teacherId, boolean isAdmin, ClassMemberAddRequest request);
 
-    List<AssignmentResponse> getClassAssignments(Long classId);
+    void removeMemberFromClass(Long classId, Long userId, Long teacherId, boolean isAdmin);
 
-    AssignmentResponse createAssignment(Long classId, Long teacherId, AssignmentCreateRequest request);
+    List<AssignmentResponse> getClassAssignments(Long classId, AuthenticatedUser user);
 
-    AssignmentSubmissionResponse submitAssignment(Long assignmentId, AssignmentSubmitRequest request);
+    AssignmentResponse createAssignment(Long classId, Long teacherId, boolean isAdmin, AssignmentCreateRequest request);
 
-    List<AssignmentSubmissionResponse> getAssignmentSubmissions(Long assignmentId, Long teacherId);
+    AssignmentSubmissionResponse submitAssignment(Long assignmentId, Long studentId, AssignmentSubmitRequest request);
+
+    List<AssignmentSubmissionResponse> getAssignmentSubmissions(Long assignmentId, Long teacherId, boolean isAdmin);
 
     AssignmentSubmissionResponse getStudentSubmission(Long assignmentId, Long studentId);
 
-    AssignmentSubmissionResponse gradeSubmission(Long submissionId, Long teacherId, AssignmentGradeRequest request);
+    AssignmentSubmissionResponse gradeSubmission(Long submissionId, Long teacherId, boolean isAdmin, AssignmentGradeRequest request);
 
     TeacherQuotaStatusResponse getTeacherQuotaStatus(Long teacherId);
 
-    ClassResponse joinClassByCode(com.englishsmart.teacher.dto.request.ClassJoinRequest request);
+    ClassResponse joinClassByCode(Long studentId, ClassJoinRequest request);
 
     List<ClassResponse> getStudentJoinedClasses(Long studentId);
 }

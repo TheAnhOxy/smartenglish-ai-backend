@@ -445,30 +445,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             return response;
         }
 
-        // Logic dự phòng cho Stripe/giả lập kích hoạt ngay lập tức
-        OffsetDateTime now = OffsetDateTime.now();
-        boolean isExistingActive = subscription.getStatus() == SubscriptionStatus.ACTIVE
-                && subscription.getCurrentPeriodEnd() != null
-                && subscription.getCurrentPeriodEnd().isAfter(now);
-
-        OffsetDateTime baseTime = isExistingActive ? subscription.getCurrentPeriodEnd() : now;
-        OffsetDateTime newPeriodEnd = isYearly ? baseTime.plusYears(1) : baseTime.plusMonths(1);
-
-        subscription.setPlanId(request.getPlanId());
-        subscription.setStatus(SubscriptionStatus.ACTIVE);
-        subscription.setStore(SubscriptionStore.STRIPE);
-        subscription.setStoreSubscriptionId("SUB_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
-        if (!isExistingActive || subscription.getCurrentPeriodStart() == null) {
-            subscription.setCurrentPeriodStart(now);
-        }
-        subscription.setCancelAtPeriodEnd(false);
-        subscription.setCancelledAt(null);
-        subscription.setCancelReason(null);
-        subscription.setCurrentPeriodEnd(newPeriodEnd);
-
-        Subscription saved = subscriptionRepository.save(subscription);
-        log.info("User {} successfully subscribed to planId {}", userId, request.getPlanId());
-
+        // Khởi tạo đơn hàng PENDING chờ xác nhận thanh toán/đối soát
+        String orderCode = "ORD-" + System.currentTimeMillis() % 100000;
         Order order = Order.builder()
                 .userId(userId)
                 .amountOriginal(originalPrice)
@@ -476,20 +454,24 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .amountFinal(originalPrice)
                 .gateway(gateway)
                 .gatewayTxnId(txnId)
-                .status(OrderStatus.SUCCESS)
+                .status(OrderStatus.PENDING)
+                .orderCode(orderCode)
                 .invoiceNumber(invoiceNo)
+                .customerName(effectiveCustomerName)
+                .customerEmail(effectiveCustomerEmail)
+                .customerPhone(request.getCustomerPhone())
+                .courseName(planName)
                 .metadata(meta)
                 .createdAt(OffsetDateTime.now())
                 .build();
         Order savedOrder = orderRepository.save(order);
-        try {
-            activateSubscriptionForOrder(savedOrder);
-        } catch (Exception ex) {
-            log.warn("Lỗi kích hoạt quyền lợi gói hoặc gửi thông báo: {}", ex.getMessage());
-        }
 
-        SubscriptionStatusResponseDTO response = mapToStatusResponse(saved);
-        response.setLatestOrder(mapOrderToAdminDto(savedOrder));
+        SubscriptionStatusResponseDTO response = mapToStatusResponse(subscription);
+        AdminOrderDTO orderDto = mapOrderToAdminDto(savedOrder);
+        orderDto.setStatus("pending");
+        response.setLatestOrder(orderDto);
+        log.info("User {} khởi tạo đơn thanh toán gateway {}: Mã={}, Tiền={} VNĐ (PENDING)",
+                userId, gateway, savedOrder.getOrderCode(), originalPrice);
         return response;
     }
 
@@ -1425,5 +1407,50 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         if (userId == 8L) return "Thầy Vũ Đức Thắng";
         if (userId == 43L) return "Thầy Nguyễn Tuấn Anh";
         return "Học viên #" + userId;
+    }
+
+    @Override
+    @Transactional
+    public SubscriptionStatusResponseDTO adminGrantPlan(Long targetUserId, Integer planId, Integer durationDays, String reason, Long adminId) {
+        log.info("Admin {} cấp gói {} cho user {} với thời hạn {} ngày, lý do: {}", adminId, planId, targetUserId, durationDays, reason);
+        Subscription subscription = subscriptionRepository.findByUserId(targetUserId)
+                .orElseGet(() -> Subscription.builder().userId(targetUserId).build());
+
+        int effectiveDays = (durationDays != null && durationDays > 0) ? durationDays : 30;
+        int effectivePlanId = (planId != null && planId > 0) ? planId : 2;
+
+        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime newEnd = now.plusDays(effectiveDays);
+
+        subscription.setPlanId(effectivePlanId);
+        subscription.setStatus(SubscriptionStatus.ACTIVE);
+        subscription.setStore(SubscriptionStore.SEPAY);
+        subscription.setStoreSubscriptionId("ADMIN_GRANT_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        subscription.setCurrentPeriodStart(now);
+        subscription.setCurrentPeriodEnd(newEnd);
+        subscription.setCancelAtPeriodEnd(false);
+
+        Subscription saved = subscriptionRepository.save(subscription);
+
+        // Audit order
+        Order order = Order.builder()
+                .userId(targetUserId)
+                .amountOriginal(BigDecimal.ZERO)
+                .discountAmount(BigDecimal.ZERO)
+                .amountFinal(BigDecimal.ZERO)
+                .gateway(PaymentGateway.BANK_TRANSFER)
+                .status(OrderStatus.SUCCESS)
+                .orderCode("GRANT-" + System.currentTimeMillis() % 100000)
+                .courseName("Admin Cấp Gói Quyền Lợi")
+                .metadata(Map.of(
+                        "grantedByAdminId", adminId,
+                        "grantReason", reason != null ? reason : "Admin manual grant",
+                        "durationDays", effectiveDays
+                ))
+                .createdAt(now)
+                .build();
+        orderRepository.save(order);
+
+        return mapToStatusResponse(saved);
     }
 }

@@ -23,6 +23,9 @@ public class CourseTreeClientDTO {
     private String cefrLevelMin;
     private String cefrLevelMax;
     private Boolean isPremium;
+    private String source;
+    private String ownership;
+    private Long createdBy;
     private Integer totalLessons;
     private BigDecimal estimatedHours;
     private List<LessonClientDTO> lessons;

@@ -5,6 +5,7 @@ import com.englishsmart.learning.dto.request.SrsReviewRequestDTO;
 import com.englishsmart.learning.dto.response.DeckCardResponseDTO;
 import com.englishsmart.learning.dto.response.FlashcardStudyResponseDTO;
 import com.englishsmart.learning.dto.response.SrsReviewResponseDTO;
+import com.englishsmart.learning.entity.Deck;
 import com.englishsmart.learning.entity.DeckCard;
 import com.englishsmart.learning.entity.ReviewLog;
 import com.englishsmart.learning.entity.SrsState;
@@ -37,6 +38,7 @@ import java.util.stream.Collectors;
 public class SrsPracticeServiceImpl implements SrsPracticeService {
 
     private final SrsStateRepository srsStateRepository;
+    private final com.englishsmart.learning.repository.DeckRepository deckRepository;
     private final DeckCardRepository deckCardRepository;
     private final ReviewLogRepository reviewLogRepository;
     private final UserStatRepository userStatRepository;
@@ -48,6 +50,17 @@ public class SrsPracticeServiceImpl implements SrsPracticeService {
     @Transactional(readOnly = true)
     public FlashcardStudyResponseDTO getDueCardsForStudy(Long userId, Long deckId) {
         log.info("Lấy danh sách thẻ đến hạn ôn tập cho userId: {}, deckId: {}", userId, deckId);
+        if (deckId != null) {
+            Deck deck = deckRepository.findById(deckId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bộ thẻ với ID: " + deckId));
+            boolean isOwner = deck.getUserId() != null && deck.getUserId().equals(userId);
+            boolean isPublic = Boolean.TRUE.equals(deck.getIsPublic());
+            boolean isSystem = deck.getSource() == com.englishsmart.learning.enums.DeckSource.SYSTEM_TOPIC;
+            if (!isOwner && !isPublic && !isSystem) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập bộ thẻ này");
+            }
+        }
         String redisKey = "srs:due:" + userId + ":" + (deckId != null ? deckId : "all");
 
         try {
@@ -87,6 +100,17 @@ public class SrsPracticeServiceImpl implements SrsPracticeService {
 
         DeckCard card = deckCardRepository.findById(request.getCardId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thẻ học với ID: " + request.getCardId()));
+
+        if (card.getDeck() != null) {
+            Deck deck = card.getDeck();
+            boolean isOwner = deck.getUserId() != null && deck.getUserId().equals(userId);
+            boolean isPublic = Boolean.TRUE.equals(deck.getIsPublic());
+            boolean isSystem = deck.getSource() == com.englishsmart.learning.enums.DeckSource.SYSTEM_TOPIC;
+            if (!isOwner && !isPublic && !isSystem) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.FORBIDDEN, "Bạn không có quyền ôn tập thẻ này");
+            }
+        }
 
         SrsState srsState = srsStateRepository.findByUserIdAndDeckCard(userId, card)
                 .orElseGet(() -> srsStateRepository.save(SrsState.builder()

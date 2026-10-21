@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 @Builder
 public class AssignmentSubmitRequest {
 
-    @NotNull(message = "studentId không được để trống")
+    // Optional in request; populated from JWT subject by ClassController
     private Long studentId;
 
     private Long referenceResultId;

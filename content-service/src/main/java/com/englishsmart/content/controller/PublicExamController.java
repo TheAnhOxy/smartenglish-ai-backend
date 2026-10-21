@@ -2,6 +2,7 @@ package com.englishsmart.content.controller;
 
 import com.englishsmart.content.dto.request.PublicExamFilterDTO;
 import com.englishsmart.content.dto.response.ApiResponse;
+import com.englishsmart.content.dto.response.ExamResponseDTO;
 import com.englishsmart.content.dto.response.PageResponseDTO;
 import com.englishsmart.content.dto.response.PublicExamDetailResponseDTO;
 import com.englishsmart.content.dto.response.PublicExamSummaryResponseDTO;
@@ -54,6 +55,28 @@ public class PublicExamController {
                 .build());
     }
 
+    @GetMapping("/placement")
+    @Operation(summary = "Lấy bài thi đánh giá trình độ (Placement Test) đã xuất bản (không kèm đáp án)")
+    public ResponseEntity<ApiResponse<PublicExamDetailResponseDTO>> getPublishedPlacementExam() {
+        PublicExamDetailResponseDTO data = examService.getPublicPlacementExam();
+        return ResponseEntity.ok(ApiResponse.<PublicExamDetailResponseDTO>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy đề thi Placement Test thành công")
+                .data(data)
+                .build());
+    }
+
+    @GetMapping("/placement/internal")
+    @Operation(summary = "Lấy toàn bộ dữ liệu Placement Test kèm đáp án cho backend chấm điểm")
+    public ResponseEntity<ApiResponse<ExamResponseDTO>> getInternalPlacementExam() {
+        ExamResponseDTO data = examService.getInternalPlacementExam();
+        return ResponseEntity.ok(ApiResponse.<ExamResponseDTO>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy dữ liệu nội bộ Placement Test thành công")
+                .data(data)
+                .build());
+    }
+
     @GetMapping("/{id:[0-9]+}")
     @Operation(summary = "Lấy thông tin trước khi bắt đầu một bài thi đã xuất bản")
     public ResponseEntity<ApiResponse<PublicExamDetailResponseDTO>> getPublishedExamById(
@@ -63,6 +86,17 @@ public class PublicExamController {
         return ResponseEntity.ok(ApiResponse.<PublicExamDetailResponseDTO>builder()
                 .status(HttpStatus.OK.value())
                 .message("Lấy chi tiết bài thi thành công")
+                .data(data)
+                .build());
+    }
+
+    @GetMapping("/{id:[0-9]+}/internal")
+    @Operation(summary = "Lấy toàn bộ dữ liệu bài thi kèm đáp án theo ID cho backend chấm điểm")
+    public ResponseEntity<ApiResponse<ExamResponseDTO>> getInternalExamById(@PathVariable("id") Long id) {
+        ExamResponseDTO data = examService.getInternalExamById(id);
+        return ResponseEntity.ok(ApiResponse.<ExamResponseDTO>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy dữ liệu nội bộ bài thi thành công")
                 .data(data)
                 .build());
     }

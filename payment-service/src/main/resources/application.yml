@@ -8,9 +8,9 @@ spring:
     active: dev
 
   datasource:
-    url: jdbc:postgresql://ep-long-base-b3dzhceu-pooler.c-4.ap-southeast-1.aws.neon.tech/payment_db?sslmode=require&channel_binding=require
-    username: neondb_owner
-    password: npg_FGroDAhm0P5J
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
   jpa:
@@ -48,16 +48,19 @@ app:
     notification:
       url: ${APP_SERVICES_NOTIFICATION_URL:http://localhost:8086}
   internal:
-    secret: ${INTERNAL_SECRET:SmartEnglishInternalSecretKey2026}
+    secret: ${INTERNAL_SECRET}
+
+jwt:
+  secret: ${JWT_SECRET}
 
 
 sepay:
-  account-number: ${SEPAY_ACCOUNT_NUMBER:0963684871}
+  account-number: ${SEPAY_ACCOUNT_NUMBER}
   bank-code: ${SEPAY_BANK_CODE:MB}
-  account-name: ${SEPAY_ACCOUNT_NAME:NGUYEN TUAN ANH}
+  account-name: ${SEPAY_ACCOUNT_NAME}
   merchant-id: ${SEPAY_MERCHANT_ID:}
   api-token: ${SEPAY_API_TOKEN:}
-  webhook-token: ${SEPAY_WEBHOOK_TOKEN:SmartEnglishSepayWebhook2026}
+  webhook-token: ${SEPAY_WEBHOOK_TOKEN}
   qr-template: ${SEPAY_QR_TEMPLATE:compact}
   qr-base-url: ${SEPAY_QR_BASE_URL:https://qr.sepay.vn/img}
 

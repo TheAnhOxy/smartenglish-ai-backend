@@ -2,5 +2,8 @@
 target/
 .mvn/
 .env
+.env.local
+.env.*.local
+!.env.example
 __pycache__
 neon_backup_temp/

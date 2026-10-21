@@ -29,7 +29,7 @@ public class NotificationProducerClient {
     @Value("${app.services.notification.url:http://localhost:8086}")
     private String notificationServiceUrl;
 
-    @Value("${app.internal.secret:SmartEnglishInternalSecretKey2026}")
+    @Value("${app.internal.secret}")
     private String internalSecret;
 
     public void sendHomeworkAssigned(Long studentId, String assignmentTitle, String className, String teacherName, OffsetDateTime dueDate) {

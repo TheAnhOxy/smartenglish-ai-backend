@@ -28,7 +28,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,6 +50,7 @@ public class ExamServiceImpl implements ExamService {
     private static final String CACHE_TRASH      = "exam_trash_count";
     private static final String CACHE_PUBLIC_PAGE       = "public_exam_page";
     private static final String CACHE_PUBLIC_DETAIL     = "public_exam_detail";
+    private static final String CACHE_PUBLIC_PLACEMENT  = "public_exam_placement";
     private static final String CACHE_PUBLIC_CATEGORIES = "public_exam_categories";
 
     // ─── Read Operations ──────────────────────────────────────────────────────
@@ -167,8 +170,45 @@ public class ExamServiceImpl implements ExamService {
                 .passingScore(summary.getPassingScore())
                 .xpReward(summary.getXpReward())
                 .sections(toPublicSections(entity))
-                .questions(entity.getQuestions())
+                .questions(sanitizePublicQuestions(entity.getQuestions()))
                 .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @Cacheable(value = CACHE_PUBLIC_PLACEMENT)
+    public PublicExamDetailResponseDTO getPublicPlacementExam() {
+        Exam entity = repository.findFirstByCategoryIgnoreCaseAndStatusIgnoreCaseAndDeletedAtIsNullOrderByIdDesc("PLACEMENT", "published")
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài thi Placement Test đã xuất bản"));
+
+        PublicExamSummaryResponseDTO summary = modelMapper.map(entity, PublicExamSummaryResponseDTO.class);
+        return PublicExamDetailResponseDTO.builder()
+                .id(summary.getId())
+                .title(summary.getTitle())
+                .description(summary.getDescription())
+                .category(summary.getCategory())
+                .cefrLevel(summary.getCefrLevel())
+                .durationMinutes(summary.getDurationMinutes())
+                .totalQuestions(summary.getTotalQuestions())
+                .passingScore(summary.getPassingScore())
+                .xpReward(summary.getXpReward())
+                .sections(toPublicSections(entity))
+                .questions(sanitizePublicQuestions(entity.getQuestions()))
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ExamResponseDTO getInternalPlacementExam() {
+        Exam entity = repository.findFirstByCategoryIgnoreCaseAndStatusIgnoreCaseAndDeletedAtIsNullOrderByIdDesc("PLACEMENT", "published")
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài thi Placement Test đã xuất bản"));
+        return modelMapper.map(entity, ExamResponseDTO.class);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ExamResponseDTO getInternalExamById(Long id) {
+        return getExamById(id);
     }
 
     @Override
@@ -176,6 +216,21 @@ public class ExamServiceImpl implements ExamService {
     @Cacheable(value = CACHE_PUBLIC_CATEGORIES)
     public List<String> getPublicCategories() {
         return repository.findDistinctPublishedCategories();
+    }
+
+    private List<Map<String, Object>> sanitizePublicQuestions(List<Map<String, Object>> questions) {
+        if (questions == null || questions.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Map<String, Object>> sanitized = new ArrayList<>(questions.size());
+        for (Map<String, Object> question : questions) {
+            Map<String, Object> cleanQuestion = new LinkedHashMap<>(question);
+            cleanQuestion.remove("correctAnswer");
+            cleanQuestion.remove("explanation");
+            cleanQuestion.remove("explanationVi");
+            sanitized.add(cleanQuestion);
+        }
+        return sanitized;
     }
 
     // ─── Write Operations ─────────────────────────────────────────────────────
@@ -189,6 +244,7 @@ public class ExamServiceImpl implements ExamService {
             @CacheEvict(value = CACHE_TRASH,      allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_PLACEMENT,  allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public ExamResponseDTO createExam(ExamRequestDTO request) {
@@ -223,6 +279,7 @@ public class ExamServiceImpl implements ExamService {
             @CacheEvict(value = CACHE_TRASH,      allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_PLACEMENT,  allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public ExamResponseDTO updateExam(Long id, ExamRequestDTO request) {
@@ -257,6 +314,7 @@ public class ExamServiceImpl implements ExamService {
             @CacheEvict(value = CACHE_DETAIL, key = "#id"),
             @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_PLACEMENT,  allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public ExamResponseDTO togglePublish(Long id) {
@@ -275,6 +333,7 @@ public class ExamServiceImpl implements ExamService {
             @CacheEvict(value = CACHE_CATEGORIES, allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_PLACEMENT,  allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public ExamResponseDTO duplicateExam(Long id, String authorName, String authorEmail) {
@@ -312,6 +371,7 @@ public class ExamServiceImpl implements ExamService {
             @CacheEvict(value = CACHE_TRASH,      allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_PLACEMENT,  allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public void deleteExam(Long id) {
@@ -330,6 +390,7 @@ public class ExamServiceImpl implements ExamService {
             @CacheEvict(value = CACHE_TRASH,      allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_PLACEMENT,  allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public void restoreExam(Long id) {
@@ -348,6 +409,7 @@ public class ExamServiceImpl implements ExamService {
             @CacheEvict(value = CACHE_TRASH,      allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_PAGE,       allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_DETAIL,     allEntries = true),
+            @CacheEvict(value = CACHE_PUBLIC_PLACEMENT,  allEntries = true),
             @CacheEvict(value = CACHE_PUBLIC_CATEGORIES, allEntries = true)
     })
     public void permanentDeleteExam(Long id) {

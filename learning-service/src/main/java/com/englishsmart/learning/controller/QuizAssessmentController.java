@@ -53,7 +53,7 @@ public class QuizAssessmentController {
     @Operation(summary = "Bắt đầu làm bài thi / quiz", description = "Tạo lượt thi mới (Attempt) và lưu thời gian bắt đầu")
     @PostMapping("/quizzes/{id}/start")
     public ResponseEntity<ApiResponse> startAttempt(
-            @RequestHeader("Authorization") String authorization,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable("id") Long quizId
     ) {
         Long userId = identityService.requireUser(authorization).id();
@@ -68,7 +68,7 @@ public class QuizAssessmentController {
     @Operation(summary = "Nộp bài thi / quiz", description = "Nộp danh sách câu trả lời, tính điểm phần trăm, thống kê kỹ năng và giải thích chi tiết đáp án")
     @PostMapping("/attempts/submit")
     public ResponseEntity<ApiResponse> submitAttempt(
-            @RequestHeader("Authorization") String authorization,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody SubmitAttemptRequestDTO request
     ) {
         Long userId = identityService.requireUser(authorization).id();
@@ -83,7 +83,7 @@ public class QuizAssessmentController {
     @Operation(summary = "Xem kết quả bài thi chi tiết", description = "Lấy thông tin lượt thi đã thực hiện kèm danh sách câu trả lời và đáp án đúng")
     @GetMapping("/attempts/{id}")
     public ResponseEntity<ApiResponse> getAttemptResult(
-            @RequestHeader("Authorization") String authorization,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable("id") Long attemptId
     ) {
         Long userId = identityService.requireUser(authorization).id();

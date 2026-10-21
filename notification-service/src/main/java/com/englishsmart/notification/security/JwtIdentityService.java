@@ -18,10 +18,10 @@ import java.util.Optional;
 @Slf4j
 public class JwtIdentityService {
 
-    @Value("${jwt.secret:SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}")
+    @Value("${jwt.secret}")
     private String jwtSecret;
 
-    @Value("${app.internal.secret:SmartEnglishInternalSecretKey2026}")
+    @Value("${app.internal.secret}")
     private String internalSecret;
 
     public AuthenticatedUser requireUser(String authorization) {

@@ -4,6 +4,8 @@ import com.englishsmart.social.dto.request.CommentRequest;
 import com.englishsmart.social.dto.request.CreatePostRequest;
 import com.englishsmart.social.entity.CommunityPost;
 import com.englishsmart.social.entity.PostComment;
+import com.englishsmart.social.security.AuthenticatedUser;
+import com.englishsmart.social.security.JwtIdentityService;
 import com.englishsmart.social.service.PostService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -23,6 +25,7 @@ import java.util.Map;
 public class PostController {
 
     private final PostService postService;
+    private final JwtIdentityService identityService;
 
     @GetMapping
     @Operation(summary = "Lấy danh sách bài viết trên bảng tin")
@@ -54,7 +57,14 @@ public class PostController {
 
     @PostMapping
     @Operation(summary = "Đăng bài viết mới lên bảng tin")
-    public ResponseEntity<Map<String, Object>> createPost(@RequestBody CreatePostRequest req) {
+    public ResponseEntity<Map<String, Object>> createPost(
+            @RequestHeader("Authorization") String authorization,
+            @RequestBody CreatePostRequest req
+    ) {
+        AuthenticatedUser actor = identityService.requireUser(authorization);
+        req.setAuthorId(actor.id());
+        req.setAuthorName(actor.displayName());
+        req.setAuthorRole(actor.role());
         CommunityPost post = postService.createPost(req);
         Map<String, Object> res = new HashMap<>();
         res.put("status", "SUCCESS");
@@ -66,10 +76,10 @@ public class PostController {
     @Operation(summary = "Xoá bài viết")
     public ResponseEntity<Map<String, Object>> deletePost(
             @PathVariable String id,
-            @RequestParam(required = false) Long userId,
-            @RequestParam(defaultValue = "false") boolean isAdmin
+            @RequestHeader("Authorization") String authorization
     ) {
-        postService.deletePost(id, userId, isAdmin);
+        AuthenticatedUser actor = identityService.requireUser(authorization);
+        postService.deletePost(id, actor.id(), actor.isAdmin());
         Map<String, Object> res = new HashMap<>();
         res.put("status", "SUCCESS");
         res.put("message", "Đã xoá bài viết thành công");
@@ -80,9 +90,10 @@ public class PostController {
     @Operation(summary = "Thả tim hoặc bỏ tim bài viết")
     public ResponseEntity<Map<String, Object>> toggleLike(
             @PathVariable String id,
-            @RequestParam Long userId
+            @RequestHeader("Authorization") String authorization
     ) {
-        CommunityPost post = postService.toggleLike(id, userId);
+        AuthenticatedUser actor = identityService.requireUser(authorization);
+        CommunityPost post = postService.toggleLike(id, actor.id());
         Map<String, Object> res = new HashMap<>();
         res.put("status", "SUCCESS");
         res.put("data", post);
@@ -93,8 +104,13 @@ public class PostController {
     @Operation(summary = "Thêm bình luận cho bài viết")
     public ResponseEntity<Map<String, Object>> addComment(
             @PathVariable String id,
+            @RequestHeader("Authorization") String authorization,
             @RequestBody CommentRequest req
     ) {
+        AuthenticatedUser actor = identityService.requireUser(authorization);
+        req.setAuthorId(actor.id());
+        req.setAuthorName(actor.displayName());
+        req.setAuthorRole(actor.role());
         PostComment comment = postService.addComment(id, req);
         Map<String, Object> res = new HashMap<>();
         res.put("status", "SUCCESS");
@@ -107,13 +123,14 @@ public class PostController {
     public ResponseEntity<Map<String, Object>> deleteComment(
             @PathVariable String postId,
             @PathVariable String commentId,
-            @RequestParam(required = false) Long userId,
-            @RequestParam(defaultValue = "false") boolean isAdmin
+            @RequestHeader("Authorization") String authorization
     ) {
-        postService.deleteComment(postId, commentId, userId, isAdmin);
+        AuthenticatedUser actor = identityService.requireUser(authorization);
+        postService.deleteComment(postId, commentId, actor.id(), actor.isAdmin());
         Map<String, Object> res = new HashMap<>();
         res.put("status", "SUCCESS");
         res.put("message", "Đã xoá bình luận");
         return ResponseEntity.ok(res);
     }
 }
+

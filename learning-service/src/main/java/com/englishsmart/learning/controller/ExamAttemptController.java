@@ -33,7 +33,7 @@ public class ExamAttemptController {
     @PostMapping("/{examId}/start")
     public ResponseEntity<ApiResponse> startAttempt(
             @PathVariable("examId") Long examId,
-            @RequestHeader("Authorization") String authorization
+            @RequestHeader(value = "Authorization", required = false) String authorization
     ) {
         Long userId = identityService.requireUser(authorization).id();
         ExamAttemptSessionResponseDTO session = examAttemptService.startAttempt(userId, examId);
@@ -50,7 +50,7 @@ public class ExamAttemptController {
     @GetMapping("/{examId}/active")
     public ResponseEntity<ApiResponse> getActiveAttempt(
             @PathVariable("examId") Long examId,
-            @RequestHeader("Authorization") String authorization
+            @RequestHeader(value = "Authorization", required = false) String authorization
     ) {
         Long userId = identityService.requireUser(authorization).id();
         ExamAttemptSessionResponseDTO session = examAttemptService.getActiveAttempt(userId, examId);
@@ -67,7 +67,7 @@ public class ExamAttemptController {
     @PostMapping("/attempts/{attemptId}/submit")
     public ResponseEntity<ApiResponse> submitAttempt(
             @PathVariable("attemptId") Long attemptId,
-            @RequestHeader("Authorization") String authorization,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody SubmitExamAttemptRequest request
     ) {
         Long userId = identityService.requireUser(authorization).id();
@@ -85,7 +85,7 @@ public class ExamAttemptController {
     @GetMapping("/attempts/{attemptId}")
     public ResponseEntity<ApiResponse> getAttemptResult(
             @PathVariable("attemptId") Long attemptId,
-            @RequestHeader("Authorization") String authorization
+            @RequestHeader(value = "Authorization", required = false) String authorization
     ) {
         Long userId = identityService.requireUser(authorization).id();
         ExamAttemptResultResponseDTO result = examAttemptService.getAttemptResult(userId, attemptId);
@@ -102,7 +102,7 @@ public class ExamAttemptController {
     @GetMapping("/history")
     public ResponseEntity<ApiResponse> getAllUserAttempts(
             @RequestParam(required = false) Long examId,
-            @RequestHeader("Authorization") String authorization,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
@@ -122,7 +122,7 @@ public class ExamAttemptController {
     @GetMapping("/{examId}/history")
     public ResponseEntity<ApiResponse> getAttemptHistory(
             @PathVariable("examId") Long examId,
-            @RequestHeader("Authorization") String authorization,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
@@ -138,11 +138,32 @@ public class ExamAttemptController {
         );
     }
 
+    @Operation(summary = "Admin xem lịch sử các lượt làm bài thi của học viên theo targetUserId")
+    @GetMapping("/admin/users/{targetUserId}/history")
+    public ResponseEntity<ApiResponse> getAdminUserAttempts(
+            @PathVariable("targetUserId") Long targetUserId,
+            @RequestParam(required = false) Long examId,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        identityService.requireAdmin(authorization);
+        Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)));
+        Page<ExamAttemptResultResponseDTO> history = examAttemptService.getUserAttempts(targetUserId, examId, pageable);
+        return ResponseEntity.ok(
+                ApiResponse.builder()
+                        .status(HttpStatus.OK.value())
+                        .message("Admin lấy lịch sử làm bài thi của học viên thành công")
+                        .data(history)
+                        .build()
+        );
+    }
+
     @Operation(summary = "Lưu đáp án từng câu trong khi làm bài (real-time save)")
     @PutMapping("/attempts/{attemptId}/answers")
     public ResponseEntity<Void> saveAnswer(
             @PathVariable("attemptId") Long attemptId,
-            @RequestHeader("Authorization") String authorization,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody SaveAnswerRequestDTO request
     ) {
         Long userId = identityService.requireUser(authorization).id();

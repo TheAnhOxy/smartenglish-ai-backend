@@ -6,6 +6,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
@@ -20,18 +24,28 @@ public class TeacherQuotaClient {
     @Value("${app.services.payment.url:http://localhost:8085}")
     private String paymentServiceUrl;
 
+    @Value("${app.internal.secret}")
+    private String internalSecret;
+
     /**
-     * Tra cứu hạn mức của giáo viên từ payment-service.
-     * Nếu không gọi được (payment-service offline hoặc lỗi mạng), fallback về Starter plan hạn mức chuẩn.
+     * Tra cứu hạn mức của giáo viên từ payment-service bằng Internal Service Authentication.
+     * Nếu không gọi được (payment-service offline hoặc lỗi mạng), trả trạng thái UNAVAILABLE,
+     * tuyệt đối không tự ý giả lập Starter plan như dữ liệu thật.
      */
     public TeacherQuotaDTO getTeacherQuota(Long teacherId) {
         if (teacherId == null) {
-            return TeacherQuotaDTO.defaultStarterQuota(null);
+            return null;
         }
 
         try {
             String url = paymentServiceUrl + "/payment/teacher/quota?teacherId=" + teacherId;
-            JsonNode root = restTemplate.getForObject(url, JsonNode.class);
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("X-Internal-Service", internalSecret);
+            HttpEntity<Void> requestEntity = new HttpEntity<>(headers);
+
+            ResponseEntity<JsonNode> responseEntity = restTemplate.exchange(url, HttpMethod.GET, requestEntity, JsonNode.class);
+            JsonNode root = responseEntity.getBody();
+
             if (root != null) {
                 JsonNode data = root.has("data") ? root.get("data") : root;
                 TeacherQuotaDTO response = objectMapper.treeToValue(data, TeacherQuotaDTO.class);
@@ -42,10 +56,20 @@ public class TeacherQuotaClient {
                 }
             }
         } catch (Exception e) {
-            log.warn("Không thể kết nối payment-service để lấy quota cho teacherId={}: {}. Sử dụng hạn mức Starter mặc định.",
+            log.warn("Không thể kết nối payment-service để lấy quota cho teacherId={}: {}",
                     teacherId, e.getMessage());
         }
 
-        return TeacherQuotaDTO.defaultStarterQuota(teacherId);
+        // Trạng thái không xác định khi payment-service lỗi - không trả mock Starter
+        return TeacherQuotaDTO.builder()
+                .userId(teacherId)
+                .status("UNAVAILABLE")
+                .planCode("UNKNOWN")
+                .planName("Không xác định (Dịch vụ thanh toán không khả dụng)")
+                .isPremium(false)
+                .maxClasses(null)
+                .maxStudents(null)
+                .aiQuotaMonthly(null)
+                .build();
     }
 }

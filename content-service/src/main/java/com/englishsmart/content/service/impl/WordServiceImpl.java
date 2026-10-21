@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -87,6 +88,8 @@ public class WordServiceImpl implements WordService {
                 if (wordsCache != null) wordsCache.clear();
                 var topicsCache = cacheManager.getCache("topics_list");
                 if (topicsCache != null) topicsCache.clear();
+                var trashCache = cacheManager.getCache("words_trash_count");
+                if (trashCache != null) trashCache.clear();
             } catch (Exception e) {
                 log.warn("Lỗi khi xóa cache từ vựng: {}", e.getMessage());
             }
@@ -95,11 +98,11 @@ public class WordServiceImpl implements WordService {
 
     @Override
     @Transactional
-    @Cacheable(value = "words_page", key = "{#search, #partOfSpeech, #topicId, #sortBy, #page, #size}",
+    @Cacheable(value = "words_page", key = "{#search, #partOfSpeech, #topicId, #sortBy, #page, #size, #trash}",
                unless = "#result == null || #result.items == null || #result.items.isEmpty()")
-    public PageResponseDTO<WordResponseDTO> getWords(String search, String partOfSpeech, Long topicId, String sortBy, int page, int size) {
-        log.info("Truy vấn danh sách từ vựng từ CSDL: search='{}', partOfSpeech='{}', topicId={}, sortBy='{}', page={}, size={}",
-                search, partOfSpeech, topicId, sortBy, page, size);
+    public PageResponseDTO<WordResponseDTO> getWords(String search, String partOfSpeech, Long topicId, String sortBy, int page, int size, boolean trash) {
+        log.info("Truy vấn danh sách từ vựng từ CSDL: search='{}', partOfSpeech='{}', topicId={}, sortBy='{}', page={}, size={}, trash={}",
+                search, partOfSpeech, topicId, sortBy, page, size, trash);
         int pageIndex = Math.max(0, page - 1);
 
         Sort sort;
@@ -120,14 +123,15 @@ public class WordServiceImpl implements WordService {
                 (search != null && !search.isBlank()) ? search.trim() : null,
                 (partOfSpeech != null && !partOfSpeech.isBlank()) ? partOfSpeech.trim() : null,
                 topicId,
+                trash,
                 pageable
         );
         List<WordResponseDTO> items = wordPage.getContent().stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
 
-        // TỰ ĐỘNG TRA CỨU & NẠP ONLINE KHI TỪ/CỤM TỪ CHƯA CÓ TRONG CSDL:
-        if (items.isEmpty() && search != null && !search.isBlank()) {
+        // TỰ ĐỘNG TRA CỨU & NẠP ONLINE KHI TỪ/CỤM TỪ CHƯA CÓ TRONG CSDL (chỉ khi không ở chế độ thùng rác):
+        if (!trash && items.isEmpty() && search != null && !search.isBlank()) {
             String cleanSearch = search.trim().replaceAll("\\s+", " ");
             boolean noFilter = (partOfSpeech == null || partOfSpeech.isBlank()) && topicId == null;
             // Hỗ trợ cả từ đơn và cụm từ tiếng Anh hợp lệ (chữ cái, dấu gạch nối, dấu nháy, khoảng trắng)
@@ -472,10 +476,52 @@ public class WordServiceImpl implements WordService {
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
             @CacheEvict(value = "words_detail", key = "#id"),
-            @CacheEvict(value = "topics_list", allEntries = true)
+            @CacheEvict(value = "topics_list", allEntries = true),
+            @CacheEvict(value = "words_trash_count", allEntries = true)
     })
     public void deleteWord(Long id) {
-        log.info("Xóa từ vựng id={} -> Xóa cache 'words_page', 'words_detail', 'topics_list'", id);
+        log.info("Xóa mềm từ vựng id={} -> Chuyển vào thùng rác", id);
+        Word word = wordRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
+        word.setDeletedAt(OffsetDateTime.now());
+        wordRepository.save(word);
+        wordRepository.flush();
+        if (word.getTopic() != null && word.getTopic().getId() != null) {
+            topicRepository.updateWordCountByTopicId(word.getTopic().getId());
+        }
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "words_detail", key = "#id"),
+            @CacheEvict(value = "topics_list", allEntries = true),
+            @CacheEvict(value = "words_trash_count", allEntries = true)
+    })
+    public WordResponseDTO restoreWord(Long id) {
+        log.info("Khôi phục từ vựng id={} từ thùng rác", id);
+        Word word = wordRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
+        word.setDeletedAt(null);
+        Word saved = wordRepository.save(word);
+        wordRepository.flush();
+        if (saved.getTopic() != null && saved.getTopic().getId() != null) {
+            topicRepository.updateWordCountByTopicId(saved.getTopic().getId());
+        }
+        return mapToResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "words_detail", key = "#id"),
+            @CacheEvict(value = "topics_list", allEntries = true),
+            @CacheEvict(value = "words_trash_count", allEntries = true)
+    })
+    public void permanentDeleteWord(Long id) {
+        log.info("Xóa vĩnh viễn từ vựng id={} khỏi CSDL", id);
         Word word = wordRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
         Long topicId = word.getTopic() != null ? word.getTopic().getId() : null;
@@ -484,6 +530,13 @@ public class WordServiceImpl implements WordService {
         if (topicId != null) {
             topicRepository.updateWordCountByTopicId(topicId);
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @Cacheable(value = "words_trash_count")
+    public long getTrashCount() {
+        return wordRepository.countTrash();
     }
 
     @Override

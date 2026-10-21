@@ -2,7 +2,7 @@ server:
   port: 8088
 
 jwt:
-  secret: ${JWT_SECRET:SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
+  secret: ${JWT_SECRET}
 
 spring:
   application:
@@ -14,7 +14,7 @@ spring:
 
   data:
     mongodb:
-      uri: ${MONGODB_URI:mongodb+srv://nguyentuananh11a1lhpt_db_user:tuananh123@smartenglishchat.gcfgjij.mongodb.net/SmartEnglishChat?retryWrites=true&w=majority&appName=SmartEnglishChat}
+      uri: ${MONGODB_URI}
       auto-index-creation: true
     redis:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
@@ -41,7 +41,7 @@ app:
     auth:
       url: ${APP_SERVICES_AUTH_URL:http://smartenglish-auth-service:8081}
   internal:
-    secret: ${APP_INTERNAL_SECRET:SmartEnglishInternalSecretKey2026}
+    secret: ${INTERNAL_SECRET}
 
 springdoc:
   api-docs:

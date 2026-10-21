@@ -8,9 +8,9 @@ spring:
     active: dev
 
   datasource:
-    url: jdbc:postgresql://ep-long-base-b3dzhceu-pooler.c-4.ap-southeast-1.aws.neon.tech/teacher_db?sslmode=require&channel_binding=require
-    username: neondb_owner
-    password: npg_FGroDAhm0P5J
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://ep-long-base-b3dzhceu-pooler.c-4.ap-southeast-1.aws.neon.tech/teacher_db?sslmode=require&channel_binding=require}
+    username: ${SPRING_DATASOURCE_USERNAME:neondb_owner}
+    password: ${SPRING_DATASOURCE_PASSWORD:npg_FGroDAhm0P5J}
     driver-class-name: org.postgresql.Driver
 
   jpa:
@@ -54,3 +54,14 @@ springdoc:
     path: /v3/api-docs
   swagger-ui:
     path: /swagger-ui.html
+jwt:
+  secret: ${JWT_SECRET:SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
+
+app:
+  internal:
+    secret: ${INTERNAL_SECRET:SmartEnglishInternalSecretKey2026Secure}
+  services:
+    auth:
+      url: ${APP_SERVICES_AUTH_URL:http://localhost:8081}
+    payment:
+      url: ${APP_SERVICES_PAYMENT_URL:http://localhost:8085}

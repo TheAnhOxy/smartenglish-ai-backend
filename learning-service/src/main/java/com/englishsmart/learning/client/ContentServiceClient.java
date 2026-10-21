@@ -28,4 +28,10 @@ public interface ContentServiceClient {
 
     @GetMapping("/content/exams/{id}")
     ClientApiResponse<java.util.Map<String, Object>> getExamById(@PathVariable("id") Long id);
+
+    @GetMapping("/content/exams/placement/internal")
+    ClientApiResponse<java.util.Map<String, Object>> getPlacementExamInternal();
+
+    @GetMapping("/content/exams/{id}/internal")
+    ClientApiResponse<java.util.Map<String, Object>> getExamInternalById(@PathVariable("id") Long id);
 }
