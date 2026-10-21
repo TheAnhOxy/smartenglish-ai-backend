@@ -8,9 +8,9 @@ spring:
     active: dev
 
   datasource:
-    url: jdbc:postgresql://ep-long-base-b3dzhceu-pooler.c-4.ap-southeast-1.aws.neon.tech/auth_db?sslmode=require&channel_binding=require
-    username: neondb_owner
-    password: npg_FGroDAhm0P5J
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
   jpa:
@@ -57,5 +57,9 @@ springdoc:
 
 # Cấu hình JWT & Thời gian sống token
 jwt:
-  secret: ${JWT_SECRET:SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
+  secret: ${JWT_SECRET}
   expiration-ms: ${JWT_EXPIRATION_MS:86400000} # 24 giờ (86.400.000 ms = 86400 giây)
+
+app:
+  internal:
+    secret: ${INTERNAL_SECRET}
