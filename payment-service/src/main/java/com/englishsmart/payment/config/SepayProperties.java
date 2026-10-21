@@ -15,7 +15,7 @@ public class SepayProperties {
     /**
      * Số tài khoản ngân hàng thụ hưởng (cấu hình qua SEPAY_ACCOUNT_NUMBER)
      */
-    private String accountNumber = "0963684871";
+    private String accountNumber = "";
 
     /**
      * Mã ngân hàng Napas (VD: MB, VCB, CTG, ACB, TCB, VPB)
@@ -25,7 +25,7 @@ public class SepayProperties {
     /**
      * Tên chủ tài khoản ngân hàng thụ hưởng (chữ in hoa không dấu)
      */
-    private String accountName = "NGUYEN TUAN ANH";
+    private String accountName = "";
 
     /**
      * Merchant ID SePay cấp cho dự án (cấu hình qua SEPAY_MERCHANT_ID)
@@ -40,7 +40,7 @@ public class SepayProperties {
     /**
      * Chuỗi bí mật xác thực Header Authorization: Apikey <webhookToken> gửi từ SePay
      */
-    private String webhookToken = "SmartEnglishSepayWebhook2026";
+    private String webhookToken = "";
 
     /**
      * Template mã QR SePay: "compact" (gọn gàng), "qronly" (chỉ mã QR)

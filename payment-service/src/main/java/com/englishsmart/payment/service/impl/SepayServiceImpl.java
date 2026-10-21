@@ -130,8 +130,12 @@ public class SepayServiceImpl implements SepayService {
                 BigDecimal requiredAmount = matchedOrder.getAmountFinal() != null ? matchedOrder.getAmountFinal() : BigDecimal.ZERO;
                 BigDecimal transferred = payload.getTransferAmount() != null ? payload.getTransferAmount() : BigDecimal.ZERO;
 
-                // Kiểm tra chống chuyển thiếu tiền (Underpaid Fraud)
-                if (transferred.compareTo(requiredAmount) >= 0) {
+                // Kiểm tra trạng thái và chống replay: chỉ xử lý đơn hàng đang PENDING
+                if (matchedOrder.getStatus() != OrderStatus.PENDING) {
+                    log.warn("Đơn hàng {} có trạng thái {} không phải PENDING, bỏ qua gạch nợ lại",
+                            extractedCode, matchedOrder.getStatus());
+                    sepayTx.setMatchStatus("ALREADY_PROCESSED");
+                } else if (transferred.compareTo(requiredAmount) >= 0) {
                     matchedOrder.setStatus(OrderStatus.SUCCESS);
                     matchedOrder.setGatewayTxnId("SEPAY-" + payload.getId());
                     sepayTx.setMatchStatus("MATCHED");
@@ -168,10 +172,20 @@ public class SepayServiceImpl implements SepayService {
 
         sepayTransactionRepository.save(sepayTx);
 
-        // 5. Ghi nhận sự kiện Idempotency vào bảng webhook_events
+        // 5. Ghi nhận sự kiện Idempotency vào bảng webhook_events (đã mask thông tin nhạy cảm)
         Map<String, Object> rawMap = null;
         try {
             rawMap = objectMapper.convertValue(payload, new TypeReference<Map<String, Object>>() {});
+            if (rawMap != null) {
+                if (rawMap.containsKey("accountNumber") && rawMap.get("accountNumber") != null) {
+                    String acc = String.valueOf(rawMap.get("accountNumber"));
+                    rawMap.put("accountNumber", acc.replaceAll(".(?=.{4})", "*"));
+                }
+                if (rawMap.containsKey("subAccount") && rawMap.get("subAccount") != null) {
+                    String sub = String.valueOf(rawMap.get("subAccount"));
+                    rawMap.put("subAccount", sub.replaceAll(".(?=.{4})", "*"));
+                }
+            }
         } catch (Exception ignored) {}
 
         WebhookEvent webhookEvent = WebhookEvent.builder()
