@@ -16,4 +16,6 @@ public interface AttemptRepository extends JpaRepository<Attempt, Long> {
     Optional<Attempt> findByIdAndUserId(Long id, Long userId);
 
     List<Attempt> findByQuizAndUserId(Quiz quiz, Long userId);
+
+    long countByUserId(Long userId);
 }

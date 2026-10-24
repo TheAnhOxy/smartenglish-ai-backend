@@ -1,5 +1,8 @@
 package com.englishsmart.learning.service.impl;
 
+import com.englishsmart.learning.client.AuthServiceClient;
+import com.englishsmart.learning.client.SocialServiceClient;
+import com.englishsmart.learning.client.dto.ClientApiResponse;
 import com.englishsmart.learning.dto.request.ShopBuyRequestDTO;
 import com.englishsmart.learning.dto.response.*;
 import com.englishsmart.learning.entity.BadgeDefinition;
@@ -17,10 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -32,6 +34,8 @@ public class GamificationServiceImpl implements GamificationService {
     private final BadgeDefinitionRepository badgeDefinitionRepository;
     private final UserBadgeRepository userBadgeRepository;
     private final com.englishsmart.learning.client.NotificationProducerClient notificationProducerClient;
+    private final AuthServiceClient authServiceClient;
+    private final SocialServiceClient socialServiceClient;
 
     @Override
     @Transactional
@@ -39,24 +43,72 @@ public class GamificationServiceImpl implements GamificationService {
         UserStat stat = userStatRepository.findById(userId)
                 .orElseGet(() -> createDefaultUserStat(userId));
 
+        // Kiểm tra xem hôm nay hoặc hôm qua có hoạt động không, nếu bỏ lỡ quá 1 ngày thì reset streakCurrent về 0
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        if (stat.getLastStudyDate() != null) {
+            long daysSinceLastStudy = ChronoUnit.DAYS.between(stat.getLastStudyDate(), today);
+            if (daysSinceLastStudy > 1) {
+                // Đã bị ngắt quãng chuỗi
+                if (stat.getStreakFreezeCount() != null && stat.getStreakFreezeCount() > 0 && daysSinceLastStudy == 2) {
+                    stat.setStreakFreezeCount((short) (stat.getStreakFreezeCount() - 1));
+                    log.info("User {} được bảo vệ chuỗi streak nhờ Freeze item", userId);
+                } else {
+                    stat.setStreakCurrent(0);
+                }
+                userStatRepository.save(stat);
+            }
+        }
+
         int level = (int) Math.floor(Math.sqrt((stat.getXpTotal() != null ? stat.getXpTotal() : 0) / 100.0)) + 1;
 
         return GamificationDashboardDTO.builder()
                 .userId(userId)
-                .level(stat.getLevel() != null ? stat.getLevel() : level)
-                .xpTotal(stat.getXpTotal() != null ? stat.getXpTotal() : 350L)
-                .xpThisWeek(stat.getXpThisWeek() != null ? stat.getXpThisWeek() : 120)
-                .streakCurrent(stat.getStreakCurrent() != null ? stat.getStreakCurrent() : 5)
-                .streakLongest(stat.getStreakLongest() != null ? stat.getStreakLongest() : 12)
-                .streakFreezeCount(stat.getStreakFreezeCount() != null ? stat.getStreakFreezeCount() : (short) 1)
-                .coins(stat.getCoins() != null ? stat.getCoins() : 450)
-                .gems(stat.getGems() != null ? stat.getGems() : 85)
+                .level(stat.getLevel() != null && stat.getLevel() > 0 ? stat.getLevel() : level)
+                .xpTotal(stat.getXpTotal() != null ? stat.getXpTotal() : 0L)
+                .xpThisWeek(stat.getXpThisWeek() != null ? stat.getXpThisWeek() : 0)
+                .streakCurrent(stat.getStreakCurrent() != null ? stat.getStreakCurrent() : 0)
+                .streakLongest(stat.getStreakLongest() != null ? stat.getStreakLongest() : 0)
+                .streakFreezeCount(stat.getStreakFreezeCount() != null ? stat.getStreakFreezeCount() : (short) 0)
+                .coins(stat.getCoins() != null ? stat.getCoins() : 0)
+                .gems(stat.getGems() != null ? stat.getGems() : 0)
                 .hearts(stat.getHearts() != null ? stat.getHearts() : (short) 5)
-                .leagueLevel(stat.getLeague() != null ? stat.getLeague().name() : LeagueLevel.SILVER.name())
-                .totalWordsLearned(128)
-                .totalStudyDays(stat.getTotalStudyDays() != null ? stat.getTotalStudyDays() : 14)
-                .longestSessionMin(stat.getLongestSessionMin() != null ? stat.getLongestSessionMin() : 45)
+                .leagueLevel(stat.getLeague() != null ? stat.getLeague().name() : LeagueLevel.BRONZE.name())
+                .totalWordsLearned(0)
+                .totalStudyDays(stat.getTotalStudyDays() != null ? stat.getTotalStudyDays() : 0)
+                .longestSessionMin(stat.getLongestSessionMin() != null ? stat.getLongestSessionMin() : 0)
                 .build();
+    }
+
+    @Override
+    @Transactional
+    public void recordDailyStreak(Long userId) {
+        UserStat stat = userStatRepository.findById(userId)
+                .orElseGet(() -> createDefaultUserStat(userId));
+
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        if (stat.getLastStudyDate() == null) {
+            stat.setStreakCurrent(1);
+            stat.setStreakLongest(Math.max(stat.getStreakLongest() != null ? stat.getStreakLongest() : 0, 1));
+            stat.setTotalStudyDays((stat.getTotalStudyDays() != null ? stat.getTotalStudyDays() : 0) + 1);
+            stat.setLastStudyDate(today);
+        } else {
+            long daysDiff = ChronoUnit.DAYS.between(stat.getLastStudyDate(), today);
+            if (daysDiff == 1) {
+                // Học liên tiếp ngày tiếp theo -> Tăng chuỗi streak!
+                int newStreak = (stat.getStreakCurrent() != null ? stat.getStreakCurrent() : 0) + 1;
+                stat.setStreakCurrent(newStreak);
+                stat.setStreakLongest(Math.max(stat.getStreakLongest() != null ? stat.getStreakLongest() : 0, newStreak));
+                stat.setTotalStudyDays((stat.getTotalStudyDays() != null ? stat.getTotalStudyDays() : 0) + 1);
+                stat.setLastStudyDate(today);
+            } else if (daysDiff > 1) {
+                // Đứt chuỗi -> Reset về ngày đầu tiên
+                stat.setStreakCurrent(1);
+                stat.setTotalStudyDays((stat.getTotalStudyDays() != null ? stat.getTotalStudyDays() : 0) + 1);
+                stat.setLastStudyDate(today);
+            }
+            // Nếu daysDiff == 0 (học nhiều lần trong cùng 1 ngày): Giữ nguyên chuỗi streak
+        }
+        userStatRepository.save(stat);
     }
 
     @Override
@@ -99,19 +151,116 @@ public class GamificationServiceImpl implements GamificationService {
     @Override
     @Transactional(readOnly = true)
     public LeaderboardResponseDTO getLeaderboard(Long userId) {
-        List<Map<String, Object>> rankList = List.of(
-                Map.of("rank", 1, "userId", 101, "username", "alex_master", "displayName", "Alex Nguyen", "weeklyXp", 850, "avatarUrl", "https://cdn.smartenglish.com/avatars/user1.png"),
-                Map.of("rank", 2, "userId", 102, "username", "english_pro", "displayName", "Trần Minh", "weeklyXp", 720, "avatarUrl", "https://cdn.smartenglish.com/avatars/user2.png"),
-                Map.of("rank", 3, "userId", userId, "username", "current_learner", "displayName", "Bạn (Learner)", "weeklyXp", 540, "avatarUrl", "https://cdn.smartenglish.com/avatars/user3.png"),
-                Map.of("rank", 4, "userId", 104, "username", "sarah_b2", "displayName", "Sarah Le", "weeklyXp", 480, "avatarUrl", "https://cdn.smartenglish.com/avatars/user4.png"),
-                Map.of("rank", 5, "userId", 105, "username", "david_starter", "displayName", "David Pham", "weeklyXp", 390, "avatarUrl", "https://cdn.smartenglish.com/avatars/user5.png")
-        );
+        return getLeaderboard(userId, "global");
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public LeaderboardResponseDTO getLeaderboard(Long userId, String type) {
+        boolean isFriendsMode = "friends".equalsIgnoreCase(type);
+        List<UserStat> stats;
+
+        if (isFriendsMode) {
+            // Lấy danh sách bạn bè qua social-service
+            List<Long> targetUserIds = new ArrayList<>();
+            targetUserIds.add(userId);
+            try {
+                Map<String, Object> friendRes = socialServiceClient.getFriends(userId);
+                if (friendRes != null && friendRes.containsKey("data")) {
+                    List<?> friendList = (List<?>) friendRes.get("data");
+                    if (friendList != null) {
+                        for (Object f : friendList) {
+                            if (f instanceof Map<?, ?> fMap) {
+                                Object fId = fMap.get("friendId");
+                                Object uId = fMap.get("userId");
+                                if (fId != null) {
+                                    try { targetUserIds.add(Long.valueOf(fId.toString())); } catch (Exception ignored) {}
+                                }
+                                if (uId != null && !userId.toString().equals(uId.toString())) {
+                                    try { targetUserIds.add(Long.valueOf(uId.toString())); } catch (Exception ignored) {}
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Không thể lấy danh sách bạn bè từ social-service: {}", e.getMessage());
+            }
+
+            stats = userStatRepository.findByUserIdInOrderByXpThisWeekDesc(targetUserIds);
+        } else {
+            // Toàn hệ thống: Top 10 học viên có điểm tuần cao nhất
+            stats = userStatRepository.findTop10ByOrderByXpThisWeekDesc();
+        }
+
+        // Lấy thông tin user hiện tại
+        UserStat myStat = userStatRepository.findById(userId).orElse(null);
+        int myWeeklyXp = (myStat != null && myStat.getXpThisWeek() != null) ? myStat.getXpThisWeek() : 0;
+        int myRank = 1;
+        if (!isFriendsMode) {
+            myRank = (int) userStatRepository.countByXpThisWeekGreaterThan(myWeeklyXp) + 1;
+        }
+
+        List<Map<String, Object>> rankList = new ArrayList<>();
+        int currentRank = 1;
+        boolean meIncludedInList = false;
+
+        for (UserStat us : stats) {
+            Map<String, Object> item = new HashMap<>();
+            item.put("rank", currentRank);
+            item.put("userId", us.getUserId());
+            item.put("weeklyXp", us.getXpThisWeek() != null ? us.getXpThisWeek() : 0);
+            item.put("totalXp", us.getXpTotal() != null ? us.getXpTotal() : 0L);
+            item.put("level", us.getLevel() != null ? us.getLevel() : 1);
+            item.put("streak", us.getStreakCurrent() != null ? us.getStreakCurrent() : 0);
+            item.put("isMe", us.getUserId().equals(userId));
+
+            // Lấy thông tin hiển thị (tên, avatar) qua authServiceClient
+            String displayName = "Học viên #" + us.getUserId();
+            String username = "learner_" + us.getUserId();
+            String avatarUrl = null;
+
+            try {
+                ClientApiResponse<Map<String, Object>> profileRes = authServiceClient.getUserProfile(us.getUserId());
+                if (profileRes != null && profileRes.getData() != null) {
+                    Map<String, Object> profile = profileRes.getData();
+                    if (profile.get("displayName") != null) displayName = profile.get("displayName").toString();
+                    if (profile.get("username") != null) username = profile.get("username").toString();
+                    if (profile.get("avatarUrl") != null) avatarUrl = profile.get("avatarUrl").toString();
+                }
+            } catch (Exception e) {
+                log.debug("Fallback profile cho user {}: {}", us.getUserId(), e.getMessage());
+            }
+
+            item.put("displayName", displayName);
+            item.put("username", username);
+            item.put("avatarUrl", avatarUrl);
+            item.put("trend", currentRank <= 3 ? "up" : "same");
+            item.put("delta", currentRank <= 3 ? "+" + (4 - currentRank) : "0");
+
+            if (us.getUserId().equals(userId)) {
+                meIncludedInList = true;
+                myRank = currentRank;
+            }
+
+            rankList.add(item);
+            currentRank++;
+        }
+
+        // Nếu user chưa có trong rankList (nằm ngoài top 10), gán rank thực tế
+        if (!meIncludedInList && myStat != null) {
+            // myRank đã được tính chính xác bằng countByXpThisWeekGreaterThan
+        }
+
+        String leagueTitle = (myStat != null && myStat.getLeague() != null)
+                ? myStat.getLeague().name() + " League"
+                : "Bronze League";
 
         return LeaderboardResponseDTO.builder()
-                .leagueName("Giải Đấu Bạc (Silver League)")
-                .weekNumber(37)
-                .userRank(3)
-                .userWeeklyXp(540)
+                .leagueName(isFriendsMode ? "Bảng Xếp Hạng Bạn Bè" : "Bảng Xếp Hạng Toàn Hệ Thống (" + leagueTitle + ")")
+                .weekNumber(LocalDate.now().get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR))
+                .userRank(myRank)
+                .userWeeklyXp(myWeeklyXp)
                 .rankList(rankList)
                 .build();
     }

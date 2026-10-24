@@ -20,7 +20,7 @@ public class VerificationToken {
     @JoinColumn(name = "user_id", nullable = false)
     private User user; // Người dùng cần xác thực
 
-    @Enumerated(EnumType.STRING)
+    @Convert(converter = com.smartenglish.auth.converter.VerificationPurposeConverter.class)
     @Column(nullable = false, length = 20)
     private VerificationPurpose purpose; // Mục đích: email_verify, password_reset, phone_otp
 
@@ -30,7 +30,7 @@ public class VerificationToken {
     @Column(length = 10)
     private String otpCode; // Mã OTP gửi qua tin nhắn/email
 
-    @Enumerated(EnumType.STRING)
+    @Convert(converter = com.smartenglish.auth.converter.VerificationChannelConverter.class)
     @Column(length = 10)
     private VerificationChannel channel; // Kênh gửi mã: email hoặc sms
 

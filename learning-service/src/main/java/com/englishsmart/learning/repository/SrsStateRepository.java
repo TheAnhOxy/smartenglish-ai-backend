@@ -21,4 +21,12 @@ public interface SrsStateRepository extends JpaRepository<SrsState, Long> {
            "AND (s.dueDate IS NULL OR s.dueDate <= :today) " +
            "ORDER BY s.dueDate ASC")
     List<SrsState> findDueCardsForUser(@Param("userId") Long userId, @Param("deckId") Long deckId, @Param("today") LocalDate today);
+
+    long countByUserId(Long userId);
+
+    long countByUserIdAndSrsStage(Long userId, com.englishsmart.learning.enums.SrsStage srsStage);
+
+    List<SrsState> findTop15ByUserIdOrderByLapsesDesc(Long userId);
+
+    List<SrsState> findByUserId(Long userId);
 }

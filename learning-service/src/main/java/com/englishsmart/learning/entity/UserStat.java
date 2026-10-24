@@ -39,4 +39,6 @@ public class UserStat {
     private Integer totalStudyDays; // Tổng số ngày tham gia học
 
     private Integer longestSessionMin; // Phiên học dài nhất từng đạt (phút)
+
+    private java.time.LocalDate lastStudyDate; // Ngày học gần nhất để tính streak
 }

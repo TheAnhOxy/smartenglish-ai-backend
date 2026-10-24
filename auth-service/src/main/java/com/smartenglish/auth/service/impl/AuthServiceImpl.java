@@ -1,31 +1,42 @@
 package com.smartenglish.auth.service.impl;
 
 import com.smartenglish.auth.converter.UserAuthConverter;
+import com.smartenglish.auth.dto.request.GoogleLoginRequestDTO;
 import com.smartenglish.auth.dto.request.LoginRequestDTO;
 import com.smartenglish.auth.dto.request.RefreshTokenRequestDTO;
 import com.smartenglish.auth.dto.request.RegisterRequestDTO;
+import com.smartenglish.auth.dto.request.ResendOtpRequestDTO;
+import com.smartenglish.auth.dto.request.TeacherRegistrationRequestDTO;
+import com.smartenglish.auth.dto.request.VerifyOtpRequestDTO;
 import com.smartenglish.auth.dto.response.AuthTokenResponseDTO;
+import com.smartenglish.auth.dto.response.RegisterResponseDTO;
+import com.smartenglish.auth.dto.response.TeacherRegistrationResponseDTO;
 import com.smartenglish.auth.dto.response.UserProfileResponseDTO;
+import com.smartenglish.auth.entity.OAuthAccount;
 import com.smartenglish.auth.entity.RefreshToken;
+import com.smartenglish.auth.entity.TeacherRegistration;
 import com.smartenglish.auth.entity.User;
+import com.smartenglish.auth.entity.VerificationToken;
+import com.smartenglish.auth.enums.OAuthProvider;
+import com.smartenglish.auth.enums.SubscriptionPlan;
 import com.smartenglish.auth.enums.UserRole;
+import com.smartenglish.auth.enums.VerificationChannel;
+import com.smartenglish.auth.enums.VerificationPurpose;
 import com.smartenglish.auth.exception.ForBiddenException;
 import com.smartenglish.auth.exception.InvalidDataException;
 import com.smartenglish.auth.exception.ResourceNotFoundException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.smartenglish.auth.dto.request.TeacherRegistrationRequestDTO;
-import com.smartenglish.auth.dto.response.TeacherRegistrationResponseDTO;
-import com.smartenglish.auth.entity.TeacherRegistration;
-import com.smartenglish.auth.enums.SubscriptionPlan;
-import com.smartenglish.auth.repository.TeacherRegistrationRepository;
-import org.modelmapper.ModelMapper;
+import com.smartenglish.auth.repository.OAuthAccountRepository;
 import com.smartenglish.auth.repository.RefreshTokenRepository;
+import com.smartenglish.auth.repository.TeacherRegistrationRepository;
 import com.smartenglish.auth.repository.UserRepository;
+import com.smartenglish.auth.repository.VerificationTokenRepository;
 import com.smartenglish.auth.security.JwtProvider;
 import com.smartenglish.auth.service.AuthService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -33,10 +44,17 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.net.URI;
 import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -48,6 +66,8 @@ public class AuthServiceImpl implements AuthService {
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final TeacherRegistrationRepository teacherRegistrationRepository;
+    private final VerificationTokenRepository verificationTokenRepository;
+    private final OAuthAccountRepository oAuthAccountRepository;
     private final UserAuthConverter userAuthConverter;
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
@@ -55,11 +75,18 @@ public class AuthServiceImpl implements AuthService {
     private final ModelMapper modelMapper;
     private final com.smartenglish.auth.client.NotificationProducerClient notificationProducerClient;
 
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+
+    private final SecureRandom secureRandom = new SecureRandom();
+
     @Override
     @Transactional
-    public AuthTokenResponseDTO register(RegisterRequestDTO request) {
-        log.info("Xử lý đăng ký tài khoản cho email: {}", request.getEmail());
-        if (userRepository.existsByEmail(request.getEmail().trim().toLowerCase())) {
+    public RegisterResponseDTO register(RegisterRequestDTO request) {
+        String cleanEmail = request.getEmail().trim().toLowerCase();
+        log.info("Xử lý đăng ký tài khoản cho email: {}", cleanEmail);
+        if (userRepository.existsByEmail(cleanEmail)) {
             throw new InvalidDataException("Email đã được sử dụng trong hệ thống");
         }
         if (request.getUsername() != null && !request.getUsername().isBlank() && userRepository.existsByUsername(request.getUsername().trim())) {
@@ -70,9 +97,83 @@ public class AuthServiceImpl implements AuthService {
         }
 
         User user = userAuthConverter.toEntity(request);
+        user.setIsEmailVerified(false); // Chưa xác thực email, cần mã OTP
         user = userRepository.save(user);
 
-        // Phát sự kiện Chào mừng học viên mới sang notification-service (Async)
+        // Sinh mã OTP 6 số ngẫu nhiên
+        String otpCode = String.format("%06d", secureRandom.nextInt(1_000_000));
+
+        VerificationToken token = VerificationToken.builder()
+                .user(user)
+                .purpose(VerificationPurpose.EMAIL_VERIFY)
+                .channel(VerificationChannel.EMAIL)
+                .otpCode(otpCode)
+                .tokenHash(UUID.randomUUID().toString())
+                .attempts((short) 0)
+                .expiresAt(OffsetDateTime.now().plusMinutes(5))
+                .build();
+        verificationTokenRepository.save(token);
+
+        // Gửi mã OTP xác thực qua email (Async)
+        notificationProducerClient.sendAuthOtp(user.getId(), user.getEmail(), otpCode);
+
+        return RegisterResponseDTO.builder()
+                .email(user.getEmail())
+                .displayName(user.getDisplayName())
+                .requireOtp(true)
+                .expiresInSec(300L)
+                .message("Đăng ký tài khoản thành công! Mã OTP xác thực 6 số đã được gửi về email của bạn. Vui lòng xác thực trước khi đăng nhập.")
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public AuthTokenResponseDTO verifyOtp(VerifyOtpRequestDTO request) {
+        String cleanEmail = request.getEmail().trim().toLowerCase();
+        log.info("Xử lý xác thực mã OTP cho email: {}", cleanEmail);
+
+        User user = userRepository.findByEmail(cleanEmail)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản với email: " + cleanEmail));
+
+        if (Boolean.TRUE.equals(user.getIsEmailVerified())) {
+            log.info("Tài khoản {} đã được xác thực email trước đó", cleanEmail);
+            return buildAuthTokenResponse(user);
+        }
+
+        VerificationToken token = verificationTokenRepository
+                .findTopByUserAndPurposeAndUsedAtIsNullOrderByCreatedAtDesc(user, VerificationPurpose.EMAIL_VERIFY)
+                .orElseThrow(() -> new InvalidDataException("Không tìm thấy mã OTP nào đang chờ xác thực cho tài khoản này. Vui lòng nhấn gửi lại mã."));
+
+        if (token.getExpiresAt().isBefore(OffsetDateTime.now())) {
+            throw new InvalidDataException("Mã OTP đã hết hạn (hiệu lực 5 phút). Vui lòng nhấn Gửi lại mã.");
+        }
+
+        if (token.getAttempts() != null && token.getAttempts() >= 5) {
+            throw new InvalidDataException("Bạn đã nhập sai mã OTP quá 5 lần. Vui lòng nhấn Gửi lại mã mới để tiếp tục.");
+        }
+
+        if (!token.getOtpCode().equals(request.getOtpCode().trim())) {
+            short attempts = (short) ((token.getAttempts() != null ? token.getAttempts() : 0) + 1);
+            token.setAttempts(attempts);
+            verificationTokenRepository.save(token);
+            int remaining = 5 - attempts;
+            if (remaining > 0) {
+                throw new InvalidDataException("Mã OTP không chính xác. Bạn còn " + remaining + " lần thử.");
+            } else {
+                throw new InvalidDataException("Bạn đã nhập sai mã OTP quá số lần cho phép. Vui lòng nhấn Gửi lại mã mới.");
+            }
+        }
+
+        // OTP chính xác
+        token.setUsedAt(OffsetDateTime.now());
+        verificationTokenRepository.save(token);
+
+        user.setIsEmailVerified(true);
+        user.setIsActive(true);
+        user.setLastLoginAt(OffsetDateTime.now());
+        user = userRepository.save(user);
+
+        // Phát sự kiện chào mừng học viên sau khi kích hoạt thành công
         notificationProducerClient.sendAuthWelcome(user.getId(), user.getEmail(), user.getDisplayName());
 
         return buildAuthTokenResponse(user);
@@ -80,9 +181,212 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
+    public void resendOtp(ResendOtpRequestDTO request) {
+        String cleanEmail = request.getEmail().trim().toLowerCase();
+        log.info("Xử lý gửi lại mã OTP cho email: {}", cleanEmail);
+
+        User user = userRepository.findByEmail(cleanEmail)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản với email: " + cleanEmail));
+
+        if (Boolean.TRUE.equals(user.getIsEmailVerified())) {
+            throw new InvalidDataException("Tài khoản này đã được xác thực email trước đó. Vui lòng đăng nhập.");
+        }
+
+        // Rate limit: tối thiểu 60 giây giữa các lần gửi
+        Optional<VerificationToken> lastTokenOpt = verificationTokenRepository
+                .findTopByUserAndPurposeAndUsedAtIsNullOrderByCreatedAtDesc(user, VerificationPurpose.EMAIL_VERIFY);
+
+        if (lastTokenOpt.isPresent()) {
+            VerificationToken lastToken = lastTokenOpt.get();
+            if (lastToken.getCreatedAt() != null && lastToken.getCreatedAt().plusSeconds(60).isAfter(OffsetDateTime.now())) {
+                throw new InvalidDataException("Vui lòng đợi 60 giây trước khi yêu cầu gửi lại mã OTP mới.");
+            }
+            // Hủy mã cũ
+            lastToken.setUsedAt(OffsetDateTime.now());
+            verificationTokenRepository.save(lastToken);
+        }
+
+        String otpCode = String.format("%06d", secureRandom.nextInt(1_000_000));
+        VerificationToken newToken = VerificationToken.builder()
+                .user(user)
+                .purpose(VerificationPurpose.EMAIL_VERIFY)
+                .channel(VerificationChannel.EMAIL)
+                .otpCode(otpCode)
+                .tokenHash(UUID.randomUUID().toString())
+                .attempts((short) 0)
+                .expiresAt(OffsetDateTime.now().plusMinutes(5))
+                .build();
+        verificationTokenRepository.save(newToken);
+
+        notificationProducerClient.sendAuthOtp(user.getId(), user.getEmail(), otpCode);
+    }
+
+    @Override
+    @Transactional
+    public AuthTokenResponseDTO googleLogin(GoogleLoginRequestDTO request) {
+        log.info("Xử lý đăng nhập bằng Google ID Token");
+        Map<String, Object> googleClaims = verifyGoogleIdToken(request.getIdToken());
+
+        String googleSub = (String) googleClaims.get("sub");
+        String googleEmail = ((String) googleClaims.get("email")).trim().toLowerCase();
+        String googleName = (String) googleClaims.getOrDefault("name", googleEmail.split("@")[0]);
+        String googlePicture = (String) googleClaims.get("picture");
+
+        // 1. Kiểm tra xem tài khoản Google này đã từng liên kết trong bảng oauth_accounts chưa
+        Optional<OAuthAccount> oauthOpt = oAuthAccountRepository.findByProviderAndProviderUid(OAuthProvider.GOOGLE, googleSub);
+        User user;
+
+        if (oauthOpt.isPresent()) {
+            user = oauthOpt.get().getUser();
+            log.info("Đăng nhập Google thành công với tài khoản đã liên kết trước đó: {}", googleEmail);
+        } else {
+            // 2. Kiểm tra xem Email đã tồn tại trong bảng users chưa (trường hợp đăng ký thông thường trước đó)
+            Optional<User> existingUserOpt = userRepository.findByEmail(googleEmail);
+            if (existingUserOpt.isPresent()) {
+                // ĐÃ TỒN TẠI TÀI KHOẢN EMAIL -> TỰ ĐỘNG LIÊN KẾT (SEAMLESS ACCOUNT LINKING)
+                user = existingUserOpt.get();
+                log.info("Tài khoản email {} đã tồn tại. Thực hiện tự động liên kết với Google Sub: {}", googleEmail, googleSub);
+
+                // Nếu tài khoản trước đó chưa xác thực OTP hoặc chưa kích hoạt, Google đã chứng minh chính chủ nên tự động kích hoạt
+                user.setIsEmailVerified(true);
+                user.setIsActive(true);
+                if (user.getAvatarUrl() == null && googlePicture != null) {
+                    user.setAvatarUrl(googlePicture);
+                }
+                user = userRepository.save(user);
+            } else {
+                // CHƯA TỒN TẠI TÀI KHOẢN -> TẠO MỚI HỌC VIÊN
+                log.info("Tạo mới tài khoản học viên qua Google Sign-In: {}", googleEmail);
+                String username = googleEmail.split("@")[0] + "_" + UUID.randomUUID().toString().substring(0, 6);
+                user = User.builder()
+                        .email(googleEmail)
+                        .username(username)
+                        .displayName(googleName)
+                        .avatarUrl(googlePicture)
+                        .role(UserRole.STUDENT)
+                        .plan(SubscriptionPlan.FREE)
+                        .cefrLevel("A1")
+                        .targetGoal("Cải thiện giao tiếp")
+                        .uiLanguage("vi")
+                        .timezone("Asia/Ho_Chi_Minh")
+                        .ttsVoice("US")
+                        .ttsSpeed(BigDecimal.valueOf(1.0))
+                        .isActive(true)
+                        .isEmailVerified(true)
+                        .referralCode("REF_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
+                        .dailyGoalXp((short) 50)
+                        .onboardingCompleted(false)
+                        .failedLoginAttempts((short) 0)
+                        .build();
+                user = userRepository.save(user);
+
+                notificationProducerClient.sendAuthWelcome(user.getId(), user.getEmail(), user.getDisplayName());
+            }
+
+            // Lưu liên kết vào bảng oauth_accounts
+            OAuthAccount oauthAccount = OAuthAccount.builder()
+                    .user(user)
+                    .provider(OAuthProvider.GOOGLE)
+                    .providerUid(googleSub)
+                    .profileData(googleClaims)
+                    .build();
+            oAuthAccountRepository.save(oauthAccount);
+        }
+
+        if (!Boolean.TRUE.equals(user.getIsActive())) {
+            throw new ForBiddenException("Tài khoản của bạn đã bị khóa hoặc tạm ngưng hoạt động.");
+        }
+
+        if (user.getRole() != UserRole.STUDENT) {
+            throw new ForBiddenException("Tài khoản Giáo viên/Quản trị viên vui lòng sử dụng cổng quản trị Web!");
+        }
+
+        user.setFailedLoginAttempts((short) 0);
+        user.setLastLoginAt(OffsetDateTime.now());
+        user = userRepository.save(user);
+
+        return buildAuthTokenResponse(user);
+    }
+
+    private Map<String, Object> verifyGoogleIdToken(String tokenStr) {
+        if (tokenStr == null || tokenStr.isBlank()) {
+            throw new InvalidDataException("Google Token không được để trống");
+        }
+        String cleanToken = tokenStr.trim();
+        try {
+            // 1. Thử xác thực dưới dạng id_token
+            String idTokenUrl = "https://oauth2.googleapis.com/tokeninfo?id_token=" + URLEncoder.encode(cleanToken, StandardCharsets.UTF_8);
+            HttpRequest req1 = HttpRequest.newBuilder().uri(URI.create(idTokenUrl)).timeout(Duration.ofSeconds(6)).GET().build();
+            HttpResponse<String> res1 = httpClient.send(req1, HttpResponse.BodyHandlers.ofString());
+
+            if (res1.statusCode() == 200) {
+                Map<String, Object> claims = objectMapper.readValue(res1.body(), new TypeReference<>() {});
+                if (claims != null && claims.containsKey("email")) {
+                    return claims;
+                }
+            }
+
+            // 2. Thử xác thực dưới dạng access_token qua Google UserInfo endpoint
+            String userinfoUrl = "https://www.googleapis.com/oauth2/v3/userinfo";
+            HttpRequest req2 = HttpRequest.newBuilder()
+                    .uri(URI.create(userinfoUrl))
+                    .timeout(Duration.ofSeconds(6))
+                    .header("Authorization", "Bearer " + cleanToken)
+                    .GET()
+                    .build();
+            HttpResponse<String> res2 = httpClient.send(req2, HttpResponse.BodyHandlers.ofString());
+
+            if (res2.statusCode() == 200) {
+                Map<String, Object> claims = objectMapper.readValue(res2.body(), new TypeReference<>() {});
+                if (claims != null && claims.containsKey("email")) {
+                    return claims;
+                }
+            }
+
+            log.warn("Google verify thất bại cả id_token (HTTP {}) và userinfo (HTTP {})", res1.statusCode(), res2.statusCode());
+            throw new InvalidDataException("Mã xác thực Google không hợp lệ hoặc đã hết hạn.");
+        } catch (InvalidDataException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("Lỗi khi kết nối xác thực Google Token: {}", e.getMessage(), e);
+            throw new InvalidDataException("Không thể xác thực với Google lúc này. Vui lòng thử lại sau.");
+        }
+    }
+
+    @Override
+    @Transactional
     public AuthTokenResponseDTO login(LoginRequestDTO request) {
-        log.info("Xử lý đăng nhập cho email/username: {}", request.getEmailOrUsername());
-        User user = authenticateUser(request);
+        log.info("Xử lý đăng nhập học viên cho email: {}", request.getEmailOrUsername());
+        String input = request.getEmailOrUsername().trim();
+
+        // Ràng buộc nghiêm ngặt: Học viên chỉ cho phép đăng nhập bằng Gmail / Email, không cho phép số điện thoại hay username
+        if (!input.contains("@")) {
+            throw new InvalidDataException("Vui lòng đăng nhập bằng địa chỉ email/Gmail (hệ thống không hỗ trợ đăng nhập bằng số điện thoại).");
+        }
+
+        User user = userRepository.findByEmail(input.toLowerCase())
+                .orElseThrow(() -> new ResourceNotFoundException("Tài khoản hoặc mật khẩu không chính xác"));
+
+        if (!Boolean.TRUE.equals(user.getIsActive())) {
+            throw new InvalidDataException("Tài khoản đã bị khóa hoặc chưa kích hoạt");
+        }
+
+        // Kiểm tra xem đã xác thực email (OTP) chưa
+        if (!Boolean.TRUE.equals(user.getIsEmailVerified())) {
+            throw new InvalidDataException("Tài khoản chưa được xác thực email. Vui lòng xác thực mã OTP trước khi đăng nhập.");
+        }
+
+        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+            short failedAttempts = (short) ((user.getFailedLoginAttempts() != null ? user.getFailedLoginAttempts() : 0) + 1);
+            user.setFailedLoginAttempts(failedAttempts);
+            userRepository.save(user);
+            throw new InvalidDataException("Tài khoản hoặc mật khẩu không chính xác");
+        }
+
+        user.setFailedLoginAttempts((short) 0);
+        user.setLastLoginAt(OffsetDateTime.now());
+        user = userRepository.save(user);
+
         return buildAuthTokenResponse(user);
     }
 
@@ -90,13 +394,31 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public AuthTokenResponseDTO adminLogin(LoginRequestDTO request) {
         log.info("Xử lý đăng nhập cổng Quản trị (Admin/Teacher) cho email/username: {}", request.getEmailOrUsername());
-        User user = authenticateUser(request);
+        String input = request.getEmailOrUsername().trim();
+        User user = userRepository.findByEmail(input.toLowerCase())
+                .orElseGet(() -> userRepository.findByUsername(input)
+                        .orElseThrow(() -> new ResourceNotFoundException("Tài khoản hoặc mật khẩu không chính xác")));
+
+        if (!Boolean.TRUE.equals(user.getIsActive())) {
+            throw new InvalidDataException("Tài khoản đã bị khóa hoặc chưa kích hoạt");
+        }
+
+        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+            short failedAttempts = (short) ((user.getFailedLoginAttempts() != null ? user.getFailedLoginAttempts() : 0) + 1);
+            user.setFailedLoginAttempts(failedAttempts);
+            userRepository.save(user);
+            throw new InvalidDataException("Tài khoản hoặc mật khẩu không chính xác");
+        }
 
         // Chặn tuyệt đối tài khoản học viên (Student) truy cập vào Web Quản trị
         if (user.getRole() == UserRole.STUDENT) {
             log.warn("Tài khoản học viên {} cố tình đăng nhập vào cổng quản trị", user.getEmail());
             throw new ForBiddenException("Tài khoản học viên không có quyền truy cập trang Quản trị. Vui lòng sử dụng ứng dụng di động SmartEnglish!");
         }
+
+        user.setFailedLoginAttempts((short) 0);
+        user.setLastLoginAt(OffsetDateTime.now());
+        user = userRepository.save(user);
 
         return buildAuthTokenResponse(user);
     }
@@ -124,28 +446,6 @@ public class AuthServiceImpl implements AuthService {
         }
 
         return userAuthConverter.toProfileResponse(user);
-    }
-
-    private User authenticateUser(LoginRequestDTO request) {
-        String input = request.getEmailOrUsername().trim();
-        User user = userRepository.findByEmail(input.toLowerCase())
-                .orElseGet(() -> userRepository.findByUsername(input)
-                        .orElseThrow(() -> new ResourceNotFoundException("Tài khoản hoặc mật khẩu không chính xác")));
-
-        if (!user.getIsActive()) {
-            throw new InvalidDataException("Tài khoản đã bị khóa hoặc chưa kích hoạt");
-        }
-
-        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
-            short failedAttempts = (short) ((user.getFailedLoginAttempts() != null ? user.getFailedLoginAttempts() : 0) + 1);
-            user.setFailedLoginAttempts(failedAttempts);
-            userRepository.save(user);
-            throw new InvalidDataException("Tài khoản hoặc mật khẩu không chính xác");
-        }
-
-        user.setFailedLoginAttempts((short) 0);
-        user.setLastLoginAt(OffsetDateTime.now());
-        return userRepository.save(user);
     }
 
 

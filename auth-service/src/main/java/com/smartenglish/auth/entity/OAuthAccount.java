@@ -24,7 +24,7 @@ public class OAuthAccount {
     @JoinColumn(name = "user_id", nullable = false)
     private User user; // Người dùng sở hữu tài khoản liên kết
 
-    @Enumerated(EnumType.STRING)
+    @Convert(converter = com.smartenglish.auth.converter.OAuthProviderConverter.class)
     @Column(nullable = false, length = 20)
     private OAuthProvider provider; // Nhà cung cấp dịch vụ OAuth
 
