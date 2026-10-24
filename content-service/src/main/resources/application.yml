@@ -8,9 +8,9 @@ spring:
     active: dev
 
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://ep-long-base-b3dzhceu-pooler.c-4.ap-southeast-1.aws.neon.tech/content_db?sslmode=require&channel_binding=require}
-    username: ${SPRING_DATASOURCE_USERNAME:neondb_owner}
-    password: ${SPRING_DATASOURCE_PASSWORD:npg_FGroDAhm0P5J}
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
   jpa:

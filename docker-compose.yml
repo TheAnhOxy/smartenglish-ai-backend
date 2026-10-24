@@ -155,7 +155,6 @@ services:
       - SOCIAL_SERVICE_URL=http://smartenglish-social-service:8088
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - GEMINI_MODELS=${GEMINI_MODELS}
-      - JWT_SECRET=${JWT_SECRET:-SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
       - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required}"
       - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/learning_db?sslmode=require&channel_binding=require"
@@ -212,6 +211,7 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required}"
       - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/payment_db?sslmode=require&channel_binding=require"
       - "SPRING_DATASOURCE_USERNAME=${DB_USERNAME:?DB_USERNAME is required}"
@@ -272,6 +272,7 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required}"
       - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/teacher_db?sslmode=require&channel_binding=require"
       - "SPRING_DATASOURCE_USERNAME=${DB_USERNAME:?DB_USERNAME is required}"
