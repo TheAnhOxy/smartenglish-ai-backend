@@ -137,11 +137,17 @@ services:
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - CONTENT_SERVICE_URL=http://smartenglish-content-service:8082
+      - AUTH_SERVICE_URL=http://smartenglish-auth-service:8081
+      - SOCIAL_SERVICE_URL=http://smartenglish-social-service:8088
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - GEMINI_MODELS=${GEMINI_MODELS}
       - JWT_SECRET=${JWT_SECRET:-SmartEnglishAISecretKeyForJWTSigningMustBe256BitsLongMinimum123456789}
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
       - content-service
+      - auth-service
+      - social-service
     networks:
       - smartenglish-net
 
