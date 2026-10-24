@@ -42,7 +42,7 @@ public class UserAuthConverter {
                 .ttsVoice("US")
                 .ttsSpeed(java.math.BigDecimal.valueOf(1.0))
                 .isActive(true)
-                .isEmailVerified(true)
+                .isEmailVerified(false)
                 .referralCode("REF_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                 .dailyGoalXp((short) 50)
                 .onboardingCompleted(true)
