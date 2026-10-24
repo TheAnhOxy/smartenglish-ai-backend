@@ -29,6 +29,29 @@ public class NotificationProducerClient {
     @Value("${app.internal.secret:SmartEnglishInternalSecretKey2026}")
     private String internalSecret;
 
+    public void sendAuthOtp(Long userId, String email, String otpCode) {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("email", email);
+        payload.put("otp", otpCode);
+        payload.put("otpCode", otpCode);
+
+        Map<String, Object> intent = new HashMap<>();
+        intent.put("eventId", "evt-otp-" + (userId != null ? userId : System.currentTimeMillis()) + "-" + System.currentTimeMillis());
+        intent.put("producer", "AUTH");
+        intent.put("notificationType", "AUTH_OTP");
+        intent.put("recipientId", userId != null ? userId : 0L);
+        intent.put("templateKey", "auth_otp");
+        intent.put("title", "Mã xác thực SmartEnglish của bạn: " + otpCode);
+        intent.put("body", "Mã xác thực OTP của bạn là " + otpCode + ". Mã có hiệu lực trong 5 phút. Vui lòng không chia sẻ mã này với bất kỳ ai.");
+        intent.put("payload", payload);
+        intent.put("targetLink", "/verify-otp");
+        intent.put("channels", List.of("EMAIL"));
+        intent.put("priority", "HIGH");
+        intent.put("isMandatory", true);
+
+        dispatchAsync(intent);
+    }
+
     public void sendAuthWelcome(Long userId, String email, String fullName) {
         String name = fullName != null && !fullName.isBlank() ? fullName : (email != null ? email.split("@")[0] : "Bạn");
         Map<String, Object> payload = new HashMap<>();
