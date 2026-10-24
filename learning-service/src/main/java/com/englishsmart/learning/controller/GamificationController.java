@@ -44,13 +44,16 @@ public class GamificationController {
                 .build());
     }
 
-    @Operation(summary = "Bảng xếp hạng giải đấu (League Leaderboard)", description = "Lấy bảng xếp hạng điểm XP tuần hiện tại của phòng giải đấu (Bronze, Silver, Gold, Platinum, Diamond)")
+    @Operation(summary = "Bảng xếp hạng giải đấu (League Leaderboard)", description = "Lấy bảng xếp hạng điểm XP tuần hiện tại theo Toàn hệ thống (global) hoặc Bạn bè (friends)")
     @GetMapping("/leaderboard")
-    public ResponseEntity<ApiResponse> getLeaderboard(@RequestParam(defaultValue = "1") Long userId) {
-        LeaderboardResponseDTO leaderboard = gamificationService.getLeaderboard(userId);
+    public ResponseEntity<ApiResponse> getLeaderboard(
+            @RequestParam(defaultValue = "1") Long userId,
+            @RequestParam(defaultValue = "global") String type
+    ) {
+        LeaderboardResponseDTO leaderboard = gamificationService.getLeaderboard(userId, type);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
-                .message("Lấy bảng xếp hạng giải đấu thành công")
+                .message("Lấy bảng xếp hạng thành công")
                 .data(leaderboard)
                 .build());
     }
