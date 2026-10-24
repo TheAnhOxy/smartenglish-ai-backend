@@ -26,9 +26,8 @@ public class PresenceController {
     @PostMapping("/heartbeat")
     @Operation(summary = "Gửi tín hiệu duy trì trạng thái online (Heartbeat)")
     public ResponseEntity<Map<String, Object>> heartbeat(
-            @RequestHeader("Authorization") String authorization,
-            @RequestParam(required = false) Long userId) {
-        userId = identityService.requireUser(authorization).id();
+            @RequestHeader("Authorization") String authorization) {
+        Long userId = identityService.requireUser(authorization).id();
         presenceService.heartbeat(userId);
         Map<String, Object> res = new HashMap<>();
         res.put("status", "SUCCESS");
@@ -41,9 +40,8 @@ public class PresenceController {
     @PostMapping("/offline")
     @Operation(summary = "Khai báo người dùng vừa offline (khi đăng xuất hoặc đóng app)")
     public ResponseEntity<Map<String, Object>> setOffline(
-            @RequestHeader("Authorization") String authorization,
-            @RequestParam(required = false) Long userId) {
-        userId = identityService.requireUser(authorization).id();
+            @RequestHeader("Authorization") String authorization) {
+        Long userId = identityService.requireUser(authorization).id();
         presenceService.setOffline(userId);
         Map<String, Object> res = new HashMap<>();
         res.put("status", "SUCCESS");

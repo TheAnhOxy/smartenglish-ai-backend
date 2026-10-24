@@ -33,4 +33,12 @@ public class JwtIdentityService {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập không hợp lệ hoặc đã hết hạn");
         }
     }
+
+    public AuthenticatedUser requireAdmin(String authorization) {
+        AuthenticatedUser user = requireUser(authorization);
+        if (!"ADMIN".equalsIgnoreCase(user.role())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Yêu cầu quyền Quản trị viên (ADMIN)");
+        }
+        return user;
+    }
 }

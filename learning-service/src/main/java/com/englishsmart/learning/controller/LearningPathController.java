@@ -5,6 +5,7 @@ import com.englishsmart.learning.dto.response.ApiResponse;
 import com.englishsmart.learning.dto.response.LearningPathMilestoneDTO;
 import com.englishsmart.learning.dto.response.PlacementTestResultDTO;
 import com.englishsmart.learning.dto.response.SkillsAnalysisDTO;
+import com.englishsmart.learning.security.JwtIdentityService;
 import com.englishsmart.learning.service.LearningPathService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,13 +25,15 @@ import java.util.List;
 public class LearningPathController {
 
     private final LearningPathService learningPathService;
+    private final JwtIdentityService identityService;
 
     @Operation(summary = "Nộp bài kiểm tra đầu vào (Placement Test)", description = "Đánh giá trình độ ban đầu (A1-C2), đề xuất mục tiêu thi chứng chỉ và phân tích điểm mạnh/yếu")
     @PostMapping("/placement-test/submit")
     public ResponseEntity<ApiResponse> submitPlacementTest(
-            @RequestParam(defaultValue = "1") Long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody SubmitAttemptRequestDTO request
     ) {
+        Long userId = identityService.requireUser(authorization).id();
         PlacementTestResultDTO result = learningPathService.submitPlacementTest(userId, request);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
@@ -41,7 +44,10 @@ public class LearningPathController {
 
     @Operation(summary = "Xem lộ trình học tập cá nhân hóa (Learning Roadmap)", description = "Lấy danh sách các cột mốc bài học (Milestones) phân theo tuần/tháng dựa trên trình độ người học")
     @GetMapping
-    public ResponseEntity<ApiResponse> getLearningPath(@RequestParam(defaultValue = "1") Long userId) {
+    public ResponseEntity<ApiResponse> getLearningPath(
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        Long userId = identityService.requireUser(authorization).id();
         List<LearningPathMilestoneDTO> milestones = learningPathService.getLearningPath(userId);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
@@ -52,7 +58,10 @@ public class LearningPathController {
 
     @Operation(summary = "Phân tích điểm mạnh / kỹ năng cần tiếp tục luyện tập", description = "Biểu đồ đánh giá 5 kỹ năng (Reading, Listening, Speaking, Grammar, Vocabulary) và đề xuất thích ứng")
     @GetMapping("/skills-analysis")
-    public ResponseEntity<ApiResponse> getSkillsAnalysis(@RequestParam(defaultValue = "1") Long userId) {
+    public ResponseEntity<ApiResponse> getSkillsAnalysis(
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        Long userId = identityService.requireUser(authorization).id();
         SkillsAnalysisDTO analysis = learningPathService.getSkillsAnalysis(userId);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
@@ -65,8 +74,9 @@ public class LearningPathController {
     @GetMapping({"/lessons/{id}", "/lesson/{id}"})
     public ResponseEntity<ApiResponse> getLessonDetail(
             @PathVariable("id") String id,
-            @RequestParam(defaultValue = "1") Long userId
+            @RequestHeader(value = "Authorization", required = false) String authorization
     ) {
+        Long userId = identityService.requireUser(authorization).id();
         var detail = learningPathService.getLessonDetail(userId, id);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
@@ -79,8 +89,9 @@ public class LearningPathController {
     @PostMapping({"/lessons/{id}/complete", "/lesson/{id}/complete"})
     public ResponseEntity<ApiResponse> completeLesson(
             @PathVariable("id") String id,
-            @RequestParam(defaultValue = "1") Long userId
+            @RequestHeader(value = "Authorization", required = false) String authorization
     ) {
+        Long userId = identityService.requireUser(authorization).id();
         var result = learningPathService.completeLesson(userId, id);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())

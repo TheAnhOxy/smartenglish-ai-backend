@@ -35,5 +35,8 @@ public interface AuthService {
     TeacherRegistrationResponseDTO registerTeacher(com.smartenglish.auth.dto.request.TeacherRegistrationRequestDTO request);
 
     TeacherRegistrationResponseDTO getTeacherRegistrationStatus(String email);
+    com.smartenglish.auth.dto.response.TeacherRegistrationResponseDTO getTeacherRegistrationStatus(String email);
+
+    com.smartenglish.auth.dto.response.SudoVerifyResponseDTO verifySudoPassword(String authHeader, String password);
 }
 

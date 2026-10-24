@@ -18,7 +18,7 @@ public class ClassCreateRequest {
 
     private String description;
 
-    @NotNull(message = "ID giáo viên quản lý không được để trống")
+    // Optional in request; populated from JWT subject by ClassController
     private Long teacherId;
 
     private Long courseId; // ID khóa học liên kết (giáo trình)

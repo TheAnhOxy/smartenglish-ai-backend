@@ -8,8 +8,15 @@ public interface PronunciationLessonService {
 
     PageResponseDTO<PronunciationLessonResponseDTO> getLessons(
             String search, String category, String cefrLevel, String status,
-            String sortBy, int page, int size
+            String sortBy, int page, int size, boolean trash
     );
+
+    default PageResponseDTO<PronunciationLessonResponseDTO> getLessons(
+            String search, String category, String cefrLevel, String status,
+            String sortBy, int page, int size
+    ) {
+        return getLessons(search, category, cefrLevel, status, sortBy, page, size, false);
+    }
 
     PronunciationLessonResponseDTO getLessonById(Long id);
 
@@ -20,4 +27,11 @@ public interface PronunciationLessonService {
     PronunciationLessonResponseDTO togglePublish(Long id);
 
     void deleteLesson(Long id);
+
+    PronunciationLessonResponseDTO restoreLesson(Long id);
+
+    void permanentDeleteLesson(Long id);
+
+    long getTrashCount();
 }
+

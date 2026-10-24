@@ -146,4 +146,18 @@ public class UserAuthController {
                 .message("Đăng xuất thành công")
                 .build());
     }
+
+    @Operation(summary = "Xác thực phiên bảo mật Sudo Mode (15 phút) cho các thao tác quản trị nhạy cảm")
+    @PostMapping("/verify-sudo")
+    public ResponseEntity<ApiResponse> verifySudo(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @Valid @RequestBody com.smartenglish.auth.dto.request.SudoVerifyRequestDTO request
+    ) {
+        var response = authService.verifySudoPassword(authHeader, request.getPassword());
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Xác thực phiên bảo mật Sudo Mode thành công")
+                .data(response)
+                .build());
+    }
 }

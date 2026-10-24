@@ -16,7 +16,7 @@ public class ClassJoinRequest {
     @NotBlank(message = "Mã lớp học không được để trống")
     private String joinCode;
 
-    @NotNull(message = "ID học viên không được để trống")
+    // Optional in request; populated from JWT subject by ClassController
     private Long studentId;
 
     private String studentName;

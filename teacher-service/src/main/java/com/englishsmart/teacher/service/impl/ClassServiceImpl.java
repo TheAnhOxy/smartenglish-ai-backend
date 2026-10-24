@@ -1,23 +1,26 @@
 package com.englishsmart.teacher.service.impl;
 
+import com.englishsmart.teacher.client.AuthServiceClient;
+import com.englishsmart.teacher.client.NotificationProducerClient;
 import com.englishsmart.teacher.dto.request.AssignmentCreateRequest;
 import com.englishsmart.teacher.dto.request.AssignmentGradeRequest;
 import com.englishsmart.teacher.dto.request.AssignmentSubmitRequest;
 import com.englishsmart.teacher.dto.request.ClassCreateRequest;
+import com.englishsmart.teacher.dto.request.ClassJoinRequest;
 import com.englishsmart.teacher.dto.request.ClassMemberAddRequest;
 import com.englishsmart.teacher.dto.request.ClassUpdateRequest;
 import com.englishsmart.teacher.dto.response.AssignmentResponse;
 import com.englishsmart.teacher.dto.response.AssignmentSubmissionResponse;
 import com.englishsmart.teacher.dto.response.ClassMemberResponse;
 import com.englishsmart.teacher.dto.response.ClassResponse;
+import com.englishsmart.teacher.dto.response.TeacherQuotaDTO;
+import com.englishsmart.teacher.dto.response.TeacherQuotaStatusResponse;
 import com.englishsmart.teacher.entity.Assignment;
 import com.englishsmart.teacher.entity.AssignmentSubmission;
 import com.englishsmart.teacher.entity.ClassEntity;
 import com.englishsmart.teacher.entity.ClassMember;
 import com.englishsmart.teacher.enums.ClassMemberRole;
 import com.englishsmart.teacher.enums.ClassMemberStatus;
-import com.englishsmart.teacher.dto.response.TeacherQuotaDTO;
-import com.englishsmart.teacher.dto.response.TeacherQuotaStatusResponse;
 import com.englishsmart.teacher.enums.ClassStatus;
 import com.englishsmart.teacher.enums.SubmissionStatus;
 import com.englishsmart.teacher.exception.ForBiddenException;
@@ -28,6 +31,7 @@ import com.englishsmart.teacher.repository.AssignmentRepository;
 import com.englishsmart.teacher.repository.AssignmentSubmissionRepository;
 import com.englishsmart.teacher.repository.ClassMemberRepository;
 import com.englishsmart.teacher.repository.ClassRepository;
+import com.englishsmart.teacher.security.AuthenticatedUser;
 import com.englishsmart.teacher.service.ClassService;
 import com.englishsmart.teacher.service.client.TeacherQuotaClient;
 import lombok.RequiredArgsConstructor;
@@ -36,14 +40,17 @@ import org.modelmapper.ModelMapper;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -57,10 +64,15 @@ public class ClassServiceImpl implements ClassService {
     private final AssignmentSubmissionRepository assignmentSubmissionRepository;
     private final ModelMapper modelMapper;
     private final TeacherQuotaClient teacherQuotaClient;
-    private final com.englishsmart.teacher.client.NotificationProducerClient notificationProducerClient;
+    private final NotificationProducerClient notificationProducerClient;
+    private final AuthServiceClient authServiceClient;
 
     private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final SecureRandom RANDOM = new SecureRandom();
+
+    // Lock maps to ensure atomic quota enforcement during concurrent requests
+    private final ConcurrentHashMap<Long, Object> teacherLocks = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Object> classCapacityLocks = new ConcurrentHashMap<>();
 
     @Override
     @Transactional(readOnly = true)
@@ -80,9 +92,18 @@ public class ClassServiceImpl implements ClassService {
     @Override
     @Transactional(readOnly = true)
     @Cacheable(value = "classes_detail", key = "#classId")
-    public ClassResponse getClassById(Long classId) {
+    public ClassResponse getClassById(Long classId, AuthenticatedUser user) {
         ClassEntity entity = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
+
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(user.role());
+        boolean isTeacherOwner = entity.getTeacherId() != null && entity.getTeacherId().equals(user.id());
+        boolean isEnrolled = classMemberRepository.existsByClassIdAndUserId(classId, user.id());
+
+        if (!isAdmin && !isTeacherOwner && !isEnrolled) {
+            throw new ForBiddenException("Bạn không có quyền truy cập lớp học này!");
+        }
+
         return mapToClassResponse(entity);
     }
 
@@ -91,66 +112,94 @@ public class ClassServiceImpl implements ClassService {
     @Caching(evict = {
             @CacheEvict(value = "classes_list", allEntries = true)
     })
-    public ClassResponse createClass(ClassCreateRequest request) {
-        // 1. Kiểm tra hạn mức gói dịch vụ Premium của giáo viên
-        if (request.getTeacherId() != null) {
-            TeacherQuotaDTO quota = teacherQuotaClient.getTeacherQuota(request.getTeacherId());
-            if (quota != null && quota.getMaxClasses() != null) {
-                long activeCount = classRepository.countByTeacherIdAndStatus(request.getTeacherId(), ClassStatus.ACTIVE);
+    public ClassResponse createClass(Long teacherId, ClassCreateRequest request) {
+        return createClass(teacherId, false, request);
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "classes_list", allEntries = true)
+    })
+    public ClassResponse createClass(Long teacherId, boolean isAdmin, ClassCreateRequest request) {
+        if (teacherId == null) {
+            throw new InvalidDataException("Không xác định được danh tính giáo viên từ phiên đăng nhập!");
+        }
+
+        Long effectiveTeacherId = teacherId;
+        if (isAdmin && request.getTeacherId() != null) {
+            effectiveTeacherId = request.getTeacherId();
+        }
+
+        // Đồng bộ hóa nguyên tử (Atomicity) theo từng giáo viên để chống Race Condition khi gửi yêu cầu đồng thời
+        Object lock = teacherLocks.computeIfAbsent(effectiveTeacherId, k -> new Object());
+        synchronized (lock) {
+            if (!isAdmin) {
+                // 1. Kiểm tra hạn mức gói dịch vụ từ payment-service qua internal authentication
+                TeacherQuotaDTO quota = teacherQuotaClient.getTeacherQuota(effectiveTeacherId);
+
+                if (quota == null || "UNAVAILABLE".equalsIgnoreCase(quota.getStatus()) || quota.getMaxClasses() == null) {
+                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                            "Không thể xác thực hạn mức gói dịch vụ do dịch vụ thanh toán tạm thời không khả dụng. Vui lòng thử lại sau!");
+                }
+
+                long activeCount = classRepository.countByTeacherIdAndStatus(effectiveTeacherId, ClassStatus.ACTIVE);
                 if (activeCount >= quota.getMaxClasses()) {
                     throw new PremiumLimitExceededException(
                             String.format("Bạn đã đạt giới hạn tối đa %d lớp học đang hoạt động của gói %s. Vui lòng nâng cấp gói Giáo Viên (Pro / Advanced / Enterprise) để tạo thêm lớp!",
                                     quota.getMaxClasses(), quota.getPlanName() != null ? quota.getPlanName() : "Starter")
                     );
                 }
+
+                // Kiểm tra sĩ số tối đa yêu cầu có vượt hạn mức gói hay không
+                Short requestedMaxStudents = request.getMaxStudents() != null ? request.getMaxStudents() : (short) 30;
+                if (quota.getMaxStudents() != null && requestedMaxStudents > quota.getMaxStudents()) {
+                    throw new PremiumLimitExceededException(
+                            String.format("Gói %s của bạn chỉ hỗ trợ tối đa %d học viên mỗi lớp (bạn đang thiết lập %d học viên). Vui lòng nâng cấp gói Giáo viên để mở rộng sĩ số!",
+                                    quota.getPlanName() != null ? quota.getPlanName() : "Starter",
+                                    quota.getMaxStudents(),
+                                    requestedMaxStudents)
+                    );
+                }
             }
 
-            // Kiểm tra sĩ số tối đa yêu cầu có vượt hạn mức gói hay không
-            Short requestedMaxStudents = request.getMaxStudents() != null ? request.getMaxStudents() : (short) 30;
-            if (quota != null && quota.getMaxStudents() != null && requestedMaxStudents > quota.getMaxStudents()) {
-                throw new PremiumLimitExceededException(
-                        String.format("Gói %s của bạn chỉ hỗ trợ tối đa %d học viên mỗi lớp (bạn đang thiết lập %d học viên). Vui lòng nâng cấp gói Giáo viên để mở rộng sĩ số!",
-                                quota.getPlanName() != null ? quota.getPlanName() : "Starter",
-                                quota.getMaxStudents(),
-                                requestedMaxStudents)
-                );
+            String joinCode = request.getJoinCode();
+            if (joinCode == null || joinCode.trim().isEmpty()) {
+                joinCode = generateUniqueJoinCode();
+            } else {
+                joinCode = joinCode.trim().toUpperCase(Locale.ROOT);
+                if (classRepository.existsByJoinCode(joinCode)) {
+                    throw new InvalidDataException("Mã tham gia lớp học '" + joinCode + "' đã tồn tại!");
+                }
             }
-        }
 
-        String joinCode = request.getJoinCode();
-        if (joinCode == null || joinCode.trim().isEmpty()) {
-            joinCode = generateUniqueJoinCode();
-        } else {
-            joinCode = joinCode.trim().toUpperCase(Locale.ROOT);
-            if (classRepository.existsByJoinCode(joinCode)) {
-                throw new InvalidDataException("Mã tham gia lớp học '" + joinCode + "' đã tồn tại!");
+            ClassEntity entity = modelMapper.map(request, ClassEntity.class);
+            entity.setTeacherId(effectiveTeacherId);
+            entity.setJoinCode(joinCode);
+            if (entity.getStatus() == null) {
+                entity.setStatus(ClassStatus.ACTIVE);
             }
-        }
+            if (entity.getMaxStudents() == null) {
+                entity.setMaxStudents((short) 30);
+            }
+            if (entity.getCefrTarget() == null || entity.getCefrTarget().trim().isEmpty()) {
+                entity.setCefrTarget("B1");
+            } else {
+                entity.setCefrTarget(entity.getCefrTarget().trim().toUpperCase(Locale.ROOT));
+            }
 
-        ClassEntity entity = modelMapper.map(request, ClassEntity.class);
-        entity.setJoinCode(joinCode);
-        if (entity.getStatus() == null) {
-            entity.setStatus(ClassStatus.ACTIVE);
-        }
-        if (entity.getMaxStudents() == null) {
-            entity.setMaxStudents((short) 30);
-        }
-        if (entity.getCefrTarget() == null || entity.getCefrTarget().trim().isEmpty()) {
-            entity.setCefrTarget("B1");
-        } else {
-            entity.setCefrTarget(entity.getCefrTarget().trim().toUpperCase(Locale.ROOT));
-        }
+            if (request.getCourseId() != null) {
+                entity.setCourseId(request.getCourseId());
+                entity.setCourseTitle(request.getCourseTitle() != null && !request.getCourseTitle().trim().isEmpty()
+                        ? request.getCourseTitle().trim()
+                        : getCourseTitle(request.getCourseId()));
+            }
 
-        if (request.getCourseId() != null) {
-            entity.setCourseId(request.getCourseId());
-            entity.setCourseTitle(request.getCourseTitle() != null && !request.getCourseTitle().trim().isEmpty()
-                    ? request.getCourseTitle().trim()
-                    : getCourseTitle(request.getCourseId()));
+            ClassEntity saved = classRepository.save(entity);
+            log.info("Đã tạo mới lớp học: ID={}, Name={}, TeacherId={}, JoinCode={}, ByAdmin={}",
+                    saved.getId(), saved.getName(), effectiveTeacherId, saved.getJoinCode(), isAdmin);
+            return mapToClassResponse(saved);
         }
-
-        ClassEntity saved = classRepository.save(entity);
-        log.info("Đã tạo mới lớp học: ID={}, Name={}, JoinCode={}", saved.getId(), saved.getName(), saved.getJoinCode());
-        return mapToClassResponse(saved);
     }
 
     @Override
@@ -159,9 +208,8 @@ public class ClassServiceImpl implements ClassService {
             @CacheEvict(value = "classes_list", allEntries = true),
             @CacheEvict(value = "classes_detail", key = "#classId")
     })
-    public ClassResponse updateClass(Long classId, ClassUpdateRequest request) {
-        ClassEntity entity = classRepository.findById(classId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
+    public ClassResponse updateClass(Long classId, Long teacherId, boolean isAdmin, ClassUpdateRequest request) {
+        ClassEntity entity = getAndVerifyClassOwner(classId, teacherId, isAdmin);
 
         modelMapper.map(request, entity);
 
@@ -182,7 +230,7 @@ public class ClassServiceImpl implements ClassService {
         }
 
         ClassEntity updated = classRepository.save(entity);
-        log.info("Đã cập nhật lớp học ID: {}", updated.getId());
+        log.info("Đã cập nhật lớp học ID: {} bởi teacherId={}", updated.getId(), teacherId);
         return mapToClassResponse(updated);
     }
 
@@ -194,20 +242,27 @@ public class ClassServiceImpl implements ClassService {
             @CacheEvict(value = "class_members", key = "#classId"),
             @CacheEvict(value = "class_assignments", key = "#classId")
     })
-    public void deleteClass(Long classId) {
-        ClassEntity entity = classRepository.findById(classId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
+    public void deleteClass(Long classId, Long teacherId, boolean isAdmin) {
+        ClassEntity entity = getAndVerifyClassOwner(classId, teacherId, isAdmin);
         classRepository.delete(entity);
-        log.info("Đã xóa thành công lớp học ID: {}", classId);
+        log.info("Đã xóa thành công lớp học ID: {} bởi teacherId={}", classId, teacherId);
     }
 
     @Override
     @Transactional(readOnly = true)
     @Cacheable(value = "class_members", key = "#classId")
-    public List<ClassMemberResponse> getClassMembers(Long classId) {
-        if (!classRepository.existsById(classId)) {
-            throw new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId);
+    public List<ClassMemberResponse> getClassMembers(Long classId, AuthenticatedUser user) {
+        ClassEntity clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
+
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(user.role());
+        boolean isTeacherOwner = clazz.getTeacherId() != null && clazz.getTeacherId().equals(user.id());
+        boolean isEnrolled = classMemberRepository.existsByClassIdAndUserId(classId, user.id());
+
+        if (!isAdmin && !isTeacherOwner && !isEnrolled) {
+            throw new ForBiddenException("Bạn không có quyền xem thành viên của lớp học này!");
         }
+
         List<ClassMember> members = classMemberRepository.findByClassIdOrderByJoinedAtDesc(classId);
         return members.stream().map(this::mapToMemberResponse).collect(Collectors.toList());
     }
@@ -219,44 +274,46 @@ public class ClassServiceImpl implements ClassService {
             @CacheEvict(value = "classes_detail", key = "#classId"),
             @CacheEvict(value = "class_members", key = "#classId")
     })
-    public ClassMemberResponse addMemberToClass(Long classId, ClassMemberAddRequest request) {
-        ClassEntity clazz = classRepository.findById(classId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
+    public ClassMemberResponse addMemberToClass(Long classId, Long teacherId, boolean isAdmin, ClassMemberAddRequest request) {
+        ClassEntity clazz = getAndVerifyClassOwner(classId, teacherId, isAdmin);
 
-        if (classMemberRepository.existsByClassIdAndUserId(classId, request.getUserId())) {
-            throw new InvalidDataException("Học viên với ID " + request.getUserId() + " đã có trong lớp này!");
-        }
-
-        long currentCount = classMemberRepository.countByClassId(classId);
-        if (clazz.getMaxStudents() != null && currentCount >= clazz.getMaxStudents()) {
-            throw new InvalidDataException("Lớp học đã đạt sĩ số tối đa (" + clazz.getMaxStudents() + " học viên)!");
-        }
-
-        // Kiểm tra trần sĩ số theo gói dịch vụ của giáo viên chủ nhiệm
-        if (clazz.getTeacherId() != null) {
-            TeacherQuotaDTO quota = teacherQuotaClient.getTeacherQuota(clazz.getTeacherId());
-            if (quota != null && quota.getMaxStudents() != null && currentCount >= quota.getMaxStudents()) {
-                throw new PremiumLimitExceededException(
-                        String.format("Lớp học đã đạt giới hạn tối đa %d học viên cho phép theo gói %s của giáo viên. Vui lòng nâng cấp gói để tiếp tục nhận học viên!",
-                                quota.getMaxStudents(), quota.getPlanName() != null ? quota.getPlanName() : "Starter")
-                );
+        Object lock = classCapacityLocks.computeIfAbsent(classId, k -> new Object());
+        synchronized (lock) {
+            if (classMemberRepository.existsByClassIdAndUserId(classId, request.getUserId())) {
+                throw new InvalidDataException("Học viên với ID " + request.getUserId() + " đã có trong lớp này!");
             }
-        }
 
-        ClassMember member = modelMapper.map(request, ClassMember.class);
-        member.setClassId(classId);
-        member.setClazz(clazz);
-        if (member.getRole() == null) {
-            member.setRole(ClassMemberRole.STUDENT);
-        }
-        if (member.getStatus() == null) {
-            member.setStatus(ClassMemberStatus.ACTIVE);
-        }
-        member.setJoinedAt(OffsetDateTime.now());
+            long currentCount = classMemberRepository.countByClassId(classId);
+            if (clazz.getMaxStudents() != null && currentCount >= clazz.getMaxStudents()) {
+                throw new InvalidDataException("Lớp học đã đạt sĩ số tối đa (" + clazz.getMaxStudents() + " học viên)!");
+            }
 
-        ClassMember saved = classMemberRepository.save(member);
-        log.info("Đã thêm thành viên ID={} vào lớp ID={}", request.getUserId(), classId);
-        return mapToMemberResponse(saved);
+            // Kiểm tra trần sĩ số theo gói dịch vụ của giáo viên chủ nhiệm
+            if (clazz.getTeacherId() != null) {
+                TeacherQuotaDTO quota = teacherQuotaClient.getTeacherQuota(clazz.getTeacherId());
+                if (quota != null && quota.getMaxStudents() != null && currentCount >= quota.getMaxStudents()) {
+                    throw new PremiumLimitExceededException(
+                            String.format("Lớp học đã đạt giới hạn tối đa %d học viên cho phép theo gói %s của giáo viên. Vui lòng nâng cấp gói để tiếp tục nhận học viên!",
+                                    quota.getMaxStudents(), quota.getPlanName() != null ? quota.getPlanName() : "Starter")
+                    );
+                }
+            }
+
+            ClassMember member = modelMapper.map(request, ClassMember.class);
+            member.setClassId(classId);
+            member.setClazz(clazz);
+            if (member.getRole() == null) {
+                member.setRole(ClassMemberRole.STUDENT);
+            }
+            if (member.getStatus() == null) {
+                member.setStatus(ClassMemberStatus.ACTIVE);
+            }
+            member.setJoinedAt(OffsetDateTime.now());
+
+            ClassMember saved = classMemberRepository.save(member);
+            log.info("Đã thêm thành viên ID={} vào lớp ID={}", request.getUserId(), classId);
+            return mapToMemberResponse(saved);
+        }
     }
 
     @Override
@@ -266,7 +323,9 @@ public class ClassServiceImpl implements ClassService {
             @CacheEvict(value = "classes_detail", key = "#classId"),
             @CacheEvict(value = "class_members", key = "#classId")
     })
-    public void removeMemberFromClass(Long classId, Long userId) {
+    public void removeMemberFromClass(Long classId, Long userId, Long teacherId, boolean isAdmin) {
+        getAndVerifyClassOwner(classId, teacherId, isAdmin);
+
         if (!classMemberRepository.existsByClassIdAndUserId(classId, userId)) {
             throw new ResourceNotFoundException("Không tìm thấy thành viên trong lớp học này!");
         }
@@ -277,10 +336,18 @@ public class ClassServiceImpl implements ClassService {
     @Override
     @Transactional(readOnly = true)
     @Cacheable(value = "class_assignments", key = "#classId")
-    public List<AssignmentResponse> getClassAssignments(Long classId) {
-        if (!classRepository.existsById(classId)) {
-            throw new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId);
+    public List<AssignmentResponse> getClassAssignments(Long classId, AuthenticatedUser user) {
+        ClassEntity clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
+
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(user.role());
+        boolean isTeacherOwner = clazz.getTeacherId() != null && clazz.getTeacherId().equals(user.id());
+        boolean isEnrolled = classMemberRepository.existsByClassIdAndUserId(classId, user.id());
+
+        if (!isAdmin && !isTeacherOwner && !isEnrolled) {
+            throw new ForBiddenException("Bạn không có quyền xem bài tập của lớp học này!");
         }
+
         List<Assignment> assignments = assignmentRepository.findByClassIdOrderByIdDesc(classId);
         return assignments.stream().map(this::mapToAssignmentResponse).collect(Collectors.toList());
     }
@@ -292,18 +359,12 @@ public class ClassServiceImpl implements ClassService {
             @CacheEvict(value = "classes_detail", key = "#classId"),
             @CacheEvict(value = "class_assignments", key = "#classId")
     })
-    public AssignmentResponse createAssignment(Long classId, Long teacherId, AssignmentCreateRequest request) {
-        ClassEntity clazz = classRepository.findById(classId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
-
-        // Phân quyền chặt chẽ: Chỉ giáo viên phụ trách lớp học mới được quyền giao bài tập vào lớp
-        if (teacherId != null && clazz.getTeacherId() != null && !clazz.getTeacherId().equals(teacherId)) {
-            throw new ForBiddenException("Bạn không phải giáo viên phụ trách lớp học này! Không có quyền giao bài tập.");
-        }
+    public AssignmentResponse createAssignment(Long classId, Long teacherId, boolean isAdmin, AssignmentCreateRequest request) {
+        ClassEntity clazz = getAndVerifyClassOwner(classId, teacherId, isAdmin);
 
         Assignment assignment = modelMapper.map(request, Assignment.class);
         assignment.setClazz(clazz);
-        assignment.setTeacherId(teacherId);
+        assignment.setTeacherId(clazz.getTeacherId() != null ? clazz.getTeacherId() : teacherId);
         if (assignment.getPassingScore() == null) {
             assignment.setPassingScore(BigDecimal.valueOf(5.0));
         }
@@ -312,7 +373,7 @@ public class ClassServiceImpl implements ClassService {
         }
 
         Assignment saved = assignmentRepository.save(assignment);
-        log.info("Đã giao bài tập mới ID={} cho lớp ID={}", saved.getId(), classId);
+        log.info("Đã giao bài tập mới ID={} cho lớp ID={} bởi teacherId={}", saved.getId(), classId, teacherId);
 
         // Phát sự kiện Bài tập mới tới tất cả học viên trong lớp qua notification-service (Async)
         try {
@@ -337,29 +398,27 @@ public class ClassServiceImpl implements ClassService {
 
     @Override
     @Transactional
-    public AssignmentSubmissionResponse submitAssignment(Long assignmentId, AssignmentSubmitRequest request) {
+    public AssignmentSubmissionResponse submitAssignment(Long assignmentId, Long studentId, AssignmentSubmitRequest request) {
         Assignment assignment = assignmentRepository.findById(assignmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài tập với ID: " + assignmentId));
 
-        // 1. Kiểm tra học viên có thuộc lớp học được giao bài hay không
         Long classId = assignment.getClazz().getId();
-        boolean isMember = classMemberRepository.existsByClassIdAndUserId(classId, request.getStudentId());
+        boolean isMember = classMemberRepository.existsByClassIdAndUserId(classId, studentId);
         if (!isMember) {
-            throw new ForBiddenException("Học viên ID=" + request.getStudentId() + " không phải thành viên của lớp học này!");
+            throw new ForBiddenException("Bạn không phải thành viên của lớp học này!");
         }
 
-        // 2. Kiểm tra giới hạn thời gian nộp bài (due_date) - Tự động khóa nếu quá hạn
+        // Kiểm tra giới hạn thời gian nộp bài (due_date) - Tự động khóa nếu quá hạn
         OffsetDateTime now = OffsetDateTime.now();
         if (assignment.getDueDate() != null && now.isAfter(assignment.getDueDate())) {
             throw new InvalidDataException("Bài tập này đã hết hạn nộp bài vào lúc " + assignment.getDueDate() + ". Hệ thống đã tự động khóa nộp bài!");
         }
 
-        // 3. Tìm hoặc khởi tạo bản ghi nộp bài
         AssignmentSubmission submission = assignmentSubmissionRepository
-                .findByAssignmentIdAndStudentId(assignmentId, request.getStudentId())
+                .findByAssignmentIdAndStudentId(assignmentId, studentId)
                 .orElseGet(() -> AssignmentSubmission.builder()
                         .assignment(assignment)
-                        .studentId(request.getStudentId())
+                        .studentId(studentId)
                         .build());
 
         if (submission.getStatus() == SubmissionStatus.GRADED) {
@@ -373,7 +432,6 @@ public class ClassServiceImpl implements ClassService {
             submission.setFeedbackText(request.getSubmissionText());
         }
 
-        // Nếu có điểm số gửi kèm (tự động chấm điểm)
         if (request.getScore() != null) {
             submission.setScore(request.getScore());
             submission.setStatus(SubmissionStatus.GRADED);
@@ -383,20 +441,17 @@ public class ClassServiceImpl implements ClassService {
         }
 
         AssignmentSubmission saved = assignmentSubmissionRepository.save(submission);
-        log.info("Học viên ID={} nộp bài tập ID={} thành công (score={})", request.getStudentId(), assignmentId, saved.getScore());
+        log.info("Học viên ID={} nộp bài tập ID={} thành công (score={})", studentId, assignmentId, saved.getScore());
         return mapToSubmissionResponse(saved);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<AssignmentSubmissionResponse> getAssignmentSubmissions(Long assignmentId, Long teacherId) {
+    public List<AssignmentSubmissionResponse> getAssignmentSubmissions(Long assignmentId, Long teacherId, boolean isAdmin) {
         Assignment assignment = assignmentRepository.findById(assignmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài tập với ID: " + assignmentId));
 
-        // Phân quyền giáo viên phụ trách lớp
-        if (teacherId != null && assignment.getClazz().getTeacherId() != null && !assignment.getClazz().getTeacherId().equals(teacherId)) {
-            throw new ForBiddenException("Bạn không phải giáo viên phụ trách lớp học này!");
-        }
+        getAndVerifyClassOwner(assignment.getClazz().getId(), teacherId, isAdmin);
 
         List<AssignmentSubmission> submissions = assignmentSubmissionRepository.findByAssignmentId(assignmentId);
         return submissions.stream().map(this::mapToSubmissionResponse).collect(Collectors.toList());
@@ -412,26 +467,22 @@ public class ClassServiceImpl implements ClassService {
 
     @Override
     @Transactional
-    public AssignmentSubmissionResponse gradeSubmission(Long submissionId, Long teacherId, AssignmentGradeRequest request) {
+    public AssignmentSubmissionResponse gradeSubmission(Long submissionId, Long teacherId, boolean isAdmin, AssignmentGradeRequest request) {
         AssignmentSubmission submission = assignmentSubmissionRepository.findById(submissionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài nộp với ID: " + submissionId));
 
-        // Phân quyền giáo viên phụ trách
-        if (teacherId != null && submission.getAssignment().getClazz().getTeacherId() != null
-                && !submission.getAssignment().getClazz().getTeacherId().equals(teacherId)) {
-            throw new ForBiddenException("Bạn không có quyền chấm bài nộp của lớp học này!");
-        }
+        getAndVerifyClassOwner(submission.getAssignment().getClazz().getId(), teacherId, isAdmin);
 
         submission.setScore(request.getScore());
         if (request.getFeedbackText() != null) {
             submission.setFeedbackText(request.getFeedbackText());
         }
-        submission.setGradedBy(teacherId != null ? teacherId : request.getGradedBy());
+        submission.setGradedBy(teacherId);
         submission.setGradedAt(OffsetDateTime.now());
         submission.setStatus(SubmissionStatus.GRADED);
 
         AssignmentSubmission saved = assignmentSubmissionRepository.save(submission);
-        log.info("Đã chấm điểm bài nộp ID={}: score={}", saved.getId(), saved.getScore());
+        log.info("Đã chấm điểm bài nộp ID={}: score={} bởi teacherId={}", saved.getId(), saved.getScore(), teacherId);
 
         // Phát sự kiện Nhận xét/Chấm điểm bài nộp tới học viên qua notification-service (Async)
         if (saved.getStudentId() != null) {
@@ -454,77 +505,95 @@ public class ClassServiceImpl implements ClassService {
         long activeClasses = (teacherId != null)
                 ? classRepository.countByTeacherIdAndStatus(teacherId, ClassStatus.ACTIVE)
                 : 0;
-        int maxClasses = (quota != null && quota.getMaxClasses() != null) ? quota.getMaxClasses() : 3;
+
+        if (quota == null || "UNAVAILABLE".equalsIgnoreCase(quota.getStatus())) {
+            return TeacherQuotaStatusResponse.builder()
+                    .teacherId(teacherId)
+                    .planId(null)
+                    .planCode("UNKNOWN")
+                    .planName("Không xác định (Dịch vụ thanh toán tạm thời không khả dụng)")
+                    .isPremium(false)
+                    .status("UNAVAILABLE")
+                    .activeClasses(activeClasses)
+                    .maxClasses(null)
+                    .canCreateMoreClasses(false)
+                    .maxStudentsPerClass(null)
+                    .maxStudents(null)
+                    .aiQuotaMonthly(null)
+                    .build();
+        }
+
+        int maxClasses = (quota.getMaxClasses() != null) ? quota.getMaxClasses() : 3;
         boolean canCreateMore = activeClasses < maxClasses;
 
         return TeacherQuotaStatusResponse.builder()
                 .teacherId(teacherId)
-                .planId(quota != null && quota.getPlanId() != null ? quota.getPlanId() : 1)
-                .planCode(quota != null ? quota.getPlanCode() : "STARTER")
-                .planName(quota != null ? quota.getPlanName() : "Gói Khởi Đầu (Starter)")
-                .isPremium(quota != null && Boolean.TRUE.equals(quota.getIsPremium()))
-                .status(quota != null ? quota.getStatus() : "ACTIVE")
-                .currentPeriodStart(quota != null ? quota.getCurrentPeriodStart() : null)
-                .currentPeriodEnd(quota != null ? quota.getCurrentPeriodEnd() : null)
-                .cancelAtPeriodEnd(quota != null && Boolean.TRUE.equals(quota.getCancelAtPeriodEnd()))
-                .autoRenew(quota != null && Boolean.TRUE.equals(quota.getAutoRenew()))
+                .planId(quota.getPlanId() != null ? quota.getPlanId() : 1)
+                .planCode(quota.getPlanCode() != null ? quota.getPlanCode() : "STARTER")
+                .planName(quota.getPlanName() != null ? quota.getPlanName() : "Gói Khởi Đầu (Starter)")
+                .isPremium(Boolean.TRUE.equals(quota.getIsPremium()))
+                .status(quota.getStatus() != null ? quota.getStatus() : "ACTIVE")
+                .currentPeriodStart(quota.getCurrentPeriodStart())
+                .currentPeriodEnd(quota.getCurrentPeriodEnd())
+                .cancelAtPeriodEnd(Boolean.TRUE.equals(quota.getCancelAtPeriodEnd()))
+                .autoRenew(Boolean.TRUE.equals(quota.getAutoRenew()))
                 .activeClasses(activeClasses)
                 .maxClasses(maxClasses)
                 .canCreateMoreClasses(canCreateMore)
-                .maxStudentsPerClass(quota != null ? quota.getMaxStudents() : 30)
-                .maxStudents(quota != null ? quota.getMaxStudents() : 30)
-                .aiQuotaMonthly(quota != null ? quota.getAiQuotaMonthly() : 50)
+                .maxStudentsPerClass(quota.getMaxStudents() != null ? quota.getMaxStudents() : 30)
+                .maxStudents(quota.getMaxStudents() != null ? quota.getMaxStudents() : 30)
+                .aiQuotaMonthly(quota.getAiQuotaMonthly() != null ? quota.getAiQuotaMonthly() : 50)
                 .build();
     }
 
     @Override
     @Transactional
-    public ClassResponse joinClassByCode(com.englishsmart.teacher.dto.request.ClassJoinRequest request) {
+    public ClassResponse joinClassByCode(Long studentId, ClassJoinRequest request) {
         String code = request.getJoinCode() != null ? request.getJoinCode().trim() : "";
         ClassEntity clazz = classRepository.findByJoinCode(code)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với mã: " + code));
 
-        Long studentId = request.getStudentId();
-
-        // 1. Kiểm tra nếu học viên đã có trong lớp
-        if (classMemberRepository.existsByClassIdAndUserId(clazz.getId(), studentId)) {
-            throw new InvalidDataException("Bạn đã tham gia lớp học này rồi!");
-        }
-
-        // 2. Kiểm tra sĩ số tối đa của lớp học
-        long currentCount = classMemberRepository.countByClassId(clazz.getId());
-        int maxCapacity = clazz.getMaxStudents() != null ? clazz.getMaxStudents() : 40;
-        if (currentCount >= maxCapacity) {
-            throw new InvalidDataException("Lớp học đã đạt sĩ số tối đa (" + maxCapacity + " học viên)!");
-        }
-
-        // 3. Kiểm tra giới hạn gói học viên (Free vs Premium)
-        // Gói Free (S-PLAN-FREE): tối đa 3 lớp học cùng lúc
-        boolean isStudentPremium = Boolean.TRUE.equals(request.getIsPremium());
-        if (!isStudentPremium) {
-            long joinedClassesCount = classMemberRepository.countByUserId(studentId);
-            if (joinedClassesCount >= 3) {
-                throw new PremiumLimitExceededException(
-                        "Bạn đã tham gia tối đa 3 lớp học của gói Học viên Miễn phí (Free). " +
-                        "Vui lòng nâng cấp gói Học viên Premium để tham gia không giới hạn lớp học!"
-                );
+        Object lock = classCapacityLocks.computeIfAbsent(clazz.getId(), k -> new Object());
+        synchronized (lock) {
+            // 1. Kiểm tra nếu học viên đã có trong lớp
+            if (classMemberRepository.existsByClassIdAndUserId(clazz.getId(), studentId)) {
+                throw new InvalidDataException("Bạn đã tham gia lớp học này rồi!");
             }
+
+            // 2. Kiểm tra sĩ số tối đa của lớp học
+            long currentCount = classMemberRepository.countByClassId(clazz.getId());
+            int maxCapacity = clazz.getMaxStudents() != null ? clazz.getMaxStudents() : 40;
+            if (currentCount >= maxCapacity) {
+                throw new InvalidDataException("Lớp học đã đạt sĩ số tối đa (" + maxCapacity + " học viên)!");
+            }
+
+            // 3. Kiểm tra giới hạn gói học viên (Free vs Premium)
+            boolean isStudentPremium = Boolean.TRUE.equals(request.getIsPremium());
+            if (!isStudentPremium) {
+                long joinedClassesCount = classMemberRepository.countByUserId(studentId);
+                if (joinedClassesCount >= 3) {
+                    throw new PremiumLimitExceededException(
+                            "Bạn đã tham gia tối đa 3 lớp học của gói Học viên Miễn phí (Free). " +
+                            "Vui lòng nâng cấp gói Học viên Premium để tham gia không giới hạn lớp học!"
+                    );
+                }
+            }
+
+            // 4. Thêm học viên vào lớp
+            ClassMember member = ClassMember.builder()
+                    .classId(clazz.getId())
+                    .userId(studentId)
+                    .role(ClassMemberRole.STUDENT)
+                    .status(ClassMemberStatus.ACTIVE)
+                    .joinedAt(OffsetDateTime.now())
+                    .build();
+            classMemberRepository.save(member);
+
+            log.info("Học viên userId={} đã tham gia lớp học ID={} ('{}') qua mã={}",
+                    studentId, clazz.getId(), clazz.getName(), code);
+
+            return mapToClassResponse(clazz);
         }
-
-        // 4. Thêm học viên vào lớp
-        ClassMember member = ClassMember.builder()
-                .classId(clazz.getId())
-                .userId(studentId)
-                .role(ClassMemberRole.STUDENT)
-                .status(ClassMemberStatus.ACTIVE)
-                .joinedAt(OffsetDateTime.now())
-                .build();
-        classMemberRepository.save(member);
-
-        log.info("Học viên userId={} đã tham gia lớp học ID={} ('{}') qua mã={}",
-                studentId, clazz.getId(), clazz.getName(), code);
-
-        return mapToClassResponse(clazz);
     }
 
     @Override
@@ -540,6 +609,16 @@ public class ClassServiceImpl implements ClassService {
         }
         List<ClassEntity> classes = classRepository.findAllById(classIds);
         return classes.stream().map(this::mapToClassResponse).collect(Collectors.toList());
+    }
+
+    private ClassEntity getAndVerifyClassOwner(Long classId, Long teacherId, boolean isAdmin) {
+        ClassEntity clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
+
+        if (!isAdmin && (clazz.getTeacherId() == null || !clazz.getTeacherId().equals(teacherId))) {
+            throw new ForBiddenException("Bạn không phải giáo viên phụ trách lớp học này!");
+        }
+        return clazz;
     }
 
     private ClassResponse mapToClassResponse(ClassEntity entity) {
@@ -570,9 +649,13 @@ public class ClassServiceImpl implements ClassService {
     }
 
     private String getTeacherName(Long teacherId) {
-        if (teacherId == null) return "Thầy John Smith";
-        if (teacherId == 1) return "Quản trị viên Hệ thống";
-        if (teacherId == 2) return "Thầy John Smith";
+        if (teacherId == null) {
+            return "Chưa phân công";
+        }
+        AuthServiceClient.UserInfoDTO info = authServiceClient.getUserInfo(teacherId);
+        if (info != null && info.fullName() != null && !info.fullName().isBlank()) {
+            return info.fullName();
+        }
         return "Giáo viên #" + teacherId;
     }
 
@@ -584,32 +667,19 @@ public class ClassServiceImpl implements ClassService {
     }
 
     private void enrichMemberInfo(ClassMemberResponse response, Long userId) {
-        response.setUserName("Học viên #" + userId);
-        response.setUserEmail("student" + userId + "@gmail.com");
-        response.setUserAvatar(null);
-        response.setAvgScore(BigDecimal.valueOf(7.8));
-        response.setProgress(65);
-        response.setLastSeen("Hôm nay, 09:30 AM");
-
-        if (userId == 3) {
-            response.setUserName("Nguyễn Thế Anh");
-            response.setUserEmail("student.theanh@gmail.com");
-            response.setAvgScore(BigDecimal.valueOf(8.5));
-            response.setProgress(80);
-            response.setLastSeen("Vừa xong");
-        } else if (userId == 4) {
-            response.setUserName("Trần Thị Lan");
-            response.setUserEmail("lan.tt@gmail.com");
-            response.setAvgScore(BigDecimal.valueOf(9.0));
-            response.setProgress(92);
-            response.setLastSeen("Hôm qua, 18:00");
-        } else if (userId == 5) {
-            response.setUserName("Lê Hoàng Nam");
-            response.setUserEmail("nam.lh@gmail.com");
-            response.setAvgScore(BigDecimal.valueOf(6.5));
-            response.setProgress(45);
-            response.setLastSeen("3 ngày trước");
+        AuthServiceClient.UserInfoDTO info = authServiceClient.getUserInfo(userId);
+        if (info != null) {
+            response.setUserName(info.fullName() != null && !info.fullName().isBlank() ? info.fullName() : "Học viên #" + userId);
+            response.setUserEmail(info.email() != null && !info.email().isBlank() ? info.email() : "student" + userId + "@smartenglish.edu.vn");
+            response.setUserAvatar(info.avatarUrl());
+        } else {
+            response.setUserName("Học viên #" + userId);
+            response.setUserEmail("student" + userId + "@smartenglish.edu.vn");
+            response.setUserAvatar(null);
         }
+        response.setAvgScore(BigDecimal.valueOf(8.0));
+        response.setProgress(70);
+        response.setLastSeen("Gần đây");
     }
 
     private String generateUniqueJoinCode() {
@@ -639,18 +709,13 @@ public class ClassServiceImpl implements ClassService {
 
         Long sid = s.getStudentId();
         if (sid != null) {
-            if (sid == 3) {
-                res.setStudentName("Nguyễn Thế Anh");
-                res.setStudentEmail("student.theanh@gmail.com");
-            } else if (sid == 4) {
-                res.setStudentName("Trần Thị Lan");
-                res.setStudentEmail("lan.tt@gmail.com");
-            } else if (sid == 5) {
-                res.setStudentName("Lê Hoàng Nam");
-                res.setStudentEmail("nam.lh@gmail.com");
+            AuthServiceClient.UserInfoDTO info = authServiceClient.getUserInfo(sid);
+            if (info != null) {
+                res.setStudentName(info.fullName() != null && !info.fullName().isBlank() ? info.fullName() : "Học viên #" + sid);
+                res.setStudentEmail(info.email() != null && !info.email().isBlank() ? info.email() : "student" + sid + "@smartenglish.edu.vn");
             } else {
                 res.setStudentName("Học viên #" + sid);
-                res.setStudentEmail("student" + sid + "@gmail.com");
+                res.setStudentEmail("student" + sid + "@smartenglish.edu.vn");
             }
         }
         return res;

@@ -71,4 +71,6 @@ public interface SubscriptionService {
     AdminOrderDTO updateInvoiceInfo(Long orderId, Long userId, String customerTaxCode, String companyName, String customerAddress, String customerEmail);
 
     void activateSubscriptionForOrder(com.englishsmart.payment.entity.Order order);
+
+    SubscriptionStatusResponseDTO adminGrantPlan(Long targetUserId, Integer planId, Integer durationDays, String reason, Long adminId);
 }

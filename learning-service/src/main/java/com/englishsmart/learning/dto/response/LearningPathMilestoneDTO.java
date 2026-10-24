@@ -23,6 +23,9 @@ public class LearningPathMilestoneDTO {
     private String targetCefrLevel;
     private String status; // COMPLETED, IN_PROGRESS, LOCKED
     private Boolean isPremium;
+    private String source; // SYSTEM, TEACHER
+    private String ownership; // SYSTEM, TEACHER
+    private Long createdBy;
     private Integer totalXpReward;
     private List<UnitDTO> units;
     private List<Map<String, Object>> modules;

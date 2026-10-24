@@ -24,13 +24,13 @@ public class NotificationProducerClient {
 
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(3))
+            .connectTimeout(Duration.ofSeconds(10))
             .build();
 
     @Value("${app.services.notification.url:${APP_SERVICES_NOTIFICATION_URL:http://smartenglish-notification-service:8086}}")
     private String notificationServiceUrl;
 
-    @Value("${app.internal.secret:SmartEnglishInternalSecretKey2026}")
+    @Value("${app.internal.secret}")
     private String internalSecret;
 
     public void sendPaymentReceipt(Long userId, String userEmail, String customerName, String planName, BigDecimal amount, String invoiceNo, String billingCycle, String gateway) {
@@ -99,7 +99,7 @@ public class NotificationProducerClient {
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(4))
+                    .timeout(Duration.ofSeconds(15))
                     .header("Content-Type", "application/json")
                     .header("X-Internal-Service", internalSecret)
                     .POST(HttpRequest.BodyPublishers.ofString(json))

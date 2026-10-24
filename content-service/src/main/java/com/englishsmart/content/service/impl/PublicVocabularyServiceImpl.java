@@ -4,6 +4,7 @@ import com.englishsmart.content.converter.PublicVocabularyConverter;
 import com.englishsmart.content.dto.response.PageResponseDTO;
 import com.englishsmart.content.dto.response.TopicExploreResponseDTO;
 import com.englishsmart.content.dto.response.WordDetailResponseDTO;
+import com.englishsmart.content.dto.response.WordResponseDTO;
 import com.englishsmart.content.entity.Topic;
 import com.englishsmart.content.entity.Word;
 import com.englishsmart.content.exception.ResourceNotFoundException;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -30,14 +32,37 @@ public class PublicVocabularyServiceImpl implements PublicVocabularyService {
     private final WordRepository wordRepository;
     private final TopicRepository topicRepository;
     private final PublicVocabularyConverter publicVocabularyConverter;
+    private final com.englishsmart.content.service.WordService wordService;
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public WordDetailResponseDTO lookupWord(String wordText) {
         log.info("Tra cứu từ vựng: {}", wordText);
-        Word word = wordRepository.findByWordIgnoreCase(wordText.trim())
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng: " + wordText));
-        return publicVocabularyConverter.toWordDetailResponse(word);
+        if (wordText == null || wordText.isBlank()) {
+            throw new ResourceNotFoundException("Từ vựng không được để trống");
+        }
+        String clean = wordText.trim();
+        Optional<Word> optWord = wordRepository.findByWordIgnoreCase(clean);
+        if (optWord.isPresent()) {
+            return publicVocabularyConverter.toWordDetailResponse(optWord.get());
+        }
+
+        // Cơ chế Dynamic Online Lookup & Auto-Save: Nếu CSDL chưa có -> Tự động tra cứu online & nạp vào DB
+        log.info("⚡ Từ '{}' chưa có trong CSDL, kích hoạt cơ chế Dynamic Online Lookup & Auto-Cache...", clean);
+        try {
+            WordResponseDTO created = wordService.autoLookupAndSave(clean);
+            if (created != null && created.getId() != null) {
+                Word freshWord = wordRepository.findById(created.getId()).orElse(null);
+                if (freshWord != null) {
+                    log.info("✨ Tự động lưu thành công từ '{}' vào CSDL (id={})", clean, freshWord.getId());
+                    return publicVocabularyConverter.toWordDetailResponse(freshWord);
+                }
+            }
+        } catch (Exception e) {
+            log.error("Lỗi khi tự động tra cứu & nạp từ '{}': {}", clean, e.getMessage());
+        }
+
+        throw new ResourceNotFoundException("Không tìm thấy từ vựng: " + wordText);
     }
 
     @Override
@@ -49,17 +74,47 @@ public class PublicVocabularyServiceImpl implements PublicVocabularyService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public PageResponseDTO<WordDetailResponseDTO> searchWords(String search, String partOfSpeech, Long topicId, String cefrLevel, int page, int size) {
         log.info("Tìm kiếm từ vựng với keyword: {}, topicId: {}, cefrLevel: {}", search, topicId, cefrLevel);
         Pageable pageable = PageRequest.of(Math.max(0, page - 1), Math.max(1, size), Sort.by("word").ascending());
 
-        Page<Word> wordPage = wordRepository.searchWords(search, partOfSpeech, topicId, pageable);
+        Page<Word> wordPage = wordRepository.searchWords(search, partOfSpeech, topicId, false, pageable);
 
         List<WordDetailResponseDTO> content = wordPage.getContent().stream()
                 .filter(w -> cefrLevel == null || cefrLevel.isBlank() || cefrLevel.equalsIgnoreCase(w.getCefrLevel()))
                 .map(publicVocabularyConverter::toWordDetailResponse)
                 .collect(Collectors.toList());
+
+        // Nếu CSDL chưa có và từ khóa là từ tiếng Anh hợp lệ -> Tự động tra cứu online & nạp vào CSDL cho học viên/giảng viên
+        if (content.isEmpty() && search != null && !search.isBlank()) {
+            String cleanSearch = search.trim();
+            boolean noFilter = (partOfSpeech == null || partOfSpeech.isBlank()) && topicId == null;
+            if (noFilter && cleanSearch.matches("^[a-zA-Z\\-']{2,40}$")) {
+                Optional<Word> existingAnywhere = wordRepository.findByWordIgnoreCase(cleanSearch);
+                if (existingAnywhere.isEmpty()) {
+                    log.info("⚡ [Public Search] Từ '{}' chưa có trong CSDL -> Tự động kích hoạt Online Lookup & Auto-Save...", cleanSearch);
+                    try {
+                        WordResponseDTO created = wordService.autoLookupAndSave(cleanSearch);
+                        if (created != null && created.getId() != null) {
+                            Word freshWord = wordRepository.findById(created.getId()).orElse(null);
+                            if (freshWord != null) {
+                                log.info("✨ [Public Search] Tự động nạp thành công từ '{}' vào CSDL (id={})", cleanSearch, freshWord.getId());
+                                return PageResponseDTO.<WordDetailResponseDTO>builder()
+                                        .page(1)
+                                        .size(size)
+                                        .total(1)
+                                        .totalPages(1)
+                                        .items(List.of(publicVocabularyConverter.toWordDetailResponse(freshWord)))
+                                        .build();
+                            }
+                        }
+                    } catch (Exception e) {
+                        log.warn("Lỗi khi tự động tra cứu public search từ '{}': {}", cleanSearch, e.getMessage());
+                    }
+                }
+            }
+        }
 
         return PageResponseDTO.<WordDetailResponseDTO>builder()
                 .page(page)

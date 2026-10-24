@@ -24,6 +24,12 @@ public interface ExamService {
 
     PublicExamDetailResponseDTO getPublicExamById(Long id);
 
+    PublicExamDetailResponseDTO getPublicPlacementExam();
+
+    ExamResponseDTO getInternalPlacementExam();
+
+    ExamResponseDTO getInternalExamById(Long id);
+
     List<String> getPublicCategories();
 
     ExamResponseDTO createExam(ExamRequestDTO request);

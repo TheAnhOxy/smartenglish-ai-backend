@@ -9,6 +9,7 @@ import com.englishsmart.learning.entity.ExamAttempt;
 import com.englishsmart.learning.entity.UserStat;
 import com.englishsmart.learning.enums.ExamAttemptStatus;
 import com.englishsmart.learning.enums.LeagueLevel;
+import com.englishsmart.learning.exception.ForBiddenException;
 import com.englishsmart.learning.exception.ResourceNotFoundException;
 import com.englishsmart.learning.repository.ExamAttemptRepository;
 import com.englishsmart.learning.repository.ExamLearningActivityRepository;
@@ -170,7 +171,7 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lượt thi ID: " + attemptId));
 
         if (!attempt.getUserId().equals(userId)) {
-            throw new IllegalArgumentException("Lượt thi không thuộc về người dùng này");
+            throw new ForBiddenException("Lượt thi không thuộc về người dùng này");
         }
 
         // Nếu đã nộp trước đó thì trả về kết quả
@@ -219,7 +220,7 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lượt thi ID: " + attemptId));
 
         if (!attempt.getUserId().equals(userId)) {
-            throw new IllegalArgumentException("Lượt thi không thuộc về người dùng này");
+            throw new ForBiddenException("Lượt thi không thuộc về người dùng này");
         }
 
         return mapToResultDTO(attempt);
@@ -242,7 +243,7 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lượt thi ID: " + attemptId));
 
         if (!attempt.getUserId().equals(userId)) {
-            throw new IllegalArgumentException("Lượt thi không thuộc về người dùng này");
+            throw new ForBiddenException("Lượt thi không thuộc về người dùng này");
         }
 
         if (attempt.getStatus() != ExamAttemptStatus.IN_PROGRESS) {
@@ -273,6 +274,15 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
     // ─── Private Helpers ────────────────────────────────────────────────────────
 
     private Map<String, Object> fetchExamSnapshot(Long examId) {
+        try {
+            ClientApiResponse<Map<String, Object>> response = contentServiceClient.getExamInternalById(examId);
+            if (response != null && response.getData() != null) {
+                return response.getData();
+            }
+        } catch (Exception ex) {
+            log.warn("getExamInternalById không thành công, thử fallback sang getExamById (examId={}): {}", examId, ex.getMessage());
+        }
+
         try {
             ClientApiResponse<Map<String, Object>> response = contentServiceClient.getExamById(examId);
             if (response != null && response.getData() != null) {

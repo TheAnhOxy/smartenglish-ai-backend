@@ -99,6 +99,9 @@ public class ExamAttempt {
     @Column(name = "skill_breakdown", columnDefinition = "jsonb")
     private Map<String, Object> skillBreakdown;
 
+    @Column(name = "cefr_level", length = 10)
+    private String cefrLevel;
+
     @Version
     @Column(nullable = false)
     @Builder.Default

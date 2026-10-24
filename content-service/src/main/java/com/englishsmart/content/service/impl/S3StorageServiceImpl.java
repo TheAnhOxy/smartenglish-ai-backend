@@ -106,23 +106,16 @@ public class S3StorageServiceImpl implements StorageService {
             }
         }
 
-        // 2. Dự phòng: Khi người dùng chưa kịp điền AWS Credentials vào .env
-        log.warn("AWS S3 chưa được cấu hình trong .env (AWS_ACCESS_KEY_ID hoặc AWS_S3_BUCKET_NAME đang để trống). Sử dụng Data URI/lưu trữ tạm thời.");
-        
-        // Với file dung lượng <= 2MB, tạo Data URL để Frontend hiển thị và lưu ngay lập tức
-        if (file.getSize() <= 2 * 1024 * 1024) {
-            String base64Data = Base64.getEncoder().encodeToString(file.getBytes());
-            String mimeType = StringUtils.hasText(file.getContentType()) ? file.getContentType() : "application/octet-stream";
-            return String.format("data:%s;base64,%s", mimeType, base64Data);
-        }
+        // 2. Dự phòng: Khi AWS S3 chưa được cấu hình, lưu tệp vào thư mục cục bộ uploads/ và trả về đường dẫn file chính xác
+        log.warn("AWS S3 chưa được cấu hình trong .env (AWS_ACCESS_KEY_ID hoặc AWS_S3_BUCKET_NAME đang để trống). Lưu trữ vào thư mục cục bộ /uploads/{}/{}", safeFolderName, uniqueFileName);
 
-        // Với file lớn hơn 2MB, lưu vào thư mục cục bộ uploads/
         Path uploadDir = Paths.get("uploads", safeFolderName);
         if (!Files.exists(uploadDir)) {
             Files.createDirectories(uploadDir);
         }
         Path targetPath = uploadDir.resolve(uniqueFileName);
         Files.copy(file.getInputStream(), targetPath, StandardCopyOption.REPLACE_EXISTING);
+        
         return "/uploads/" + safeFolderName + "/" + uniqueFileName;
     }
 }

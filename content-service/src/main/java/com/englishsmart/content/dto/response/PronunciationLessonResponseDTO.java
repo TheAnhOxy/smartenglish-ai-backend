@@ -36,4 +36,6 @@ public class PronunciationLessonResponseDTO implements Serializable {
     private String authorEmail;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
+    private OffsetDateTime deletedAt;
 }
+

@@ -32,14 +32,26 @@ public class AdminPronunciationLessonController {
             @RequestParam(value = "status",    required = false, defaultValue = "") String status,
             @RequestParam(value = "sortBy",    required = false, defaultValue = "created_desc") String sortBy,
             @RequestParam(value = "page",      required = false, defaultValue = "1") int page,
-            @RequestParam(value = "size",      required = false, defaultValue = "10") int size
+            @RequestParam(value = "size",      required = false, defaultValue = "10") int size,
+            @RequestParam(value = "trash",     required = false, defaultValue = "false") boolean trash
     ) {
         PageResponseDTO<PronunciationLessonResponseDTO> data =
-                pronunciationLessonService.getLessons(search, category, cefrLevel, status, sortBy, page, size);
+                pronunciationLessonService.getLessons(search, category, cefrLevel, status, sortBy, page, size, trash);
         return ResponseEntity.ok(ApiResponse.<PageResponseDTO<PronunciationLessonResponseDTO>>builder()
                 .status(HttpStatus.OK.value())
                 .message("Lấy danh sách bài phát âm thành công")
                 .data(data)
+                .build());
+    }
+
+    @GetMapping("/trash/count")
+    @Operation(summary = "Lấy số lượng bài phát âm trong thùng rác")
+    public ResponseEntity<ApiResponse<Long>> getTrashCount() {
+        long count = pronunciationLessonService.getTrashCount();
+        return ResponseEntity.ok(ApiResponse.<Long>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy số lượng bài phát âm trong thùng rác thành công")
+                .data(count)
                 .build());
     }
 
@@ -100,14 +112,39 @@ public class AdminPronunciationLessonController {
     }
 
     @DeleteMapping("/{id}")
-    @Operation(summary = "Xóa bài phát âm theo ID")
+    @Operation(summary = "Xóa mềm bài phát âm (chuyển vào thùng rác)")
     public ResponseEntity<ApiResponse<Void>> deleteLesson(
             @PathVariable("id") Long id
     ) {
         pronunciationLessonService.deleteLesson(id);
         return ResponseEntity.ok(ApiResponse.<Void>builder()
                 .status(HttpStatus.OK.value())
-                .message("Xóa bài phát âm thành công")
+                .message("Đã chuyển bài phát âm vào thùng rác thành công")
+                .build());
+    }
+
+    @PatchMapping("/{id}/restore")
+    @Operation(summary = "Khôi phục bài phát âm từ thùng rác")
+    public ResponseEntity<ApiResponse<PronunciationLessonResponseDTO>> restoreLesson(
+            @PathVariable("id") Long id
+    ) {
+        PronunciationLessonResponseDTO data = pronunciationLessonService.restoreLesson(id);
+        return ResponseEntity.ok(ApiResponse.<PronunciationLessonResponseDTO>builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã khôi phục bài phát âm thành công")
+                .data(data)
+                .build());
+    }
+
+    @DeleteMapping("/{id}/permanent")
+    @Operation(summary = "Xóa vĩnh viễn bài phát âm khỏi CSDL")
+    public ResponseEntity<ApiResponse<Void>> permanentDeleteLesson(
+            @PathVariable("id") Long id
+    ) {
+        pronunciationLessonService.permanentDeleteLesson(id);
+        return ResponseEntity.ok(ApiResponse.<Void>builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã xóa vĩnh viễn bài phát âm khỏi hệ thống")
                 .build());
     }
 }

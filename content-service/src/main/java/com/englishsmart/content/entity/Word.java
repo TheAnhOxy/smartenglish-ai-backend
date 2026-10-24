@@ -106,4 +106,11 @@ public class Word {
     @OneToMany(mappedBy = "anchorWord", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     @org.hibernate.annotations.BatchSize(size = 100)
     private List<Phrase> phrases;
+
+    @Column(name = "deleted_at")
+    private OffsetDateTime deletedAt;
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
 }

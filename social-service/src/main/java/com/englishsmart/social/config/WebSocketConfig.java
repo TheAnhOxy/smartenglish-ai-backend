@@ -71,6 +71,12 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 }
                 if (SimpMessageType.CONNECT.equals(accessor.getMessageType())) {
                     String authorization = accessor.getFirstNativeHeader("Authorization");
+                    if (authorization == null || authorization.isBlank()) {
+                        authorization = accessor.getFirstNativeHeader("token");
+                    }
+                    if (authorization == null || authorization.isBlank()) {
+                        authorization = accessor.getPasscode();
+                    }
                     AuthenticatedUser actor = identityService.requireUser(authorization);
                     accessor.setUser(() -> actor.id().toString());
                     if (accessor.getSessionAttributes() != null) {
@@ -83,10 +89,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                     // Do not immediately force offline on transient socket drop; Redis TTL handles graceful expiration
                 } else if (SimpMessageType.SUBSCRIBE.equals(accessor.getMessageType())) {
                     Long userId = authenticatedUserId(accessor);
-                    if (userId != null) {
-                        authorizeSubscription(accessor.getDestination(), userId);
+                    if (userId == null) {
+                        throw new SecurityException("Yêu cầu xác thực tài khoản để đăng ký lắng nghe sự kiện WebSocket");
                     }
+                    authorizeSubscription(accessor.getDestination(), userId);
                 } else if (SimpMessageType.MESSAGE.equals(accessor.getMessageType())) {
+                    Long userId = authenticatedUserId(accessor);
+                    if (userId == null) {
+                        throw new SecurityException("Yêu cầu xác thực tài khoản khi gửi tin nhắn WebSocket");
+                    }
                     String destination = accessor.getDestination();
                     if (destination == null || !destination.startsWith("/app/")) {
                         throw new IllegalArgumentException("Client không được phát trực tiếp vào broker topic");
@@ -109,7 +120,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             } catch (Exception ignored) {}
         }
         String authorization = accessor.getFirstNativeHeader("Authorization");
-        if (authorization != null && authorization.startsWith("Bearer ")) {
+        if (authorization != null && !authorization.isBlank()) {
             try {
                 return identityService.requireUser(authorization).id();
             } catch (Exception ignored) {}
@@ -120,11 +131,32 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private void authorizeSubscription(String destination, Long userId) {
         if (destination == null || userId == null) return;
         if (destination.startsWith("/topic/conversation/")) {
-            String conversationId = destination.substring("/topic/conversation/".length()).split("/")[0];
+            String sub = destination.substring("/topic/conversation/".length());
+            String conversationId = sub.split("/")[0];
             if ("6aa25b62dedd11425c017e6a".equals(conversationId)) {
                 try {
                     chatService.ensureUserInDefaultGroup(userId);
                 } catch (Exception ignored) {}
+            }
+            try {
+                ChatConversation conversation = chatService.getConversationById(conversationId);
+                if (conversation.getMemberIds() == null || !conversation.getMemberIds().contains(userId)) {
+                    throw new SecurityException("Bạn không phải thành viên của cuộc trò chuyện này");
+                }
+            } catch (SecurityException se) {
+                throw se;
+            } catch (Exception e) {
+                throw new SecurityException("Không thể xác thực quyền truy cập cuộc trò chuyện: " + e.getMessage());
+            }
+        } else if (destination.startsWith("/topic/user/")) {
+            String targetUserIdStr = destination.substring("/topic/user/".length()).split("/")[0];
+            try {
+                Long targetUserId = Long.valueOf(targetUserIdStr);
+                if (!targetUserId.equals(userId)) {
+                    throw new SecurityException("Không được phép đăng ký lắng nghe sự kiện của người dùng khác");
+                }
+            } catch (NumberFormatException e) {
+                throw new SecurityException("Đích đến user topic không hợp lệ");
             }
         }
     }

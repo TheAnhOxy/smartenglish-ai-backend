@@ -24,4 +24,5 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> 
     Page<ExamAttempt> findByUserIdAndExamIdOrderByStartedAtDesc(Long userId, Long examId, Pageable pageable);
 
     List<ExamAttempt> findByUserIdAndExamId(Long userId, Long examId);
+    List<ExamAttempt> findByUserIdAndStatusOrderBySubmittedAtDesc(Long userId, ExamAttemptStatus status);
 }

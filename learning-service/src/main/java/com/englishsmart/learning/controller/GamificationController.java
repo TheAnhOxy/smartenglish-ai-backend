@@ -2,6 +2,7 @@ package com.englishsmart.learning.controller;
 
 import com.englishsmart.learning.dto.request.ShopBuyRequestDTO;
 import com.englishsmart.learning.dto.response.*;
+import com.englishsmart.learning.security.JwtIdentityService;
 import com.englishsmart.learning.service.GamificationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,10 +22,14 @@ import java.util.List;
 public class GamificationController {
 
     private final GamificationService gamificationService;
+    private final JwtIdentityService identityService;
 
     @Operation(summary = "Tổng quan tiến độ & Gamification Dashboard", description = "Lấy thông tin Cấp độ (Level), tổng XP, chuỗi ngày Streak, Coins, Gems, Hearts và Giải đấu (League)")
     @GetMapping("/dashboard")
-    public ResponseEntity<ApiResponse> getDashboard(@RequestParam(defaultValue = "1") Long userId) {
+    public ResponseEntity<ApiResponse> getDashboard(
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        Long userId = identityService.requireUser(authorization).id();
         GamificationDashboardDTO dashboard = gamificationService.getDashboard(userId);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
@@ -35,7 +40,10 @@ public class GamificationController {
 
     @Operation(summary = "Danh sách huy hiệu (Badges System)", description = "Lấy danh sách huy hiệu thành tích đã đạt được và chưa đạt")
     @GetMapping("/badges")
-    public ResponseEntity<ApiResponse> getBadges(@RequestParam(defaultValue = "1") Long userId) {
+    public ResponseEntity<ApiResponse> getBadges(
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        Long userId = identityService.requireUser(authorization).id();
         List<BadgeResponseDTO> badges = gamificationService.getBadges(userId);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
@@ -51,6 +59,10 @@ public class GamificationController {
             @RequestParam(defaultValue = "global") String type
     ) {
         LeaderboardResponseDTO leaderboard = gamificationService.getLeaderboard(userId, type);
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        Long userId = identityService.requireUser(authorization).id();
+        LeaderboardResponseDTO leaderboard = gamificationService.getLeaderboard(userId);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
                 .message("Lấy bảng xếp hạng thành công")
@@ -60,7 +72,10 @@ public class GamificationController {
 
     @Operation(summary = "Thử thách hằng ngày (Daily Quests)", description = "Lấy danh sách 3 nhiệm vụ ngày kèm tiến độ thực hiện")
     @GetMapping("/daily-quests")
-    public ResponseEntity<ApiResponse> getDailyQuest(@RequestParam(defaultValue = "1") Long userId) {
+    public ResponseEntity<ApiResponse> getDailyQuest(
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        Long userId = identityService.requireUser(authorization).id();
         DailyQuestResponseDTO quest = gamificationService.getDailyQuest(userId);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
@@ -72,9 +87,10 @@ public class GamificationController {
     @Operation(summary = "Nhận thưởng thử thách hằng ngày", description = "Cộng XP và Gems thưởng vào tài khoản khi hoàn thành nhiệm vụ ngày")
     @PostMapping("/daily-quests/{id}/claim")
     public ResponseEntity<ApiResponse> claimDailyQuestReward(
-            @RequestParam(defaultValue = "1") Long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable("id") Long questId
     ) {
+        Long userId = identityService.requireUser(authorization).id();
         GamificationDashboardDTO updated = gamificationService.claimDailyQuestReward(userId, questId);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
@@ -97,9 +113,10 @@ public class GamificationController {
     @Operation(summary = "Đổi vật phẩm bằng Gems/Coins", description = "Trừ Gems sở hữu và kích hoạt vật phẩm (bảo vệ Streak, hồi mạng)")
     @PostMapping("/shop/buy")
     public ResponseEntity<ApiResponse> buyShopItem(
-            @RequestParam(defaultValue = "1") Long userId,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
             @Valid @RequestBody ShopBuyRequestDTO request
     ) {
+        Long userId = identityService.requireUser(authorization).id();
         GamificationDashboardDTO updated = gamificationService.buyShopItem(userId, request);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())

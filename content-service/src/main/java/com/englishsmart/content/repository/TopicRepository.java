@@ -19,16 +19,16 @@ public interface TopicRepository extends JpaRepository<Topic, Long> {
 
     @Modifying
     @Transactional
-    @Query(value = "UPDATE content.topics SET word_count = (SELECT COUNT(*) FROM content.words WHERE content.words.topic_id = content.topics.id) WHERE id = :topicId", nativeQuery = true)
+    @Query(value = "UPDATE content.topics SET word_count = (SELECT COUNT(*) FROM content.words WHERE content.words.topic_id = content.topics.id AND content.words.deleted_at IS NULL) WHERE id = :topicId", nativeQuery = true)
     void updateWordCountByTopicId(@Param("topicId") Long topicId);
 
     @Modifying
     @Transactional
-    @Query(value = "UPDATE content.topics SET word_count = (SELECT COUNT(*) FROM content.words WHERE content.words.topic_id = content.topics.id) WHERE id IN (:topicIds)", nativeQuery = true)
+    @Query(value = "UPDATE content.topics SET word_count = (SELECT COUNT(*) FROM content.words WHERE content.words.topic_id = content.topics.id AND content.words.deleted_at IS NULL) WHERE id IN (:topicIds)", nativeQuery = true)
     void updateWordCountsByTopicIds(@Param("topicIds") Collection<Long> topicIds);
 
     @Modifying
     @Transactional
-    @Query(value = "UPDATE content.topics SET word_count = (SELECT COUNT(*) FROM content.words WHERE content.words.topic_id = content.topics.id)", nativeQuery = true)
+    @Query(value = "UPDATE content.topics SET word_count = (SELECT COUNT(*) FROM content.words WHERE content.words.topic_id = content.topics.id AND content.words.deleted_at IS NULL)", nativeQuery = true)
     void updateAllWordCounts();
 }

@@ -24,10 +24,21 @@ import java.util.Map;
 public class PublicReportController {
 
     private final ReportService reportService;
+    private final com.englishsmart.social.security.JwtIdentityService identityService;
 
     @PostMapping
     @Operation(summary = "Gửi báo cáo vi phạm bài viết, bình luận hoặc tài khoản")
-    public ResponseEntity<Map<String, Object>> submitReport(@Valid @RequestBody CreateReportRequest req) {
+    public ResponseEntity<Map<String, Object>> submitReport(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @Valid @RequestBody CreateReportRequest req
+    ) {
+        if (authorization != null && !authorization.isBlank()) {
+            try {
+                var actor = identityService.requireUser(authorization);
+                req.setReporterId(actor.id());
+                req.setReporterName(actor.displayName());
+            } catch (Exception ignored) {}
+        }
         AdminReportResponseDTO created = reportService.createReport(req);
         Map<String, Object> res = new HashMap<>();
         res.put("status", "SUCCESS");

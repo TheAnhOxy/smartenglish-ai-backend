@@ -30,6 +30,9 @@ import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -50,6 +53,7 @@ public class WordServiceImpl implements WordService {
     private final WordMeaningRepository wordMeaningRepository;
     private final WordExampleRepository wordExampleRepository;
     private final ModelMapper modelMapper;
+    private final com.englishsmart.content.service.GeminiAiService geminiAiService;
 
     @jakarta.annotation.PostConstruct
     public void init() {
@@ -74,12 +78,31 @@ public class WordServiceImpl implements WordService {
                 });
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.cache.CacheManager cacheManager;
+
+    private void evictWordsCache() {
+        if (cacheManager != null) {
+            try {
+                var wordsCache = cacheManager.getCache("words_page");
+                if (wordsCache != null) wordsCache.clear();
+                var topicsCache = cacheManager.getCache("topics_list");
+                if (topicsCache != null) topicsCache.clear();
+                var trashCache = cacheManager.getCache("words_trash_count");
+                if (trashCache != null) trashCache.clear();
+            } catch (Exception e) {
+                log.warn("Lỗi khi xóa cache từ vựng: {}", e.getMessage());
+            }
+        }
+    }
+
     @Override
-    @Transactional(readOnly = true)
-    @Cacheable(value = "words_page", key = "{#search, #partOfSpeech, #topicId, #sortBy, #page, #size}")
-    public PageResponseDTO<WordResponseDTO> getWords(String search, String partOfSpeech, Long topicId, String sortBy, int page, int size) {
-        log.info("Truy vấn danh sách từ vựng từ CSDL (chưa có cache): search='{}', partOfSpeech='{}', topicId={}, sortBy='{}', page={}, size={}",
-                search, partOfSpeech, topicId, sortBy, page, size);
+    @Transactional
+    @Cacheable(value = "words_page", key = "{#search, #partOfSpeech, #topicId, #sortBy, #page, #size, #trash}",
+               unless = "#result == null || #result.items == null || #result.items.isEmpty()")
+    public PageResponseDTO<WordResponseDTO> getWords(String search, String partOfSpeech, Long topicId, String sortBy, int page, int size, boolean trash) {
+        log.info("Truy vấn danh sách từ vựng từ CSDL: search='{}', partOfSpeech='{}', topicId={}, sortBy='{}', page={}, size={}, trash={}",
+                search, partOfSpeech, topicId, sortBy, page, size, trash);
         int pageIndex = Math.max(0, page - 1);
 
         Sort sort;
@@ -100,11 +123,41 @@ public class WordServiceImpl implements WordService {
                 (search != null && !search.isBlank()) ? search.trim() : null,
                 (partOfSpeech != null && !partOfSpeech.isBlank()) ? partOfSpeech.trim() : null,
                 topicId,
+                trash,
                 pageable
         );
         List<WordResponseDTO> items = wordPage.getContent().stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
+
+        // TỰ ĐỘNG TRA CỨU & NẠP ONLINE KHI TỪ/CỤM TỪ CHƯA CÓ TRONG CSDL (chỉ khi không ở chế độ thùng rác):
+        if (!trash && items.isEmpty() && search != null && !search.isBlank()) {
+            String cleanSearch = search.trim().replaceAll("\\s+", " ");
+            boolean noFilter = (partOfSpeech == null || partOfSpeech.isBlank()) && topicId == null;
+            // Hỗ trợ cả từ đơn và cụm từ tiếng Anh hợp lệ (chữ cái, dấu gạch nối, dấu nháy, khoảng trắng)
+            if (noFilter && cleanSearch.matches("^[a-zA-Z\\-']+(?:\\s+[a-zA-Z\\-']+)*$") && cleanSearch.length() >= 2 && cleanSearch.length() <= 80) {
+                Optional<Word> existingAnywhere = wordRepository.findByWordIgnoreCase(cleanSearch);
+                if (existingAnywhere.isEmpty()) {
+                    log.info("⚡ Không tìm thấy từ/cụm từ '{}' trong CSDL -> Tự động kích hoạt Online Dictionary & AI Lookup...", cleanSearch);
+                    try {
+                        WordResponseDTO autoCreated = autoLookupAndSave(cleanSearch);
+                        if (autoCreated != null && autoCreated.getId() != null) {
+                            log.info("✨ Tự động nạp & lưu thành công từ/cụm từ '{}' vào CSDL (id={})", cleanSearch, autoCreated.getId());
+                            evictWordsCache();
+                            return PageResponseDTO.<WordResponseDTO>builder()
+                                    .items(List.of(autoCreated))
+                                    .total(1)
+                                    .page(1)
+                                    .size(size)
+                                    .totalPages(1)
+                                    .build();
+                        }
+                    } catch (Exception e) {
+                        log.warn("Không thể tự động nạp từ/cụm từ '{}': {}", cleanSearch, e.getMessage());
+                    }
+                }
+            }
+        }
 
         return PageResponseDTO.<WordResponseDTO>builder()
                 .items(items)
@@ -167,8 +220,8 @@ public class WordServiceImpl implements WordService {
             String domain = (topic != null && topic.getSlug() != null) ? topic.getSlug() : "general";
             WordMeaning meaning = WordMeaning.builder()
                     .word(savedWord)
-                    .meaningVi(request.getVietnameseMeaning().trim())
-                    .meaningEn(request.getEnglishMeaning() != null ? request.getEnglishMeaning().trim() : "")
+                    .meaningVi(cleanText(request.getVietnameseMeaning()))
+                    .meaningEn(cleanText(request.getEnglishMeaning()))
                     .domain(domain)
                     .partOfSpeech(partOfSpeech)
                     .sortOrder((short) 1)
@@ -190,8 +243,8 @@ public class WordServiceImpl implements WordService {
             WordExample example = WordExample.builder()
                     .word(savedWord)
                     .meaning(savedMeaning)
-                    .sentenceEn(request.getExampleEn().trim())
-                    .sentenceVi(request.getExampleVi() != null ? request.getExampleVi().trim() : "")
+                    .sentenceEn(cleanText(request.getExampleEn()))
+                    .sentenceVi(cleanText(request.getExampleVi()))
                     .cefrLevel(cefr)
                     .difficulty(difficulty)
                     .source(ExampleSource.SYSTEM)
@@ -246,16 +299,16 @@ public class WordServiceImpl implements WordService {
             String domain = (topic != null && topic.getSlug() != null) ? topic.getSlug() : "general";
             if (word.getMeanings() != null && !word.getMeanings().isEmpty()) {
                 WordMeaning existingMeaning = word.getMeanings().get(0);
-                existingMeaning.setMeaningVi(request.getVietnameseMeaning().trim());
-                existingMeaning.setMeaningEn(request.getEnglishMeaning() != null ? request.getEnglishMeaning().trim() : "");
+                existingMeaning.setMeaningVi(cleanText(request.getVietnameseMeaning()));
+                existingMeaning.setMeaningEn(cleanText(request.getEnglishMeaning()));
                 existingMeaning.setDomain(domain);
                 existingMeaning.setPartOfSpeech(partOfSpeech);
                 wordMeaningRepository.save(existingMeaning);
             } else {
                 WordMeaning meaning = WordMeaning.builder()
                         .word(word)
-                        .meaningVi(request.getVietnameseMeaning().trim())
-                        .meaningEn(request.getEnglishMeaning() != null ? request.getEnglishMeaning().trim() : "")
+                        .meaningVi(cleanText(request.getVietnameseMeaning()))
+                        .meaningEn(cleanText(request.getEnglishMeaning()))
                         .domain(domain)
                         .partOfSpeech(partOfSpeech)
                         .sortOrder((short) 1)
@@ -272,8 +325,8 @@ public class WordServiceImpl implements WordService {
             WordMeaning firstMeaning = (word.getMeanings() != null && !word.getMeanings().isEmpty()) ? word.getMeanings().get(0) : null;
             if (word.getExamples() != null && !word.getExamples().isEmpty()) {
                 WordExample existingExample = word.getExamples().get(0);
-                existingExample.setSentenceEn(request.getExampleEn().trim());
-                existingExample.setSentenceVi(request.getExampleVi() != null ? request.getExampleVi().trim() : "");
+                existingExample.setSentenceEn(cleanText(request.getExampleEn()));
+                existingExample.setSentenceVi(cleanText(request.getExampleVi()));
                 existingExample.setMeaning(firstMeaning);
                 wordExampleRepository.save(existingExample);
             } else {
@@ -423,10 +476,52 @@ public class WordServiceImpl implements WordService {
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
             @CacheEvict(value = "words_detail", key = "#id"),
-            @CacheEvict(value = "topics_list", allEntries = true)
+            @CacheEvict(value = "topics_list", allEntries = true),
+            @CacheEvict(value = "words_trash_count", allEntries = true)
     })
     public void deleteWord(Long id) {
-        log.info("Xóa từ vựng id={} -> Xóa cache 'words_page', 'words_detail', 'topics_list'", id);
+        log.info("Xóa mềm từ vựng id={} -> Chuyển vào thùng rác", id);
+        Word word = wordRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
+        word.setDeletedAt(OffsetDateTime.now());
+        wordRepository.save(word);
+        wordRepository.flush();
+        if (word.getTopic() != null && word.getTopic().getId() != null) {
+            topicRepository.updateWordCountByTopicId(word.getTopic().getId());
+        }
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "words_detail", key = "#id"),
+            @CacheEvict(value = "topics_list", allEntries = true),
+            @CacheEvict(value = "words_trash_count", allEntries = true)
+    })
+    public WordResponseDTO restoreWord(Long id) {
+        log.info("Khôi phục từ vựng id={} từ thùng rác", id);
+        Word word = wordRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
+        word.setDeletedAt(null);
+        Word saved = wordRepository.save(word);
+        wordRepository.flush();
+        if (saved.getTopic() != null && saved.getTopic().getId() != null) {
+            topicRepository.updateWordCountByTopicId(saved.getTopic().getId());
+        }
+        return mapToResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "words_detail", key = "#id"),
+            @CacheEvict(value = "topics_list", allEntries = true),
+            @CacheEvict(value = "words_trash_count", allEntries = true)
+    })
+    public void permanentDeleteWord(Long id) {
+        log.info("Xóa vĩnh viễn từ vựng id={} khỏi CSDL", id);
         Word word = wordRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy từ vựng với id: " + id));
         Long topicId = word.getTopic() != null ? word.getTopic().getId() : null;
@@ -435,6 +530,13 @@ public class WordServiceImpl implements WordService {
         if (topicId != null) {
             topicRepository.updateWordCountByTopicId(topicId);
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    @Cacheable(value = "words_trash_count")
+    public long getTrashCount() {
+        return wordRepository.countTrash();
     }
 
     @Override
@@ -474,8 +576,8 @@ public class WordServiceImpl implements WordService {
 
         if (word.getMeanings() != null && !word.getMeanings().isEmpty()) {
             WordMeaning firstMeaning = word.getMeanings().get(0);
-            response.setVietnameseMeaning(firstMeaning.getMeaningVi() != null ? firstMeaning.getMeaningVi() : "");
-            response.setEnglishMeaning(firstMeaning.getMeaningEn() != null ? firstMeaning.getMeaningEn() : "");
+            response.setVietnameseMeaning(cleanText(firstMeaning.getMeaningVi()));
+            response.setEnglishMeaning(cleanText(firstMeaning.getMeaningEn()));
         } else {
             response.setVietnameseMeaning("");
             response.setEnglishMeaning("");
@@ -483,8 +585,8 @@ public class WordServiceImpl implements WordService {
 
         if (word.getExamples() != null && !word.getExamples().isEmpty()) {
             WordExample firstExample = word.getExamples().get(0);
-            response.setExampleEn(firstExample.getSentenceEn() != null ? firstExample.getSentenceEn() : "");
-            response.setExampleVi(firstExample.getSentenceVi() != null ? firstExample.getSentenceVi() : "");
+            response.setExampleEn(cleanText(firstExample.getSentenceEn()));
+            response.setExampleVi(cleanText(firstExample.getSentenceVi()));
         } else {
             response.setExampleEn("");
             response.setExampleVi("");
@@ -634,5 +736,76 @@ public class WordServiceImpl implements WordService {
             slug = slug.substring(0, 50).replaceAll("-+$", "");
         }
         return slug;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public com.englishsmart.content.dto.response.WordExtractDTO autoLookup(String word) {
+        log.info("Tra cứu từ vựng online cho admin: word='{}'", word);
+        Optional<Word> existing = wordRepository.findByWordIgnoreCase(word.trim());
+        com.englishsmart.content.dto.response.WordExtractDTO enriched = geminiAiService.lookupAndEnrichWord(word.trim());
+        if (existing.isPresent()) {
+            enriched.setIsDuplicate(true);
+            enriched.setStatus("warning");
+            enriched.setStatusMessage("Từ này đã có trong CSDL");
+        } else {
+            enriched.setIsDuplicate(false);
+            enriched.setStatus("valid");
+            enriched.setStatusMessage("Từ vựng hợp lệ, sẵn sàng nạp vào hệ thống");
+        }
+        return enriched;
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "topics_list", allEntries = true)
+    })
+    public WordResponseDTO autoLookupAndSave(String word) {
+        log.info("Tự động tra cứu online & nạp vào CSDL: word='{}'", word);
+        Optional<Word> existing = wordRepository.findByWordIgnoreCase(word.trim());
+        if (existing.isPresent()) {
+            log.info("Từ '{}' đã tồn tại trong CSDL với id={}", word, existing.get().getId());
+            return mapToResponse(existing.get());
+        }
+
+        com.englishsmart.content.dto.response.WordExtractDTO enriched = geminiAiService.lookupAndEnrichWord(word.trim());
+
+        WordRequestDTO req = WordRequestDTO.builder()
+                .word(enriched.getWord())
+                .pronunciation(enriched.getPronunciation())
+                .partOfSpeech(enriched.getPartOfSpeech() != null ? enriched.getPartOfSpeech() : "Noun")
+                .cefrLevel(enriched.getCefrLevel() != null ? enriched.getCefrLevel() : "B1")
+                .vietnameseMeaning(enriched.getVietnameseMeaning())
+                .englishMeaning(enriched.getEnglishMeaning())
+                .topic(enriched.getTopic())
+                .exampleEn(enriched.getExampleEn())
+                .exampleVi(enriched.getExampleVi())
+                .audioUrl(enriched.getAudioUrl())
+                .build();
+
+        return createWord(req);
+    }
+
+    private String cleanText(String text) {
+        if (text == null || text.isBlank()) return "";
+        String cleaned = text;
+        if (cleaned.contains("%") || cleaned.contains("&")) {
+            try {
+                String safe = cleaned.replace("+", "%2B");
+                cleaned = URLDecoder.decode(safe, StandardCharsets.UTF_8);
+            } catch (Exception ignored) {}
+        }
+        return cleaned.replace("%2C", ",")
+                .replace("%2c", ",")
+                .replace("%28", "(")
+                .replace("%29", ")")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .trim();
     }
 }

@@ -14,6 +14,8 @@ import java.util.List;
 @AllArgsConstructor
 public class SkillsAnalysisDTO {
 
+    private Boolean hasSufficientData;
+    private String statusMessage;
     private BigDecimal readingScorePct;
     private BigDecimal listeningScorePct;
     private BigDecimal grammarScorePct;

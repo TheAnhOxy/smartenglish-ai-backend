@@ -16,6 +16,9 @@ import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 @Service
@@ -26,6 +29,7 @@ public class GeminiAiServiceImpl implements GeminiAiService {
     private final WordRepository wordRepository;
     private final ObjectMapper objectMapper;
     private final RestTemplate restTemplate;
+    private final com.englishsmart.content.service.AiProviderService aiProviderService;
 
     @Value("${gemini.api-key:}")
     private String geminiApiKeysConfig;
@@ -33,7 +37,7 @@ public class GeminiAiServiceImpl implements GeminiAiService {
     @Value("${gemini.url:https://generativelanguage.googleapis.com/v1beta/models}")
     private String geminiUrl;
 
-    @Value("${gemini.models:${gemini.model:gemini-2.5-flash,gemini-2.5-flash-lite,gemini-2.5-pro,gemini-3.5-flash,gemini-3.1-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.0-flash,gemini-1.5-flash}}")
+    @Value("${gemini.models:${gemini.model:gemini-2.5-flash,gemini-2.5-flash-lite,gemini-2.0-flash,gemini-1.5-flash}}")
     private String geminiModelsConfig;
 
     @Override
@@ -153,8 +157,8 @@ public class GeminiAiServiceImpl implements GeminiAiService {
     }
 
     private List<Map<String, Object>> callGeminiMultimodalPdf(String base64Data, String fileName) {
-        List<String> models = parseConfigList(geminiModelsConfig, List.of("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-3.5-flash", "gemini-3.1-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.0-flash", "gemini-1.5-flash"));
-        List<String> apiKeys = parseConfigList(geminiApiKeysConfig, Collections.emptyList());
+        List<String> models = getEffectiveModels();
+        List<String> apiKeys = getEffectiveApiKeys();
 
         if (apiKeys.isEmpty()) {
             throw new InvalidDataException("Chưa cấu hình GEMINI_API_KEY trong hệ thống. Vui lòng thiết lập biến môi trường GEMINI_API_KEY.");
@@ -277,6 +281,65 @@ public class GeminiAiServiceImpl implements GeminiAiService {
                 .filter(s -> !s.isBlank())
                 .toList();
         return list.isEmpty() ? defaultValues : list;
+    }
+
+    private List<String> getEffectiveModels() {
+        List<String> result = new ArrayList<>();
+        try {
+            if (aiProviderService != null) {
+                String primary = aiProviderService.getPrimaryModel();
+                if (primary != null && !primary.isBlank() && primary.toLowerCase().contains("gemini")) {
+                    result.add(primary.trim());
+                }
+                var config = aiProviderService.getConfig();
+                if (config != null && config.getFallbackModel() != null && !config.getFallbackModel().isBlank()
+                        && config.getFallbackModel().toLowerCase().contains("gemini")
+                        && !result.contains(config.getFallbackModel().trim())) {
+                    result.add(config.getFallbackModel().trim());
+                }
+            }
+        } catch (Exception e) {
+            log.debug("Không thể đọc primaryModel từ aiProviderService: {}", e.getMessage());
+        }
+
+        List<String> configured = parseConfigList(geminiModelsConfig, List.of(
+                "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-1.5-flash"
+        ));
+        for (String m : configured) {
+            if (!result.contains(m)) {
+                result.add(m);
+            }
+        }
+        if (result.isEmpty()) {
+            result.addAll(List.of("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-1.5-flash"));
+        }
+        return result;
+    }
+
+    private List<String> getEffectiveApiKeys() {
+        List<String> result = new ArrayList<>();
+        try {
+            if (aiProviderService != null) {
+                List<String> providerKeys = aiProviderService.getRawApiKeysForProvider("gemini");
+                if (providerKeys != null) {
+                    for (String k : providerKeys) {
+                        if (k != null && !k.isBlank() && !result.contains(k.trim())) {
+                            result.add(k.trim());
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("Không thể đọc rawApiKeys từ aiProviderService: {}", e.getMessage());
+        }
+
+        List<String> configured = parseConfigList(geminiApiKeysConfig, Collections.emptyList());
+        for (String k : configured) {
+            if (!result.contains(k)) {
+                result.add(k);
+            }
+        }
+        return result;
     }
 
     private List<Map<String, Object>> parseJsonArray(String rawText) {
@@ -442,12 +505,8 @@ public class GeminiAiServiceImpl implements GeminiAiService {
     }
 
     private Map<String, Object> callGeminiTextJson(String promptText) {
-        List<String> models = parseConfigList(geminiModelsConfig, List.of(
-                "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro",
-                "gemini-3.5-flash", "gemini-3.1-flash", "gemini-3.5-flash-lite",
-                "gemini-2.0-flash", "gemini-1.5-flash"
-        ));
-        List<String> apiKeys = parseConfigList(geminiApiKeysConfig, Collections.emptyList());
+        List<String> models = getEffectiveModels();
+        List<String> apiKeys = getEffectiveApiKeys();
 
         if (apiKeys.isEmpty()) {
             log.warn("Chưa cấu hình GEMINI_API_KEY, chuyển sang bộ sinh cấu trúc bài học mặc định.");
@@ -658,12 +717,8 @@ public class GeminiAiServiceImpl implements GeminiAiService {
                 "- Luôn trả lời bằng định dạng Markdown chuyên nghiệp, rõ ràng, thân thiện với biểu tượng 🦊."
         );
 
-        List<String> models = parseConfigList(geminiModelsConfig, List.of(
-                "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro",
-                "gemini-3.5-flash", "gemini-3.1-flash", "gemini-3.5-flash-lite",
-                "gemini-2.0-flash", "gemini-1.5-flash"
-        ));
-        List<String> apiKeys = parseConfigList(geminiApiKeysConfig, Collections.emptyList());
+        List<String> models = getEffectiveModels();
+        List<String> apiKeys = getEffectiveApiKeys();
 
         if (apiKeys.isEmpty()) {
             log.warn("Chưa cấu hình GEMINI_API_KEY cho Teacher Cáo, kích hoạt fallback.");
@@ -974,6 +1029,581 @@ public class GeminiAiServiceImpl implements GeminiAiService {
                 Map.of("titleVi", "Unit 4: Bài kiểm tra leo tháp", "titleEn", "Unit 4: Mastery Quiz", "lessonType", "quiz", "durationMinutes", 20, "xpReward", 50)
         ));
         return fallback;
+    }
+
+    @Override
+    public WordExtractDTO lookupAndEnrichWord(String wordText) {
+        if (wordText == null || wordText.isBlank()) {
+            throw new InvalidDataException("Từ vựng không được để trống");
+        }
+        String cleanWord = wordText.trim().replaceAll("\\s+", " ");
+        log.info("🔍 [MultiSourceLookup] Bắt đầu tra cứu từ vựng đa nguồn cho: '{}'", cleanWord);
+
+        boolean isPhrase = cleanWord.contains(" ");
+
+        // Nếu là cụm từ (phrasal verb, idiom, compound word):
+        // Free Dictionary API và Datamuse không hỗ trợ cụm từ có khoảng trắng.
+        // Ưu tiên Gemini AI Fast để sinh phiên âm IPA chuẩn, đúng từ loại (Verb/Idiom) và ví dụ tự nhiên.
+        if (isPhrase) {
+            WordExtractDTO geminiDict = lookupFromGeminiFast(cleanWord);
+            if (geminiDict != null) {
+                log.info("✨ [Cụm từ - Gemini AI Fast] Thành công cho '{}'", cleanWord);
+                return geminiDict;
+            }
+
+            WordExtractDTO googleDict = lookupFromGoogleGtxDictionary(cleanWord);
+            if (googleDict != null) {
+                log.info("✨ [Cụm từ - Google Lexicon] Thành công cho '{}'", cleanWord);
+                return googleDict;
+            }
+
+            log.info("🌐 [Cụm từ - Fallback Dự phòng Cuối] cho '{}'", cleanWord);
+            return lookupInstantFallback(cleanWord);
+        }
+
+        // Với từ đơn: Tra cứu tuần tự qua các nguồn từ điển mở siêu tốc
+        // NGUỒN 1: Free Dictionary API (Cambridge / Oxford Wiktionary) ~150ms
+        WordExtractDTO freeDict = lookupFromFreeDictionaryApi(cleanWord);
+        if (freeDict != null) {
+            log.info("✨ [Nguồn 1 - Free Dictionary API] Thành công cho '{}'", cleanWord);
+            return freeDict;
+        }
+
+        // NGUỒN 2: Datamuse Lexical Dictionary API (Từ điển mở quốc tế 100K+ từ, gaming, slang, tech) ~120ms
+        WordExtractDTO datamuseDict = lookupFromDatamuseApi(cleanWord);
+        if (datamuseDict != null) {
+            log.info("✨ [Nguồn 2 - Datamuse Dictionary API] Thành công cho '{}'", cleanWord);
+            return datamuseDict;
+        }
+
+        // NGUỒN 3: Google Bilingual Lexicon (GTX Multi-dictionary) ~100ms
+        WordExtractDTO googleDict = lookupFromGoogleGtxDictionary(cleanWord);
+        if (googleDict != null) {
+            log.info("✨ [Nguồn 3 - Google Lexicon] Thành công cho '{}'", cleanWord);
+            return googleDict;
+        }
+
+        // NGUỒN 4: Gemini AI Fast (Chỉ gọi khi các từ điển trên không có)
+        WordExtractDTO geminiDict = lookupFromGeminiFast(cleanWord);
+        if (geminiDict != null) {
+            log.info("✨ [Nguồn 4 - Gemini AI Fast] Thành công cho '{}'", cleanWord);
+            return geminiDict;
+        }
+
+        // NGUỒN 5: Instant Fallback (Dịch máy nhanh + Youdao native speech) < 150ms
+        log.info("🌐 [Nguồn 5 - Fallback Dự phòng Cuối] cho '{}'", cleanWord);
+        return lookupInstantFallback(cleanWord);
+    }
+
+    private WordExtractDTO lookupFromFreeDictionaryApi(String cleanWord) {
+        log.info("🌐 [Nguồn 1 - Free Dictionary] Tra cứu qua Free Dictionary API cho từ '{}'", cleanWord);
+        try {
+            String url = "https://api.dictionaryapi.dev/api/v2/entries/en/" + URLEncoder.encode(cleanWord, StandardCharsets.UTF_8);
+            ResponseEntity<String> response = restTemplate.getForEntity(url, String.class);
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                JsonNode root = objectMapper.readTree(response.getBody());
+                if (root.isArray() && !root.isEmpty()) {
+                    JsonNode entry = root.get(0);
+                    String word = entry.path("word").asText(cleanWord);
+
+                    // Phonetic
+                    String pronunciation = entry.path("phonetic").asText("");
+                    if (pronunciation.isBlank()) {
+                        JsonNode phonetics = entry.path("phonetics");
+                        if (phonetics.isArray()) {
+                            for (JsonNode p : phonetics) {
+                                String text = p.path("text").asText("");
+                                if (!text.isBlank()) {
+                                    pronunciation = text;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (pronunciation.isBlank()) {
+                        pronunciation = "/" + cleanWord.toLowerCase() + "/";
+                    }
+
+                    // Audio
+                    String audioUrl = "";
+                    JsonNode phonetics = entry.path("phonetics");
+                    if (phonetics.isArray()) {
+                        for (JsonNode p : phonetics) {
+                            String a = p.path("audio").asText("");
+                            if (!a.isBlank()) {
+                                audioUrl = a;
+                                break;
+                            }
+                        }
+                    }
+                    if (audioUrl.isBlank()) {
+                        audioUrl = "https://dict.youdao.com/dictvoice?audio=" + cleanWord.replace(" ", "%20") + "&type=2";
+                    }
+
+                    // Meaning, POS, Example
+                    String partOfSpeech = "Noun";
+                    String englishMeaning = "";
+                    String exampleEn = "";
+
+                    JsonNode meanings = entry.path("meanings");
+                    if (meanings.isArray() && !meanings.isEmpty()) {
+                        JsonNode firstMeaning = meanings.get(0);
+                        String rawPos = firstMeaning.path("partOfSpeech").asText("noun");
+                        partOfSpeech = capitalizeFirstLetter(rawPos);
+
+                        JsonNode defs = firstMeaning.path("definitions");
+                        if (defs.isArray() && !defs.isEmpty()) {
+                            JsonNode firstDef = defs.get(0);
+                            englishMeaning = firstDef.path("definition").asText("");
+                            exampleEn = firstDef.path("example").asText("");
+                        }
+                    }
+
+                    if (englishMeaning.isBlank()) {
+                        englishMeaning = "An English word referring to " + cleanWord + ".";
+                    }
+                    if (exampleEn.isBlank()) {
+                        exampleEn = "We learn how to use the word '" + cleanWord + "' in everyday English conversation.";
+                    }
+
+                    String shortVi = translateToVietnamese(cleanWord);
+                    String vietnameseMeaning = (shortVi != null && !shortVi.isBlank() && !shortVi.equalsIgnoreCase(cleanWord))
+                            ? shortVi
+                            : translateToVietnamese(englishMeaning);
+                    if (vietnameseMeaning == null || vietnameseMeaning.isBlank()) {
+                        vietnameseMeaning = cleanWord;
+                    }
+                    String exampleVi = translateToVietnamese(exampleEn);
+                    if (exampleVi.isBlank()) {
+                        exampleVi = "Chúng ta học cách sử dụng từ '" + cleanWord + "' trong giao tiếp tiếng Anh hàng ngày.";
+                    }
+
+                    String topic = inferTopicFromMeaning(cleanWord, englishMeaning);
+                    String cefrLevel = inferCefrLevel(cleanWord);
+
+                    return WordExtractDTO.builder()
+                            .id("online-dict-" + System.currentTimeMillis())
+                            .word(word)
+                            .pronunciation(pronunciation)
+                            .partOfSpeech(partOfSpeech)
+                            .cefrLevel(cefrLevel)
+                            .vietnameseMeaning(vietnameseMeaning)
+                            .englishMeaning(englishMeaning)
+                            .topic(topic)
+                            .exampleEn(exampleEn)
+                            .exampleVi(exampleVi)
+                            .audioUrl(audioUrl)
+                            .isDuplicate(false)
+                            .status("valid")
+                            .statusMessage("Tra cứu thành công từ Cambridge/Oxford (Free Dictionary API)")
+                            .build();
+                }
+            }
+        } catch (Exception e) {
+            log.warn("⚠️ [Free Dictionary] Không thể tra cứu '{}': {}", cleanWord, e.getMessage());
+        }
+        return null;
+    }
+
+    private WordExtractDTO lookupFromDatamuseApi(String cleanWord) {
+        log.info("🌐 [Nguồn 2 - Datamuse API] Tra cứu từ điển mở quốc tế cho '{}'", cleanWord);
+        try {
+            String url = "https://api.datamuse.com/words?sp="
+                    + URLEncoder.encode(cleanWord, StandardCharsets.UTF_8)
+                    + "&md=dpr&max=1";
+            ResponseEntity<String> response = restTemplate.getForEntity(url, String.class);
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                JsonNode root = objectMapper.readTree(response.getBody());
+                if (root.isArray() && !root.isEmpty()) {
+                    JsonNode item = root.get(0);
+                    String word = item.path("word").asText(cleanWord);
+                    if (word.equalsIgnoreCase(cleanWord)) {
+                        String defEn = "";
+                        String pos = "Noun";
+
+                        // Parse definitions
+                        JsonNode defs = item.path("defs");
+                        if (defs.isArray() && !defs.isEmpty()) {
+                            String firstDef = defs.get(0).asText("");
+                            int tabIdx = firstDef.indexOf('\t');
+                            if (tabIdx > 0) {
+                                String posCode = firstDef.substring(0, tabIdx).trim();
+                                defEn = firstDef.substring(tabIdx + 1).trim();
+                                if ("v".equalsIgnoreCase(posCode)) pos = "Verb";
+                                else if ("n".equalsIgnoreCase(posCode)) pos = "Noun";
+                                else if ("adj".equalsIgnoreCase(posCode)) pos = "Adjective";
+                                else if ("adv".equalsIgnoreCase(posCode)) pos = "Adverb";
+                            } else {
+                                defEn = firstDef;
+                            }
+                        }
+
+                        // Parse tags for pronunciation and POS
+                        String pronunciation = "";
+                        JsonNode tags = item.path("tags");
+                        if (tags.isArray()) {
+                            for (JsonNode t : tags) {
+                                String tagStr = t.asText("");
+                                if (tagStr.startsWith("pron:")) {
+                                    pronunciation = "/" + tagStr.substring(5).trim().toLowerCase() + "/";
+                                }
+                                if ("v".equals(tagStr) && "Noun".equals(pos)) pos = "Verb";
+                                if ("adj".equals(tagStr) && "Noun".equals(pos)) pos = "Adjective";
+                            }
+                        }
+                        if (pronunciation.isBlank()) {
+                            pronunciation = "/" + cleanWord.toLowerCase() + "/";
+                        }
+                        if (defEn.isBlank()) {
+                            defEn = "A term or concept referring to " + cleanWord + ".";
+                        }
+
+                        String defVi = translateToVietnamese(defEn);
+                        if (defVi.isBlank() || defVi.equalsIgnoreCase(defEn)) {
+                            defVi = translateToVietnamese(cleanWord);
+                        }
+
+                        String exampleEn = "Players and users often " + cleanWord + " to achieve a better result.";
+                        String exampleVi = translateToVietnamese(exampleEn);
+                        String topic = inferTopicFromMeaning(cleanWord, defEn);
+                        String cefr = inferCefrLevel(cleanWord);
+                        String audioUrl = "https://dict.youdao.com/dictvoice?audio="
+                                + cleanWord.replace(" ", "%20") + "&type=2";
+
+                        return WordExtractDTO.builder()
+                                .id("datamuse-" + System.currentTimeMillis())
+                                .word(word)
+                                .pronunciation(pronunciation)
+                                .partOfSpeech(pos)
+                                .cefrLevel(cefr)
+                                .vietnameseMeaning(defVi)
+                                .englishMeaning(defEn)
+                                .topic(topic)
+                                .exampleEn(exampleEn)
+                                .exampleVi(exampleVi)
+                                .audioUrl(audioUrl)
+                                .isDuplicate(false)
+                                .status("valid")
+                                .statusMessage("Tra cứu thành công từ Datamuse Lexical Dictionary")
+                                .build();
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("⚠️ [Datamuse API] Không thể tra cứu '{}': {}", cleanWord, e.getMessage());
+        }
+        return null;
+    }
+
+    private WordExtractDTO lookupFromGoogleGtxDictionary(String cleanWord) {
+        log.info("🌐 [Nguồn 3 - Google Lexicon] Tra cứu từ điển Google GTX cho '{}'", cleanWord);
+        try {
+            String url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&dt=t&dt=bd&dt=rm&q="
+                    + URLEncoder.encode(cleanWord, StandardCharsets.UTF_8);
+            ResponseEntity<String> response = restTemplate.getForEntity(url, String.class);
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+                JsonNode root = objectMapper.readTree(response.getBody());
+                String viTrans = "";
+                String phonetic = "";
+                String pos = "Noun";
+
+                // Sentence/word translation
+                JsonNode transArray = root.path(0);
+                if (transArray.isArray() && !transArray.isEmpty()) {
+                    JsonNode firstPart = transArray.get(0);
+                    if (firstPart.isArray() && !firstPart.isEmpty()) {
+                        viTrans = firstPart.get(0).asText("");
+                    }
+                    if (transArray.size() > 1) {
+                        JsonNode secondPart = transArray.get(1);
+                        if (secondPart.isArray() && secondPart.size() > 3) {
+                            phonetic = secondPart.get(3).asText("");
+                        }
+                    }
+                }
+
+                // Bilingual dictionary pos
+                JsonNode dictArray = root.path(1);
+                if (dictArray.isArray() && !dictArray.isEmpty()) {
+                    JsonNode firstDict = dictArray.get(0);
+                    if (firstDict.isArray() && !firstDict.isEmpty()) {
+                        String rawPos = firstDict.get(0).asText("noun");
+                        pos = capitalizeFirstLetter(rawPos);
+                    }
+                }
+
+                if (!viTrans.isBlank()) {
+                    if (phonetic.isBlank()) {
+                        phonetic = "/" + cleanWord.toLowerCase() + "/";
+                    } else if (!phonetic.startsWith("/")) {
+                        phonetic = "/" + phonetic + "/";
+                    }
+
+                    String exampleEn = "The word '" + cleanWord + "' is used widely in English communication.";
+                    String exampleVi = translateToVietnamese(exampleEn);
+                    String topic = inferTopicFromMeaning(cleanWord, viTrans);
+                    String cefr = inferCefrLevel(cleanWord);
+                    String audioUrl = "https://dict.youdao.com/dictvoice?audio="
+                            + cleanWord.replace(" ", "%20") + "&type=2";
+
+                    return WordExtractDTO.builder()
+                            .id("google-gtx-" + System.currentTimeMillis())
+                            .word(cleanWord)
+                            .pronunciation(phonetic)
+                            .partOfSpeech(pos)
+                            .cefrLevel(cefr)
+                            .vietnameseMeaning(viTrans)
+                            .englishMeaning("An English word meaning " + viTrans + ".")
+                            .topic(topic)
+                            .exampleEn(exampleEn)
+                            .exampleVi(exampleVi)
+                            .audioUrl(audioUrl)
+                            .isDuplicate(false)
+                            .status("valid")
+                            .statusMessage("Tra cứu thành công từ Google Lexicon")
+                            .build();
+                }
+            }
+        } catch (Exception e) {
+            log.warn("⚠️ [Google Lexicon] Không thể tra cứu '{}': {}", cleanWord, e.getMessage());
+        }
+        return null;
+    }
+
+    private WordExtractDTO lookupFromGeminiFast(String cleanWord) {
+        String prompt = String.format("""
+            You are an expert English-Vietnamese lexicographer.
+            Quickly enrich the English word: "%s"
+            Return ONLY a valid JSON object without markdown codeblock backticks:
+            {
+              "word": "%s",
+              "pronunciation": "/.../",
+              "partOfSpeech": "Noun",
+              "cefrLevel": "B1",
+              "vietnameseMeaning": "...",
+              "englishMeaning": "...",
+              "topic": "Daily Life & Routine",
+              "exampleEn": "...",
+              "exampleVi": "...",
+              "audioUrl": "https://dict.youdao.com/dictvoice?audio=%s&type=2"
+            }
+            """, cleanWord, cleanWord, cleanWord);
+
+        Map<String, Object> aiMap = null;
+        try {
+            String rawJson = aiProviderService.callChatCompletion(prompt,
+                    "You are an expert English-Vietnamese lexicographer. Return ONLY valid JSON.",
+                    0.2, 512, true);
+            if (rawJson != null && !rawJson.isBlank()) {
+                aiMap = parseJsonObject(rawJson);
+            }
+        } catch (Exception e) {
+            log.debug("AiProviderService không thể xử lý trực tiếp ({}), thử gọi callGeminiTextJson...", e.getMessage());
+        }
+
+        if (aiMap == null || aiMap.isEmpty()) {
+            try {
+                aiMap = callGeminiTextJson(prompt);
+            } catch (Exception e) {
+                log.warn("⚠️ [GeminiAiFast] Lỗi khi gọi Gemini tra cứu '{}': {}", cleanWord, e.getMessage());
+            }
+        }
+
+        if (aiMap != null && !aiMap.isEmpty()) {
+            String word = getStr(aiMap, "word");
+            if (word.isBlank()) word = cleanWord;
+            String pronunciation = getStr(aiMap, "pronunciation");
+            if (pronunciation.isBlank()) pronunciation = "/" + cleanWord.toLowerCase() + "/";
+            String partOfSpeech = getStr(aiMap, "partOfSpeech");
+            if (partOfSpeech.isBlank()) partOfSpeech = "Noun";
+            String cefrLevel = getStr(aiMap, "cefrLevel");
+            if (cefrLevel.isBlank()) cefrLevel = "B1";
+            String vietnameseMeaning = getStr(aiMap, "vietnameseMeaning");
+            String englishMeaning = getStr(aiMap, "englishMeaning");
+            String topic = getStr(aiMap, "topic");
+            if (topic.isBlank()) topic = "Daily Life & Routine";
+            String exampleEn = getStr(aiMap, "exampleEn");
+            String exampleVi = getStr(aiMap, "exampleVi");
+            String audioUrl = getStr(aiMap, "audioUrl");
+            if (audioUrl.isBlank()) {
+                audioUrl = "https://dict.youdao.com/dictvoice?audio=" + cleanWord.replace(" ", "%20") + "&type=2";
+            }
+
+            return WordExtractDTO.builder()
+                    .id("ai-lookup-" + System.currentTimeMillis())
+                    .word(word)
+                    .pronunciation(pronunciation)
+                    .partOfSpeech(partOfSpeech)
+                    .cefrLevel(cefrLevel.toUpperCase())
+                    .vietnameseMeaning(vietnameseMeaning)
+                    .englishMeaning(englishMeaning)
+                    .topic(topic)
+                    .exampleEn(exampleEn)
+                    .exampleVi(exampleVi)
+                    .audioUrl(audioUrl)
+                    .isDuplicate(false)
+                    .status("valid")
+                    .statusMessage("Tra cứu thành công từ AI (" + aiProviderService.getConfig().getActiveProvider().toUpperCase() + ")")
+                    .build();
+        }
+        return null;
+    }
+
+    private WordExtractDTO lookupInstantFallback(String cleanWord) {
+        String viTrans = translateToVietnamese(cleanWord);
+        if (viTrans == null || viTrans.isBlank()) {
+            viTrans = cleanWord;
+        }
+
+        String exampleEn = "We learn how to use the word '" + cleanWord + "' in everyday English communication.";
+        String exampleVi = "Chúng ta học cách sử dụng từ '" + cleanWord + "' trong giao tiếp tiếng Anh hàng ngày.";
+
+        return WordExtractDTO.builder()
+                .id("online-lookup-" + System.currentTimeMillis())
+                .word(cleanWord)
+                .pronunciation("/" + cleanWord.toLowerCase() + "/")
+                .partOfSpeech("Noun")
+                .cefrLevel(inferCefrLevel(cleanWord))
+                .vietnameseMeaning(viTrans)
+                .englishMeaning("An English word or concept.")
+                .topic("Daily Life & Routine")
+                .exampleEn(exampleEn)
+                .exampleVi(exampleVi)
+                .audioUrl("https://dict.youdao.com/dictvoice?audio=" + cleanWord.replace(" ", "%20") + "&type=2")
+                .isDuplicate(false)
+                .status("valid")
+                .statusMessage("Tra cứu thành công từ Hệ thống Dịch trực tuyến")
+                .build();
+    }
+
+    private String translateToVietnamese(String text) {
+        if (text == null || text.isBlank()) return "";
+        // 1. Google GTX (Tốc độ ~80ms)
+        try {
+            String url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&dt=t&q="
+                    + URLEncoder.encode(text, StandardCharsets.UTF_8);
+            ResponseEntity<String> res = restTemplate.getForEntity(url, String.class);
+            if (res.getStatusCode().is2xxSuccessful() && res.getBody() != null) {
+                JsonNode root = objectMapper.readTree(res.getBody());
+                JsonNode transArray = root.path(0);
+                if (transArray.isArray() && !transArray.isEmpty()) {
+                    StringBuilder sb = new StringBuilder();
+                    for (JsonNode part : transArray) {
+                        if (part.isArray() && !part.isEmpty()) {
+                            sb.append(part.get(0).asText(""));
+                        }
+                    }
+                    String result = sb.toString().trim();
+                    if (!result.isBlank()) {
+                        return cleanTranslatedText(result);
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("Lỗi tra cứu Google GTX cho '{}': {}", text, ex.getMessage());
+        }
+
+        // 2. Fallback MyMemory API (~300ms)
+        return translateViaMyMemory(text);
+    }
+
+    private String translateViaMyMemory(String text) {
+        if (text == null || text.isBlank()) return "";
+        try {
+            String url = "https://api.mymemory.translated.net/get?q="
+                    + URLEncoder.encode(text, StandardCharsets.UTF_8)
+                    + "&langpair=en|vi";
+            ResponseEntity<String> res = restTemplate.getForEntity(url, String.class);
+            if (res.getStatusCode().is2xxSuccessful() && res.getBody() != null) {
+                JsonNode root = objectMapper.readTree(res.getBody());
+                String trans = root.path("responseData").path("translatedText").asText("");
+                if (!trans.isBlank()) {
+                    return cleanTranslatedText(trans);
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("Lỗi tra cứu MyMemory cho '{}': {}", text, ex.getMessage());
+        }
+        return "";
+    }
+
+    private String cleanTranslatedText(String text) {
+        if (text == null || text.isBlank()) return "";
+        String cleaned = text;
+        if (cleaned.contains("%") || cleaned.contains("&")) {
+            try {
+                String safe = cleaned.replace("+", "%2B");
+                cleaned = URLDecoder.decode(safe, StandardCharsets.UTF_8);
+            } catch (Exception ignored) {}
+        }
+        return cleaned.replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("%28", "(")
+                .replace("%29", ")")
+                .replace("%2C", ",")
+                .replace("%2c", ",")
+                .trim();
+    }
+
+    private String capitalizeFirstLetter(String str) {
+        if (str == null || str.isBlank()) return "Noun";
+        String s = str.trim().toLowerCase();
+        if ("noun".equals(s)) return "Noun";
+        if ("verb".equals(s)) return "Verb";
+        if ("adjective".equals(s)) return "Adjective";
+        if ("adverb".equals(s)) return "Adverb";
+        if ("preposition".equals(s)) return "Preposition";
+        if ("conjunction".equals(s)) return "Conjunction";
+        if ("interjection".equals(s)) return "Interjection";
+        if ("pronoun".equals(s)) return "Pronoun";
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    private String inferTopicFromMeaning(String word, String definition) {
+        String combined = (word + " " + definition).toLowerCase();
+        if (combined.contains("computer") || combined.contains("software") || combined.contains("data") || combined.contains("ai") || combined.contains("technology") || combined.contains("internet") || combined.contains("electronic")) {
+            return "Technology & AI";
+        }
+        if (combined.contains("money") || combined.contains("finance") || combined.contains("business") || combined.contains("company") || combined.contains("trade") || combined.contains("profit") || combined.contains("market")) {
+            return "Business & Finance";
+        }
+        if (combined.contains("travel") || combined.contains("journey") || combined.contains("plane") || combined.contains("vehicle") || combined.contains("train") || combined.contains("trip") || combined.contains("flight")) {
+            return "Travel & Transport";
+        }
+        if (combined.contains("disease") || combined.contains("medical") || combined.contains("health") || combined.contains("doctor") || combined.contains("hospital") || combined.contains("treatment") || combined.contains("body")) {
+            return "Health & Medicine";
+        }
+        if (combined.contains("food") || combined.contains("drink") || combined.contains("cook") || combined.contains("eat") || combined.contains("meal") || combined.contains("dish") || combined.contains("taste")) {
+            return "Food & Beverage";
+        }
+        if (combined.contains("nature") || combined.contains("plant") || combined.contains("animal") || combined.contains("environment") || combined.contains("climate") || combined.contains("earth") || combined.contains("forest")) {
+            return "Environment & Nature";
+        }
+        if (combined.contains("school") || combined.contains("study") || combined.contains("learn") || combined.contains("teach") || combined.contains("student") || combined.contains("academic") || combined.contains("education")) {
+            return "Education & Learning";
+        }
+        if (combined.contains("music") || combined.contains("art") || combined.contains("film") || combined.contains("play") || combined.contains("dance") || combined.contains("paint") || combined.contains("theatre")) {
+            return "Arts & Entertainment";
+        }
+        if (combined.contains("sport") || combined.contains("game") || combined.contains("exercise") || combined.contains("run") || combined.contains("play") || combined.contains("fitness") || combined.contains("ball")) {
+            return "Sports & Fitness";
+        }
+        if (combined.contains("science") || combined.contains("atom") || combined.contains("physics") || combined.contains("chemistry") || combined.contains("biology") || combined.contains("research")) {
+            return "Science & Innovation";
+        }
+        return "Daily Life & Routine";
+    }
+
+    private String inferCefrLevel(String word) {
+        int len = word.length();
+        if (len <= 4) return "A1";
+        if (len <= 6) return "A2";
+        if (len <= 8) return "B1";
+        if (len <= 11) return "B2";
+        return "C1";
     }
 
     private String getStr(Map<String, Object> map, String key) {

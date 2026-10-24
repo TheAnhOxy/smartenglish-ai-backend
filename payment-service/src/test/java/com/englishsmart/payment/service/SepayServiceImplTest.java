@@ -236,4 +236,68 @@ class SepayServiceImplTest {
         assertEquals("SUCCESS", statusMap.get("status"));
         assertTrue((Boolean) statusMap.get("isSuccess"));
     }
+
+    @Test
+    @DisplayName("Bảo mật 4: Chống Replay Attack khi đơn hàng không còn ở trạng thái PENDING")
+    void testProcessSepayWebhook_NonPendingOrder_DoesNotReactivate() {
+        SepayWebhookPayload payload = SepayWebhookPayload.builder()
+                .id(2001L)
+                .gateway("MBBank")
+                .accountNumber("0987654321")
+                .transferAmount(new BigDecimal("20000"))
+                .content("SEAI849502 thanh toan")
+                .build();
+
+        // Đơn hàng đã ở trạng thái CANCELLED
+        Order order = Order.builder()
+                .id(105L)
+                .orderCode("SEAI849502")
+                .amountFinal(new BigDecimal("20000"))
+                .status(OrderStatus.CANCELLED)
+                .build();
+
+        when(webhookEventRepository.existsByGatewayAndGatewayEventId("SEPAY", "2001")).thenReturn(false);
+        when(orderRepository.findByOrderCodeForUpdate("SEAI849502")).thenReturn(Optional.of(order));
+
+        boolean result = sepayService.processSepayWebhook(payload);
+
+        assertTrue(result);
+        assertEquals(OrderStatus.CANCELLED, order.getStatus());
+        verify(subscriptionService, never()).activateSubscriptionForOrder(any());
+        verify(sepayTransactionRepository).save(argThat(tx -> "ALREADY_PROCESSED".equals(tx.getMatchStatus())));
+    }
+
+    @Test
+    @DisplayName("Bảo mật 5: Mask thông tin số tài khoản ngân hàng nhạy cảm trong WebhookEvent")
+    void testProcessSepayWebhook_MasksSensitiveAccountNumberInEvent() {
+        SepayWebhookPayload payload = SepayWebhookPayload.builder()
+                .id(3001L)
+                .gateway("MBBank")
+                .accountNumber("0987654321")
+                .subAccount("1234567890")
+                .transferAmount(new BigDecimal("20000"))
+                .content("SEAI849502 ung ho")
+                .build();
+
+        Order order = Order.builder()
+                .id(106L)
+                .orderCode("SEAI849502")
+                .amountFinal(new BigDecimal("20000"))
+                .status(OrderStatus.PENDING)
+                .build();
+
+        when(webhookEventRepository.existsByGatewayAndGatewayEventId("SEPAY", "3001")).thenReturn(false);
+        when(orderRepository.findByOrderCodeForUpdate("SEAI849502")).thenReturn(Optional.of(order));
+
+        sepayService.processSepayWebhook(payload);
+
+        verify(webhookEventRepository).save(argThat(evt -> {
+            Map<String, Object> map = evt.getPayload();
+            if (map == null) return false;
+            String acc = String.valueOf(map.get("accountNumber"));
+            String sub = String.valueOf(map.get("subAccount"));
+            return acc.contains("*") && !acc.equals("0987654321")
+                    && sub.contains("*") && !sub.equals("1234567890");
+        }));
+    }
 }

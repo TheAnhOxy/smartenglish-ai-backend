@@ -26,7 +26,7 @@ public class NotificationProducerClient {
     @Value("${app.services.notification.url:http://localhost:8086}")
     private String notificationServiceUrl;
 
-    @Value("${app.internal.secret:SmartEnglishInternalSecretKey2026}")
+    @Value("${app.internal.secret}")
     private String internalSecret;
 
     public void sendAuthOtp(Long userId, String email, String otpCode) {
