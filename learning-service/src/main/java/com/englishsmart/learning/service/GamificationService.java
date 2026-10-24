@@ -13,6 +13,10 @@ public interface GamificationService {
 
     LeaderboardResponseDTO getLeaderboard(Long userId);
 
+    LeaderboardResponseDTO getLeaderboard(Long userId, String type);
+
+    void recordDailyStreak(Long userId);
+
     DailyQuestResponseDTO getDailyQuest(Long userId);
 
     GamificationDashboardDTO claimDailyQuestReward(Long userId, Long questId);
