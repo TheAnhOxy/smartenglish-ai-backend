@@ -5,11 +5,22 @@ import com.smartenglish.auth.dto.request.RefreshTokenRequestDTO;
 import com.smartenglish.auth.dto.request.RegisterRequestDTO;
 import com.smartenglish.auth.dto.response.AuthTokenResponseDTO;
 
+import com.smartenglish.auth.dto.request.GoogleLoginRequestDTO;
+import com.smartenglish.auth.dto.request.ResendOtpRequestDTO;
+import com.smartenglish.auth.dto.request.VerifyOtpRequestDTO;
+import com.smartenglish.auth.dto.response.RegisterResponseDTO;
+import com.smartenglish.auth.dto.response.TeacherRegistrationResponseDTO;
 import com.smartenglish.auth.dto.response.UserProfileResponseDTO;
 
 public interface AuthService {
 
-    AuthTokenResponseDTO register(RegisterRequestDTO request);
+    RegisterResponseDTO register(RegisterRequestDTO request);
+
+    AuthTokenResponseDTO verifyOtp(VerifyOtpRequestDTO request);
+
+    void resendOtp(ResendOtpRequestDTO request);
+
+    AuthTokenResponseDTO googleLogin(GoogleLoginRequestDTO request);
 
     AuthTokenResponseDTO login(LoginRequestDTO request);
 
@@ -21,8 +32,8 @@ public interface AuthService {
 
     void logout(String refreshToken);
 
-    com.smartenglish.auth.dto.response.TeacherRegistrationResponseDTO registerTeacher(com.smartenglish.auth.dto.request.TeacherRegistrationRequestDTO request);
+    TeacherRegistrationResponseDTO registerTeacher(com.smartenglish.auth.dto.request.TeacherRegistrationRequestDTO request);
 
-    com.smartenglish.auth.dto.response.TeacherRegistrationResponseDTO getTeacherRegistrationStatus(String email);
+    TeacherRegistrationResponseDTO getTeacherRegistrationStatus(String email);
 }
 
