@@ -23,13 +23,45 @@ public class UserAuthController {
 
     private final AuthService authService;
 
-    @Operation(summary = "Đăng ký tài khoản học viên mới")
+    @Operation(summary = "Đăng ký tài khoản học viên mới (Gửi mã OTP xác thực email)")
     @PostMapping("/register")
     public ResponseEntity<ApiResponse> register(@Valid @RequestBody RegisterRequestDTO request) {
-        AuthTokenResponseDTO response = authService.register(request);
+        var response = authService.register(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.builder()
                 .status(HttpStatus.CREATED.value())
-                .message("Đăng ký tài khoản thành công")
+                .message("Đăng ký tài khoản thành công. Mã OTP xác thực 6 số đã được gửi tới email của bạn.")
+                .data(response)
+                .build());
+    }
+
+    @Operation(summary = "Xác thực mã OTP email để kích hoạt tài khoản và đăng nhập")
+    @PostMapping("/verify-otp")
+    public ResponseEntity<ApiResponse> verifyOtp(@Valid @RequestBody com.smartenglish.auth.dto.request.VerifyOtpRequestDTO request) {
+        AuthTokenResponseDTO response = authService.verifyOtp(request);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Xác thực tài khoản thành công! Chào mừng bạn đến với SmartEnglish.")
+                .data(response)
+                .build());
+    }
+
+    @Operation(summary = "Gửi lại mã OTP xác thực email")
+    @PostMapping("/resend-otp")
+    public ResponseEntity<ApiResponse> resendOtp(@Valid @RequestBody com.smartenglish.auth.dto.request.ResendOtpRequestDTO request) {
+        authService.resendOtp(request);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Mã OTP mới đã được gửi lại vào email của bạn.")
+                .build());
+    }
+
+    @Operation(summary = "Đăng nhập bằng tài khoản Google (Dành cho Học viên Mobile)")
+    @PostMapping("/google")
+    public ResponseEntity<ApiResponse> googleLogin(@Valid @RequestBody com.smartenglish.auth.dto.request.GoogleLoginRequestDTO request) {
+        AuthTokenResponseDTO response = authService.googleLogin(request);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Đăng nhập bằng tài khoản Google thành công")
                 .data(response)
                 .build());
     }
