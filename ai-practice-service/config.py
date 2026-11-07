@@ -31,7 +31,7 @@ class Config:
     # Priority models for Gemini (gemini-2.5-flash is ultra fast and stable)
     _models_env = os.getenv(
         "GEMINI_MODELS",
-        "gemini-2.5-flash,gemini-2.5-flash-lite,gemini-2.0-flash,gemini-1.5-flash",
+        "gemini-3.5-flash-lite,gemini-3.5-flash,gemini-2.5-flash",
     )
     GEMINI_MODELS: list[str] = [m.strip() for m in _models_env.split(",") if m.strip()]
 

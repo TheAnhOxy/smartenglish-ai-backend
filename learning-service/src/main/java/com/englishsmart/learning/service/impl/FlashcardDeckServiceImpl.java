@@ -59,6 +59,7 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
                 .collect(Collectors.toList());
     }
 
+    
     @Override
     @Transactional(readOnly = true)
     @Cacheable(value = "system_decks")

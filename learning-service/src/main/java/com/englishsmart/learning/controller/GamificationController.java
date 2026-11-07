@@ -56,10 +56,24 @@ public class GamificationController {
     @GetMapping("/leaderboard")
     public ResponseEntity<ApiResponse> getLeaderboard(
             @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(value = "userId", required = false) Long userId,
             @RequestParam(defaultValue = "global") String type
     ) {
-        Long userId = identityService.requireUser(authorization).id();
-        LeaderboardResponseDTO leaderboard = gamificationService.getLeaderboard(userId, type);
+        Long targetUserId = userId;
+        if (targetUserId == null && authorization != null && !authorization.isBlank()) {
+            try {
+                targetUserId = identityService.requireUser(authorization).id();
+            } catch (Exception ignored) {}
+        }
+        if (targetUserId == null && authorization != null) {
+            targetUserId = identityService.requireUser(authorization).id();
+        }
+        if (targetUserId == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED, "Yêu cầu đăng nhập hoặc cung cấp userId"
+            );
+        }
+        LeaderboardResponseDTO leaderboard = gamificationService.getLeaderboard(targetUserId, type);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
                 .message("Lấy bảng xếp hạng thành công")

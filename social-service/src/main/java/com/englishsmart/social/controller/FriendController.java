@@ -29,10 +29,30 @@ public class FriendController {
     @GetMapping
     @Operation(summary = "Lấy danh sách bạn bè của người dùng")
     public ResponseEntity<Map<String, Object>> getFriends(
-            @RequestHeader("Authorization") String authorization
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(value = "userId", required = false) Long userId
     ) {
-        AuthenticatedUser actor = identityService.requireUser(authorization);
-        List<Friendship> friends = friendshipService.getFriends(actor.id());
+        Long targetId = userId;
+        if (targetId == null && authorization != null && !authorization.isBlank()) {
+            AuthenticatedUser actor = identityService.requireUser(authorization);
+            targetId = actor.id();
+        }
+        if (targetId == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Cần cung cấp Authorization header hoặc tham số userId"
+            );
+        }
+        List<Friendship> friends = friendshipService.getFriends(targetId);
+        Map<String, Object> res = new HashMap<>();
+        res.put("status", "SUCCESS");
+        res.put("data", friends);
+        return ResponseEntity.ok(res);
+    }
+
+    @GetMapping("/user/{userId}")
+    @Operation(summary = "Lấy danh sách bạn bè theo userId (cho inter-service call)")
+    public ResponseEntity<Map<String, Object>> getFriendsByUserId(@PathVariable Long userId) {
+        List<Friendship> friends = friendshipService.getFriends(userId);
         Map<String, Object> res = new HashMap<>();
         res.put("status", "SUCCESS");
         res.put("data", friends);

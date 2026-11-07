@@ -30,7 +30,7 @@ async def get_current_identity(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Yêu cầu đăng nhập")
     token = authorization[7:].strip()
     try:
-        claims = jwt.decode(token, config.JWT_SECRET, algorithms=["HS256"])
+        claims = jwt.decode(token, config.JWT_SECRET, algorithms=["HS256", "HS384", "HS512"])
         return CurrentIdentity(
             user_id=int(claims["sub"]),
             role=str(claims.get("role", "STUDENT")).upper(),

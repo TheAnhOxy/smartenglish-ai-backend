@@ -159,6 +159,7 @@ public class GamificationServiceImpl implements GamificationService {
     public LeaderboardResponseDTO getLeaderboard(Long userId, String type) {
         boolean isFriendsMode = "friends".equalsIgnoreCase(type);
         List<UserStat> stats;
+        Map<Long, String[]> friendInfoFallback = new HashMap<>();
 
         if (isFriendsMode) {
             // Lấy danh sách bạn bè qua social-service
@@ -166,18 +167,55 @@ public class GamificationServiceImpl implements GamificationService {
             targetUserIds.add(userId);
             try {
                 Map<String, Object> friendRes = socialServiceClient.getFriends(userId);
+                if (friendRes == null || !friendRes.containsKey("data")) {
+                    friendRes = socialServiceClient.getFriendsByUserId(userId);
+                }
                 if (friendRes != null && friendRes.containsKey("data")) {
                     List<?> friendList = (List<?>) friendRes.get("data");
                     if (friendList != null) {
                         for (Object f : friendList) {
                             if (f instanceof Map<?, ?> fMap) {
+                                Object reqIdObj = fMap.get("requesterId");
+                                Object addIdObj = fMap.get("addresseeId");
+                                Long reqId = null;
+                                Long addId = null;
+                                try {
+                                    if (reqIdObj != null) reqId = Long.valueOf(reqIdObj.toString());
+                                } catch (Exception ignored) {}
+                                try {
+                                    if (addIdObj != null) addId = Long.valueOf(addIdObj.toString());
+                                } catch (Exception ignored) {}
+
+                                Long friendUserId = null;
+                                String friendName = null;
+                                String friendAvatar = null;
+
+                                if (reqId != null && addId != null) {
+                                    if (reqId.equals(userId)) {
+                                        friendUserId = addId;
+                                        if (fMap.get("addresseeName") != null) friendName = fMap.get("addresseeName").toString();
+                                        if (fMap.get("addresseeAvatar") != null) friendAvatar = fMap.get("addresseeAvatar").toString();
+                                    } else {
+                                        friendUserId = reqId;
+                                        if (fMap.get("requesterName") != null) friendName = fMap.get("requesterName").toString();
+                                        if (fMap.get("requesterAvatar") != null) friendAvatar = fMap.get("requesterAvatar").toString();
+                                    }
+                                }
+
                                 Object fId = fMap.get("friendId");
                                 Object uId = fMap.get("userId");
-                                if (fId != null) {
-                                    try { targetUserIds.add(Long.valueOf(fId.toString())); } catch (Exception ignored) {}
+                                if (friendUserId == null && fId != null) {
+                                    try { friendUserId = Long.valueOf(fId.toString()); } catch (Exception ignored) {}
                                 }
-                                if (uId != null && !userId.toString().equals(uId.toString())) {
-                                    try { targetUserIds.add(Long.valueOf(uId.toString())); } catch (Exception ignored) {}
+                                if (friendUserId == null && uId != null && !userId.toString().equals(uId.toString())) {
+                                    try { friendUserId = Long.valueOf(uId.toString()); } catch (Exception ignored) {}
+                                }
+
+                                if (friendUserId != null && !targetUserIds.contains(friendUserId)) {
+                                    targetUserIds.add(friendUserId);
+                                    if (friendName != null || friendAvatar != null) {
+                                        friendInfoFallback.put(friendUserId, new String[]{friendName, friendAvatar});
+                                    }
                                 }
                             }
                         }
@@ -187,7 +225,35 @@ public class GamificationServiceImpl implements GamificationService {
                 log.warn("Không thể lấy danh sách bạn bè từ social-service: {}", e.getMessage());
             }
 
-            stats = userStatRepository.findByUserIdInOrderByXpThisWeekDesc(targetUserIds);
+            // Lấy stats hiện có từ database
+            stats = new ArrayList<>(userStatRepository.findByUserIdInOrderByXpThisWeekDesc(targetUserIds));
+            Set<Long> foundUserIds = stats.stream().map(UserStat::getUserId).collect(Collectors.toSet());
+
+            // Đảm bảo mọi bạn bè trong targetUserIds đều có bản ghi hiển thị trên bảng xếp hạng
+            for (Long tId : targetUserIds) {
+                if (!foundUserIds.contains(tId)) {
+                    UserStat defaultStat = UserStat.builder()
+                            .userId(tId)
+                            .xpTotal(0L)
+                            .xpThisWeek(0)
+                            .level(1)
+                            .streakCurrent(0)
+                            .build();
+                    stats.add(defaultStat);
+                    try {
+                        userStatRepository.save(defaultStat);
+                    } catch (Exception e) {
+                        log.debug("Không thể persist default UserStat cho userId {}: {}", tId, e.getMessage());
+                    }
+                }
+            }
+
+            // Sắp xếp lại theo điểm XP tuần giảm dần
+            stats.sort((a, b) -> {
+                int xpA = a.getXpThisWeek() != null ? a.getXpThisWeek() : 0;
+                int xpB = b.getXpThisWeek() != null ? b.getXpThisWeek() : 0;
+                return Integer.compare(xpB, xpA);
+            });
         } else {
             // Toàn hệ thống: Top 10 học viên có điểm tuần cao nhất
             stats = userStatRepository.findTop10ByOrderByXpThisWeekDesc();
@@ -215,10 +281,16 @@ public class GamificationServiceImpl implements GamificationService {
             item.put("streak", us.getStreakCurrent() != null ? us.getStreakCurrent() : 0);
             item.put("isMe", us.getUserId().equals(userId));
 
-            // Lấy thông tin hiển thị (tên, avatar) qua authServiceClient
+            // Lấy thông tin hiển thị (tên, avatar) qua authServiceClient hoặc fallback từ friendInfo
             String displayName = "Học viên #" + us.getUserId();
             String username = "learner_" + us.getUserId();
             String avatarUrl = null;
+
+            if (friendInfoFallback.containsKey(us.getUserId())) {
+                String[] info = friendInfoFallback.get(us.getUserId());
+                if (info[0] != null && !info[0].isBlank()) displayName = info[0];
+                if (info[1] != null && !info[1].isBlank()) avatarUrl = info[1];
+            }
 
             try {
                 ClientApiResponse<Map<String, Object>> profileRes = authServiceClient.getUserProfile(us.getUserId());
