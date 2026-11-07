@@ -73,4 +73,8 @@ public interface SubscriptionService {
     void activateSubscriptionForOrder(com.englishsmart.payment.entity.Order order);
 
     SubscriptionStatusResponseDTO adminGrantPlan(Long targetUserId, Integer planId, Integer durationDays, String reason, Long adminId);
+
+    SubscriptionStatusResponseDTO adminGrantPlan(Long targetUserId, Integer planId, Integer durationDays, String reason, Long adminId, java.util.Map<String, Object> extraData);
+
+    com.englishsmart.payment.dto.response.CouponValidationResponseDTO validateCoupon(String code, java.math.BigDecimal planPrice);
 }

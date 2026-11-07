@@ -5,9 +5,13 @@ import com.englishsmart.content.dto.request.AiContentUpdateDTO;
 import com.englishsmart.content.dto.response.AiContentResponseDTO;
 import com.englishsmart.content.dto.response.PageResponseDTO;
 import com.englishsmart.content.entity.AiContent;
+import com.englishsmart.content.entity.Exam;
 import com.englishsmart.content.exception.ResourceNotFoundException;
 import com.englishsmart.content.repository.AiContentRepository;
+import com.englishsmart.content.repository.ExamRepository;
 import com.englishsmart.content.service.AiContentService;
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
@@ -29,6 +33,7 @@ import java.util.Map;
 public class AiContentServiceImpl implements AiContentService {
 
     private final AiContentRepository aiContentRepository;
+    private final ExamRepository examRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -169,6 +174,10 @@ public class AiContentServiceImpl implements AiContentService {
 
         AiContent approved = aiContentRepository.save(entity);
         log.info("Đã duyệt học liệu AI: id={}, by={}", approved.getId(), currentUser);
+
+        // Tự động đồng bộ sang bảng Ngân hàng Đề thi & Quiz học viên (content.exams)
+        syncAiContentToExam(approved, currentUser);
+
         return AiContentResponseDTO.fromEntity(approved);
     }
 
@@ -210,6 +219,19 @@ public class AiContentServiceImpl implements AiContentService {
 
         AiContent revoked = aiContentRepository.save(entity);
         log.info("Đã thu hồi học liệu AI: id={}", revoked.getId());
+
+        // Thu hồi trạng thái published của đề thi liên quan trong Ngân hàng đề thi
+        try {
+            examRepository.findFirstByTitleAndDeletedAtIsNull(entity.getTitle())
+                    .ifPresent(ex -> {
+                        ex.setStatus("draft");
+                        examRepository.save(ex);
+                        log.info("↩ Đã chuyển Exam '{}' về draft do thu hồi AI Content", ex.getTitle());
+                    });
+        } catch (Exception e) {
+            log.warn("Lỗi khi thu hồi Exam: {}", e.getMessage());
+        }
+
         return AiContentResponseDTO.fromEntity(revoked);
     }
 
@@ -230,6 +252,17 @@ public class AiContentServiceImpl implements AiContentService {
 
         aiContentRepository.save(entity);
         log.info("Đã xóa mềm học liệu AI vào thùng rác: id={}", id);
+
+        try {
+            examRepository.findFirstByTitleAndDeletedAtIsNull(entity.getTitle())
+                    .ifPresent(ex -> {
+                        ex.setDeletedAt(OffsetDateTime.now());
+                        examRepository.save(ex);
+                        log.info("🗑️ Đã xóa mềm Exam '{}' theo AI Content", ex.getTitle());
+                    });
+        } catch (Exception e) {
+            log.warn("Lỗi khi xóa mềm Exam: {}", e.getMessage());
+        }
     }
 
     @Override
@@ -289,5 +322,83 @@ public class AiContentServiceImpl implements AiContentService {
         stats.put("pending", aiContentRepository.countPending());
         stats.put("approved", aiContentRepository.countApproved());
         return stats;
+    }
+
+    private void syncAiContentToExam(AiContent aiContent, String currentUser) {
+        if (aiContent == null) return;
+        List<Map<String, Object>> questions = aiContent.getQuestions();
+        if (questions == null || questions.isEmpty()) {
+            return;
+        }
+
+        try {
+            String title = aiContent.getTitle();
+            String rawType = aiContent.getType() != null ? aiContent.getType().toLowerCase() : "";
+
+            // Map danh mục đề thi chuẩn theo đúng các chủ đề học tập của học viên
+            String category = "GENERAL";
+            if (rawType.contains("grammar")) {
+                category = "GRAMMAR";
+            } else if (rawType.contains("vocab")) {
+                category = "VOCABULARY";
+            } else if (rawType.contains("toeic") || rawType.contains("cloze")) {
+                category = "TOEIC_MINI";
+            } else if (rawType.contains("placement")) {
+                category = "PLACEMENT";
+            } else if ("reading".equals(rawType)) {
+                category = "READING";
+            }
+
+            int partNumber = 5;
+            if (rawType.contains("part_6")) partNumber = 6;
+            else if (rawType.contains("part_7") || "reading".equals(rawType)) partNumber = 7;
+
+            String passage = (aiContent.getContent() != null && !aiContent.getContent().isBlank())
+                    ? aiContent.getContent()
+                    : aiContent.getDefinition();
+
+            List<Map<String, Object>> examQuestions = new ArrayList<>();
+            for (int i = 0; i < questions.size(); i++) {
+                Map<String, Object> q = questions.get(i);
+                Map<String, Object> eq = new HashMap<>();
+                eq.put("id", i + 1);
+                eq.put("part", partNumber);
+                eq.put("questionNumber", i + 1);
+                eq.put("questionText", q.getOrDefault("questionText", q.getOrDefault("question", "Câu hỏi " + (i + 1))));
+                if (partNumber == 6 || partNumber == 7 || "reading".equals(rawType)) {
+                    eq.put("passageText", passage);
+                }
+                eq.put("options", q.getOrDefault("options", List.of("A", "B", "C", "D")));
+                eq.put("correctAnswer", q.getOrDefault("correctAnswer", "A"));
+                eq.put("explanation", q.getOrDefault("explanationVi", q.getOrDefault("explanation", "")));
+                eq.put("point", 10);
+                examQuestions.add(eq);
+            }
+
+            // Tìm exam đã tồn tại theo tiêu đề hoặc tạo mới
+            Exam exam = examRepository.findFirstByTitleAndDeletedAtIsNull(title)
+                    .orElse(new Exam());
+
+            exam.setTitle(title);
+            exam.setDescription((passage != null && passage.length() > 250) ? passage.substring(0, 247) + "..." : passage);
+            exam.setCategory(category);
+            exam.setCefrLevel(aiContent.getLevel() != null ? aiContent.getLevel() : "B2");
+            exam.setDurationMinutes(Math.max(10, questions.size() * 2));
+            exam.setTotalQuestions(questions.size());
+            exam.setPassingScore(BigDecimal.valueOf(Math.round(questions.size() * 10 * 0.7))); // 70% đạt
+            exam.setXpReward(Math.min(100, Math.max(30, questions.size() * 10)));
+            exam.setQuestions(examQuestions);
+            exam.setStatus("published");
+            exam.setAuthorName((aiContent.getApprovedBy() != null && !aiContent.getApprovedBy().isBlank())
+                    ? aiContent.getApprovedBy()
+                    : (aiContent.getCreatedBy() != null ? aiContent.getCreatedBy() : "Admin"));
+            exam.setAuthorEmail("ai.tutor@smartenglish.edu.vn");
+
+            Exam saved = examRepository.save(exam);
+            log.info("✅ [AiContent Sync] Đã đồng bộ bài kiểm tra AI sang Ngân hàng đề thi (Exam ID: {}, Category: {}, Title: '{}')",
+                    saved.getId(), saved.getCategory(), saved.getTitle());
+        } catch (Exception e) {
+            log.error("⚠️ [AiContent Sync] Lỗi khi đồng bộ sang Exam: {}", e.getMessage(), e);
+        }
     }
 }

@@ -86,32 +86,40 @@ public class PublicVocabularyServiceImpl implements PublicVocabularyService {
                 .map(publicVocabularyConverter::toWordDetailResponse)
                 .collect(Collectors.toList());
 
-        // Nếu CSDL chưa có và từ khóa là từ tiếng Anh hợp lệ -> Tự động tra cứu online & nạp vào CSDL cho học viên/giảng viên
+        // Nếu CSDL chưa có và từ khóa là từ/cụm từ tiếng Anh hợp lệ -> Tự động tra cứu online & nạp vào CSDL cho học viên/giảng viên
         if (content.isEmpty() && search != null && !search.isBlank()) {
-            String cleanSearch = search.trim();
+            String cleanSearch = search.trim().replaceAll("\\s+", " ");
             boolean noFilter = (partOfSpeech == null || partOfSpeech.isBlank()) && topicId == null;
-            if (noFilter && cleanSearch.matches("^[a-zA-Z\\-']{2,40}$")) {
+            if (noFilter && cleanSearch.matches("^[a-zA-Z\\-']+(?:\\s+[a-zA-Z\\-']+)*$") && cleanSearch.length() >= 2 && cleanSearch.length() <= 80) {
                 Optional<Word> existingAnywhere = wordRepository.findByWordIgnoreCase(cleanSearch);
-                if (existingAnywhere.isEmpty()) {
-                    log.info("⚡ [Public Search] Từ '{}' chưa có trong CSDL -> Tự động kích hoạt Online Lookup & Auto-Save...", cleanSearch);
-                    try {
-                        WordResponseDTO created = wordService.autoLookupAndSave(cleanSearch);
-                        if (created != null && created.getId() != null) {
-                            Word freshWord = wordRepository.findById(created.getId()).orElse(null);
-                            if (freshWord != null) {
-                                log.info("✨ [Public Search] Tự động nạp thành công từ '{}' vào CSDL (id={})", cleanSearch, freshWord.getId());
-                                return PageResponseDTO.<WordDetailResponseDTO>builder()
-                                        .page(1)
-                                        .size(size)
-                                        .total(1)
-                                        .totalPages(1)
-                                        .items(List.of(publicVocabularyConverter.toWordDetailResponse(freshWord)))
-                                        .build();
-                            }
+                if (existingAnywhere.isPresent()) {
+                    return PageResponseDTO.<WordDetailResponseDTO>builder()
+                            .page(1)
+                            .size(size)
+                            .total(1)
+                            .totalPages(1)
+                            .items(List.of(publicVocabularyConverter.toWordDetailResponse(existingAnywhere.get())))
+                            .build();
+                }
+
+                log.info("⚡ [Public Search] Từ/cụm từ '{}' chưa có trong CSDL -> Tự động kích hoạt Online Lookup & Auto-Save...", cleanSearch);
+                try {
+                    WordResponseDTO created = wordService.autoLookupAndSave(cleanSearch);
+                    if (created != null && created.getId() != null) {
+                        Word freshWord = wordRepository.findById(created.getId()).orElse(null);
+                        if (freshWord != null) {
+                            log.info("✨ [Public Search] Tự động nạp thành công từ/cụm từ '{}' vào CSDL (id={})", cleanSearch, freshWord.getId());
+                            return PageResponseDTO.<WordDetailResponseDTO>builder()
+                                    .page(1)
+                                    .size(size)
+                                    .total(1)
+                                    .totalPages(1)
+                                    .items(List.of(publicVocabularyConverter.toWordDetailResponse(freshWord)))
+                                    .build();
                         }
-                    } catch (Exception e) {
-                        log.warn("Lỗi khi tự động tra cứu public search từ '{}': {}", cleanSearch, e.getMessage());
                     }
+                } catch (Exception e) {
+                    log.warn("Lỗi khi tự động tra cứu public search từ '{}': {}", cleanSearch, e.getMessage());
                 }
             }
         }

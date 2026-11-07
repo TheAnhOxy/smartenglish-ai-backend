@@ -35,6 +35,9 @@ public class AdminStatsServiceImpl implements AdminStatsService {
     @Value("${PAYMENT_SERVICE_URL:http://smartenglish-payment-service:8085}")
     private String paymentServiceUrl;
 
+    @Value("${app.internal.secret:SmartEnglishInternalSecretKey2026}")
+    private String internalSecret;
+
     @Override
     @Transactional(readOnly = true)
     @Cacheable(value = "admin_dashboard_overview", key = "'summary'")
@@ -67,9 +70,9 @@ public class AdminStatsServiceImpl implements AdminStatsService {
                 : 14.3;
         convRate = Math.round(convRate * 10.0) / 10.0;
 
-        // 4. Doanh thu tháng từ payment-service (hoặc fallback theo dữ liệu thực từ orders)
-        BigDecimal monthlyRevenue = BigDecimal.valueOf(7870000);
-        Double revenueChange = 18.4;
+        // 4. Doanh thu tháng này từ payment-service (dữ liệu thực từ đơn hàng trong tháng)
+        BigDecimal monthlyRevenue = BigDecimal.ZERO;
+        Double revenueChange = 0.0;
 
         try {
             RestClient restClient = RestClient.builder()
@@ -78,6 +81,7 @@ public class AdminStatsServiceImpl implements AdminStatsService {
 
             Map<?, ?> response = restClient.get()
                     .uri("/admin/revenue/stats")
+                    .header("X-Internal-Service", internalSecret)
                     .retrieve()
                     .body(Map.class);
 
@@ -94,7 +98,7 @@ public class AdminStatsServiceImpl implements AdminStatsService {
                 }
             }
         } catch (Exception e) {
-            log.warn("Không thể gọi payment-service để lấy doanh thu trực tiếp: {}. Dùng số liệu đối soát mặc định.", e.getMessage());
+            log.warn("Không thể gọi payment-service để lấy doanh thu trực tiếp: {}. Dùng số liệu mặc định 0đ.", e.getMessage());
         }
 
         return AdminDashboardOverviewDTO.builder()

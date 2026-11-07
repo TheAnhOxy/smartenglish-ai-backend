@@ -43,7 +43,7 @@ public class S3StorageServiceImpl implements StorageService {
     private static final List<String> ALLOWED_EXTENSIONS = Arrays.asList(
             ".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg", ".bmp",
             ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt",
-            ".zip", ".rar", ".7z", ".mp3", ".wav", ".mp4"
+            ".zip", ".rar", ".7z", ".mp3", ".wav", ".mp4", ".m4a", ".ogg", ".aac", ".flac", ".wma"
     );
 
     @Override

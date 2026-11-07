@@ -21,6 +21,7 @@ public class AdminOrderDTO implements Serializable {
     private Long userId;
     private String studentName;
     private String customerName;
+    private String customerRole;
     private String studentEmail;
     private String customerEmail;
     private String studentAvatar;
@@ -51,4 +52,7 @@ public class AdminOrderDTO implements Serializable {
     private String customerAddress;
     private String companyName;
     private String cancelReason;
+    private BigDecimal amountOriginal;
+    private BigDecimal discountAmount;
+    private String voucherCode;
 }

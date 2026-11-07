@@ -130,6 +130,20 @@ public class SubscriptionPlanController {
                 .build());
     }
 
+    @Operation(summary = "Kiểm tra và tính toán giảm giá của mã ưu đãi", description = "Kiểm tra tính hợp lệ của mã coupon/voucher và trả về số tiền được giảm")
+    @GetMapping({"/payment/coupons/validate", "/coupons/validate"})
+    public ResponseEntity<ApiResponse> validateCoupon(
+            @RequestParam("code") String code,
+            @RequestParam(value = "planPrice", required = false) java.math.BigDecimal planPrice
+    ) {
+        com.englishsmart.payment.dto.response.CouponValidationResponseDTO result = subscriptionService.validateCoupon(code, planPrice);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message(result.isValid() ? "Áp dụng mã ưu đãi thành công" : "Mã ưu đãi không hợp lệ")
+                .data(result)
+                .build());
+    }
+
     @Operation(summary = "Lưu/Cập nhật hàng loạt gói dịch vụ (Admin)", description = "Lưu cấu hình sau khi admin chỉnh sửa trên giao diện")
     @PutMapping({"/payment/admin/plans/batch", "/admin/plans/batch"})
     public ResponseEntity<ApiResponse> batchSavePlans(
@@ -276,9 +290,12 @@ public class SubscriptionPlanController {
     @Operation(summary = "Lấy báo cáo doanh thu hệ thống", description = "Tính tổng doanh thu, biểu đồ, AOV, tỷ lệ chuyển đổi")
     @GetMapping({"/admin/revenue/stats", "/payment/admin/revenue/stats"})
     public ResponseEntity<ApiResponse> getRevenueStats(
-            @RequestHeader(value = "Authorization", required = false) String authorization
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestHeader(value = "X-Internal-Service", required = false) String internalServiceHeader
     ) {
-        identityService.requireAdmin(authorization);
+        if (internalServiceHeader == null || !internalServiceHeader.equals(internalSecret)) {
+            identityService.requireAdmin(authorization);
+        }
         AdminRevenueStatsDTO stats = subscriptionService.getRevenueStats();
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
@@ -290,9 +307,12 @@ public class SubscriptionPlanController {
     @Operation(summary = "Lấy biểu đồ doanh thu theo 6 tháng gần nhất", description = "Tính doanh thu thực tế từ đơn hàng theo từng tháng")
     @GetMapping({"/admin/revenue/by-month", "/payment/admin/revenue/by-month"})
     public ResponseEntity<ApiResponse> getRevenueByMonth(
-            @RequestHeader(value = "Authorization", required = false) String authorization
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestHeader(value = "X-Internal-Service", required = false) String internalServiceHeader
     ) {
-        identityService.requireAdmin(authorization);
+        if (internalServiceHeader == null || !internalServiceHeader.equals(internalSecret)) {
+            identityService.requireAdmin(authorization);
+        }
         List<Map<String, Object>> data = subscriptionService.getRevenueByMonth();
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
@@ -366,7 +386,7 @@ public class SubscriptionPlanController {
         Integer durationDays = body != null && body.get("durationDays") != null ? Integer.parseInt(body.get("durationDays").toString()) : 30;
         String reason = body != null && body.get("reason") != null ? body.get("reason").toString() : "Admin manual grant";
 
-        SubscriptionStatusResponseDTO response = subscriptionService.adminGrantPlan(userId, planId, durationDays, reason, admin.id());
+        SubscriptionStatusResponseDTO response = subscriptionService.adminGrantPlan(userId, planId, durationDays, reason, admin.id(), body);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
                 .message("Cấp gói dịch vụ cho người dùng thành công")

@@ -50,6 +50,12 @@ class RoleplayAgent:
                 "Bạn đã dùng hết 20 lượt chat AI luyện nói miễn phí trong ngày. "
                 "Hãy nâng cấp Premium để đàm thoại không giới hạn!"
             )
+        suggested_replies = []
+        if reply and "[SUGGESTIONS]:" in reply:
+            _parts = reply.split("[SUGGESTIONS]:")
+            reply = _parts[0].strip()
+            if len(_parts) > 1:
+                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
 
         # 2. Load scenario (Redis cache → DB)
         scenario = await self._load_scenario(scenario_id)
@@ -65,8 +71,17 @@ class RoleplayAgent:
             "Keep your response natural, short (2-4 sentences), engaging, and in character. "
             "Always end with a question or statement that prompts the learner to reply. "
             "If the learner makes a significant grammar mistake, subtly model the correct form "
-            "in your response without explicitly pointing it out."
+            "in your response without explicitly pointing it out.\n"
+            "IMPORTANT: At the very end of your response on a new line, add exactly:\n"
+            "[SUGGESTIONS]: Option 1 | Option 2 | Option 3 | Option 4\n"
+            "where each option is a short, natural expression or phrase the learner could use to reply to your question."
         )
+        suggested_replies = []
+        if reply and "[SUGGESTIONS]:" in reply:
+            _parts = reply.split("[SUGGESTIONS]:")
+            reply = _parts[0].strip()
+            if len(_parts) > 1:
+                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
 
         # 4. Gọi Gemini chat
         msg_to_send = user_text or user_message
@@ -75,6 +90,19 @@ class RoleplayAgent:
             system_instruction=system_instruction,
             history=history
         )
+        suggested_replies = []
+        if reply and "[SUGGESTIONS]:" in reply:
+            _parts = reply.split("[SUGGESTIONS]:")
+            reply = _parts[0].strip()
+            if len(_parts) > 1:
+                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
+
+        suggested_replies = []
+        if reply and "[SUGGESTIONS]:" in reply:
+            _parts = reply.split("[SUGGESTIONS]:")
+            reply = _parts[0].strip()
+            if len(_parts) > 1:
+                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
 
         # 5. Tùy chọn: Check grammar (chỉ sau vài lượt đầu, không làm annoying)
         grammar_correction = None
@@ -86,6 +114,12 @@ class RoleplayAgent:
                 cefr_level=cefr_level,
                 context=f"{ai_persona} roleplay"
             )
+        suggested_replies = []
+        if reply and "[SUGGESTIONS]:" in reply:
+            _parts = reply.split("[SUGGESTIONS]:")
+            reply = _parts[0].strip()
+            if len(_parts) > 1:
+                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
 
         # 6. Tăng quota (chỉ Free user)
         if not is_premium:
@@ -102,6 +136,9 @@ class RoleplayAgent:
             "scenarioId": scenario_id,
             "aiPersona": ai_persona,
             "reply": reply or "That sounds interesting! Tell me more about it.",
+            "aiResponseText": reply or "That sounds interesting! Tell me more about it.",
+            "suggestedReplies": suggested_replies,
+            "suggestedKeywords": suggested_replies,
             "grammarCorrection": grammar_correction,
             "betterPhrasing": better_phrasing,
             "dailyLimit": daily_limit,
@@ -121,6 +158,12 @@ class RoleplayAgent:
             (scenario_id,),
             fetch_one=True
         )
+        suggested_replies = []
+        if reply and "[SUGGESTIONS]:" in reply:
+            _parts = reply.split("[SUGGESTIONS]:")
+            reply = _parts[0].strip()
+            if len(_parts) > 1:
+                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
         if row:
             data = dict(row)
             await redis_svc.set_cached_scenario(scenario_id, data)
@@ -147,6 +190,12 @@ class RoleplayAgent:
             grammar_result = handle_check_grammar(
                 text=text, cefrLevel=cefr_level, context=context
             )
+        suggested_replies = []
+        if reply and "[SUGGESTIONS]:" in reply:
+            _parts = reply.split("[SUGGESTIONS]:")
+            reply = _parts[0].strip()
+            if len(_parts) > 1:
+                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
             if grammar_result.get("hasError") and grammar_result.get("severity") in ("moderate", "major"):
                 corrected = grammar_result.get("correctedText")
                 explanation = grammar_result.get("explanation", "")
@@ -158,6 +207,12 @@ class RoleplayAgent:
                 phrasing_result = handle_suggest_phrasing(
                     originalText=text, context=context, cefrLevel=cefr_level
                 )
+        suggested_replies = []
+        if reply and "[SUGGESTIONS]:" in reply:
+            _parts = reply.split("[SUGGESTIONS]:")
+            reply = _parts[0].strip()
+            if len(_parts) > 1:
+                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
                 better = phrasing_result.get("betterPhrasing")
                 why = phrasing_result.get("whyBetter", "")
                 if better and better.strip().lower() != text.strip().lower():

@@ -11,6 +11,7 @@ import com.englishsmart.content.entity.WordExample;
 import com.englishsmart.content.entity.WordMeaning;
 import com.englishsmart.content.enums.ExampleSource;
 import com.englishsmart.content.enums.PartOfSpeech;
+import com.englishsmart.content.exception.InvalidDataException;
 import com.englishsmart.content.exception.ResourceNotFoundException;
 import com.englishsmart.content.repository.TopicRepository;
 import com.englishsmart.content.repository.WordExampleRepository;
@@ -129,35 +130,6 @@ public class WordServiceImpl implements WordService {
         List<WordResponseDTO> items = wordPage.getContent().stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
-
-        // TỰ ĐỘNG TRA CỨU & NẠP ONLINE KHI TỪ/CỤM TỪ CHƯA CÓ TRONG CSDL (chỉ khi không ở chế độ thùng rác):
-        if (!trash && items.isEmpty() && search != null && !search.isBlank()) {
-            String cleanSearch = search.trim().replaceAll("\\s+", " ");
-            boolean noFilter = (partOfSpeech == null || partOfSpeech.isBlank()) && topicId == null;
-            // Hỗ trợ cả từ đơn và cụm từ tiếng Anh hợp lệ (chữ cái, dấu gạch nối, dấu nháy, khoảng trắng)
-            if (noFilter && cleanSearch.matches("^[a-zA-Z\\-']+(?:\\s+[a-zA-Z\\-']+)*$") && cleanSearch.length() >= 2 && cleanSearch.length() <= 80) {
-                Optional<Word> existingAnywhere = wordRepository.findByWordIgnoreCase(cleanSearch);
-                if (existingAnywhere.isEmpty()) {
-                    log.info("⚡ Không tìm thấy từ/cụm từ '{}' trong CSDL -> Tự động kích hoạt Online Dictionary & AI Lookup...", cleanSearch);
-                    try {
-                        WordResponseDTO autoCreated = autoLookupAndSave(cleanSearch);
-                        if (autoCreated != null && autoCreated.getId() != null) {
-                            log.info("✨ Tự động nạp & lưu thành công từ/cụm từ '{}' vào CSDL (id={})", cleanSearch, autoCreated.getId());
-                            evictWordsCache();
-                            return PageResponseDTO.<WordResponseDTO>builder()
-                                    .items(List.of(autoCreated))
-                                    .total(1)
-                                    .page(1)
-                                    .size(size)
-                                    .totalPages(1)
-                                    .build();
-                        }
-                    } catch (Exception e) {
-                        log.warn("Không thể tự động nạp từ/cụm từ '{}': {}", cleanSearch, e.getMessage());
-                    }
-                }
-            }
-        }
 
         return PageResponseDTO.<WordResponseDTO>builder()
                 .items(items)
@@ -763,17 +735,46 @@ public class WordServiceImpl implements WordService {
             @CacheEvict(value = "topics_list", allEntries = true)
     })
     public WordResponseDTO autoLookupAndSave(String word) {
-        log.info("Tự động tra cứu online & nạp vào CSDL: word='{}'", word);
-        Optional<Word> existing = wordRepository.findByWordIgnoreCase(word.trim());
+        if (word == null || word.isBlank()) {
+            throw new InvalidDataException("Từ vựng không được để trống");
+        }
+        String cleanWord = word.trim().replaceAll("\\s+", " ");
+        log.info("Tự động tra cứu online & nạp vào CSDL: rawWord='{}', cleanWord='{}'", word, cleanWord);
+
+        // 1. WORD SANITY FILTER: Từ vựng tiếng Anh học thuật không được chứa chữ số hỗn tạp (ví dụ: h2, h20, asdf123)
+        if (cleanWord.matches(".*\\d+.*")) {
+            throw new InvalidDataException("Từ vựng '" + cleanWord + "' không hợp lệ. Từ vựng tiếng Anh không được chứa chữ số.");
+        }
+        if (cleanWord.length() < 2 || cleanWord.length() > 80) {
+            throw new InvalidDataException("Độ dài từ vựng không hợp lệ (từ 2 đến 80 ký tự).");
+        }
+
+        // 2. Kiểm tra trước trong CSDL xem đã có từ này chưa
+        Optional<Word> existing = wordRepository.findFirstByWordIgnoreCase(cleanWord);
         if (existing.isPresent()) {
-            log.info("Từ '{}' đã tồn tại trong CSDL với id={}", word, existing.get().getId());
+            log.info("Từ '{}' đã tồn tại trong CSDL với id={}", cleanWord, existing.get().getId());
             return mapToResponse(existing.get());
         }
 
-        com.englishsmart.content.dto.response.WordExtractDTO enriched = geminiAiService.lookupAndEnrichWord(word.trim());
+        // 3. Tra cứu đa nguồn & Chuẩn hóa từ điển (AI / Multi-source Dictionary)
+        com.englishsmart.content.dto.response.WordExtractDTO enriched = geminiAiService.lookupAndEnrichWord(cleanWord);
+        if (enriched == null || enriched.getWord() == null || enriched.getWord().isBlank()) {
+            throw new InvalidDataException("Không tìm thấy từ vựng '" + cleanWord + "' trong các từ điển quốc tế.");
+        }
 
+        String canonicalWord = enriched.getWord().trim();
+
+        // 4. KIỂM SOÁT DEDUPLICATION: Nếu sau khi AI/Từ điển chuẩn hóa (ví dụ 'hhappynew year' -> 'happy new year')
+        // mà từ 'happy new year' ĐÃ TỒN TẠI trong CSDL thì trả về bản ghi cũ, không tạo bản ghi rác mới!
+        Optional<Word> canonicalExisting = wordRepository.findFirstByWordIgnoreCase(canonicalWord);
+        if (canonicalExisting.isPresent()) {
+            log.info("Từ gốc chuẩn hóa '{}' đã tồn tại trong CSDL với id={}", canonicalWord, canonicalExisting.get().getId());
+            return mapToResponse(canonicalExisting.get());
+        }
+
+        // 5. Nạp từ chuẩn hóa vào CSDL
         WordRequestDTO req = WordRequestDTO.builder()
-                .word(enriched.getWord())
+                .word(canonicalWord)
                 .pronunciation(enriched.getPronunciation())
                 .partOfSpeech(enriched.getPartOfSpeech() != null ? enriched.getPartOfSpeech() : "Noun")
                 .cefrLevel(enriched.getCefrLevel() != null ? enriched.getCefrLevel() : "B1")

@@ -30,6 +30,146 @@ public class EmailService {
     @Value("${spring.mail.password:}")
     private String mailPassword;
 
+    // Cache lưu kết quả kiểm tra tính tồn tại của hòm thư để tối ưu hiệu năng và tránh bị Gmail rate limit
+    private static final java.util.Map<String, Boolean> DELIVERABLE_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    // Danh sách email mẫu test/mock trong database cần chặn gửi thật để tránh Google Mail Delivery Failure dội về inbox
+    private static final java.util.Set<String> MOCK_TEST_EMAILS = java.util.Set.of(
+            "student_new@smartenglish.com",
+            "student_1new@smartenglish.com",
+            "a@gmail.com",
+            "b@gmail.com",
+            "c@gmail.com",
+            "oxy@gmail.com",
+            "tuan.na@gmail.com",
+            "lan.tt@gmail.com",
+            "nam.lh@gmail.com",
+            "linh.pm@gmail.com",
+            "student861@gmail.com",
+            "teststudent@gmail.com",
+            "student.demo@gmail.com",
+            "user@test.com",
+            "fake@smartenglish.com"
+    );
+
+    /**
+     * Kiểm tra địa chỉ email có thực sự tồn tại và có thể nhận thư trên Gmail/hệ thống email hay không
+     */
+    public boolean isRealDeliverableEmail(String email) {
+        if (email == null || email.isBlank() || !email.contains("@")) return false;
+        String clean = email.trim().toLowerCase();
+
+        // 1. Kiểm tra cache trước để tăng tốc độ phản hồi O(1)
+        if (DELIVERABLE_CACHE.containsKey(clean)) {
+            return DELIVERABLE_CACHE.get(clean);
+        }
+
+        // 2. Chặn các hòm thư test/mock hoặc domain không hợp lệ
+        if (MOCK_TEST_EMAILS.contains(clean)) {
+            DELIVERABLE_CACHE.put(clean, false);
+            return false;
+        }
+        if (clean.endsWith("@smartenglish.com") && !clean.startsWith("admin")) {
+            DELIVERABLE_CACHE.put(clean, false);
+            return false;
+        }
+        if (clean.endsWith("@example.com") || clean.endsWith("@test.com")) {
+            DELIVERABLE_CACHE.put(clean, false);
+            return false;
+        }
+
+        // Chặn các địa chỉ test ngắn bất thường (ví dụ: a@..., b@...) hoặc chứa từ khóa fake
+        String localPart = clean.substring(0, clean.indexOf('@'));
+        if (localPart.length() <= 2 || localPart.contains("teststudent") || localPart.contains("fake")) {
+            DELIVERABLE_CACHE.put(clean, false);
+            return false;
+        }
+
+        // 3. Đối với Gmail (@gmail.com / @googlemail.com): Kiểm tra trực tiếp với máy chủ MX của Google qua giao thức SMTP RCPT TO
+        if (clean.endsWith("@gmail.com") || clean.endsWith("@googlemail.com")) {
+            boolean exists = verifyGmailAccountExists(clean);
+            DELIVERABLE_CACHE.put(clean, exists);
+            return exists;
+        }
+
+        // 4. Đối với các domain khác: Kiểm tra bản ghi DNS MX
+        boolean hasMx = checkDomainHasMx(clean.substring(clean.indexOf('@') + 1));
+        DELIVERABLE_CACHE.put(clean, hasMx);
+        return hasMx;
+    }
+
+    /**
+     * Kiểm tra hòm thư Gmail có thực sự tồn tại hay không bằng SMTP Handshake (Port 25 tới gmail-smtp-in.l.google.com)
+     */
+    private boolean verifyGmailAccountExists(String gmailAddress) {
+        String host = "gmail-smtp-in.l.google.com";
+        int port = 25;
+        int timeoutMs = 3500;
+
+        try (java.net.Socket socket = new java.net.Socket()) {
+            socket.connect(new java.net.InetSocketAddress(host, port), timeoutMs);
+            socket.setSoTimeout(timeoutMs);
+
+            java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream()));
+            java.io.BufferedWriter writer = new java.io.BufferedWriter(new java.io.OutputStreamWriter(socket.getOutputStream()));
+
+            String line = reader.readLine();
+            if (line == null || !line.startsWith("220")) {
+                return false;
+            }
+
+            // HELO
+            writer.write("HELO smartenglish.vn\r\n");
+            writer.flush();
+            line = reader.readLine();
+
+            // MAIL FROM
+            String from = (fromEmail != null && fromEmail.contains("@")) ? fromEmail : "verify@smartenglish.vn";
+            writer.write("MAIL FROM:<" + from + ">\r\n");
+            writer.flush();
+            line = reader.readLine();
+
+            // RCPT TO
+            writer.write("RCPT TO:<" + gmailAddress + ">\r\n");
+            writer.flush();
+            line = reader.readLine();
+
+            // QUIT
+            writer.write("QUIT\r\n");
+            writer.flush();
+
+            boolean exists = (line != null && line.startsWith("250"));
+            if (!exists) {
+                log.warn("[GMAIL-VERIFY] Hòm thư Gmail '{}' KHÔNG TỒN TẠI (Google phản hồi: {}). Hủy gửi để tránh Delivery Failure dội về.",
+                        gmailAddress, (line != null ? line.trim() : "null"));
+            } else {
+                log.info("[GMAIL-VERIFY] Xác nhận hòm thư Gmail '{}' tồn tại hợp lệ (250 OK).", gmailAddress);
+            }
+            return exists;
+        } catch (Exception e) {
+            log.warn("[GMAIL-VERIFY] Không thể kết nối tới Gmail MX để kiểm tra '{}': {}. Áp dụng bộ lọc an toàn.",
+                    gmailAddress, e.getMessage());
+            // Nếu có lỗi kết nối mạng, chặn các email có tiền tố bất thường
+            return !gmailAddress.contains("fake") && !gmailAddress.contains("student") && !gmailAddress.contains("dummy");
+        }
+    }
+
+    /**
+     * Kiểm tra domain có cấu hình Mail Exchanger (MX) hợp lệ trong DNS hay không
+     */
+    private boolean checkDomainHasMx(String domain) {
+        try {
+            java.util.Hashtable<String, String> env = new java.util.Hashtable<>();
+            env.put("java.naming.factory.initial", "com.sun.jndi.dns.DnsContextFactory");
+            javax.naming.directory.DirContext ictx = new javax.naming.directory.InitialDirContext(env);
+            javax.naming.directory.Attributes attrs = ictx.getAttributes(domain, new String[] { "MX" });
+            javax.naming.directory.Attribute attr = attrs.get("MX");
+            return attr != null && attr.size() > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /**
      * Gửi Email HTML bất đồng bộ (legacy / direct fire-and-forget)
      */
@@ -48,6 +188,12 @@ public class EmailService {
     public void sendEmailDirect(SendEmailRequest request) throws Exception {
         if (request.getTo() == null || request.getTo().isBlank()) {
             throw new IllegalArgumentException("Địa chỉ email người nhận không được để trống");
+        }
+
+        // BỘ LỌC AN TOÀN: Bỏ qua các email test/mock hoặc không tồn tại trên Gmail để tránh Google Mail Delivery Failure dội về
+        if (!isRealDeliverableEmail(request.getTo())) {
+            log.warn("[BOUNCE-GUARD] Bỏ qua gửi email tới '{}' vì địa chỉ này không tồn tại thật trên Gmail hoặc không thể nhận thư.", request.getTo());
+            return;
         }
 
         // Nếu môi trường test local không cung cấp mật khẩu SMTP, log giả lập delivery thành công an toàn
@@ -153,12 +299,12 @@ public class EmailService {
 
             case "AUTH_OTP":
             case "PASSWORD_RESET":
-                headerTitle = "Mã Xác Thực OTP";
+                headerTitle = "Mã xác thực đăng nhập";
                 mainContent = String.format(
-                        "<div style='background:#fefce8; border-left:4px solid #eab308; padding:16px; margin:16px 0; border-radius:6px;'>" +
-                        "<p style='margin:0 0 8px 0; font-size:13px; color:#713f12;'>Mã xác thực bảo mật OTP của bạn là:</p>" +
-                        "<div style='font-size:28px; font-weight:800; letter-spacing:6px; color:#1e293b; text-align:center; padding:10px; background:#f1f5f9; border-radius:8px; margin:8px 0;'>%s</div>" +
-                        "<p style='margin:6px 0 0 0; font-size:12px; color:#64748b;'>Mã có hiệu lực trong 5 phút. Vui lòng không chia sẻ mã này cho ai.</p>" +
+                        "<div style='text-align:center; padding:12px 0 8px 0;'>" +
+                        "<p style='margin:0 0 16px 0; font-size:14px; color:#475569;'>Mã xác thực bảo mật 2 bước cho tài khoản của bạn là:</p>" +
+                        "<div style='display:inline-block; font-size:32px; font-weight:700; font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace; letter-spacing:8px; color:#0f172a; padding:14px 28px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; margin:0 auto 16px auto;'>%s</div>" +
+                        "<p style='margin:0; font-size:12px; color:#64748b; line-height:1.5;'>Mã có hiệu lực trong 5 phút. Vui lòng không chia sẻ mã này cho bất kỳ ai.</p>" +
                         "</div>",
                         escapeHtml(vars.getOrDefault("otp", "123456"))
                 );
@@ -224,24 +370,56 @@ public class EmailService {
         }
 
         String recipientEmail = request.getTo() != null ? request.getTo() : "";
+        String actionUrl = String.valueOf(vars.getOrDefault("actionUrl", "")).trim();
+        String actionText = String.valueOf(vars.getOrDefault("actionText", "")).trim();
+        String recipientRole = String.valueOf(vars.getOrDefault("role", vars.getOrDefault("recipientRole", ""))).toLowerCase().trim();
+
+        // Xác định đối tượng người nhận để điều hướng Deep Link (Mobile App học viên) hay Web Console
+        boolean isStudent = recipientRole.contains("student")
+                || recipientRole.contains("học viên")
+                || "REMINDER".equalsIgnoreCase(templateType)
+                || "HOMEWORK_ASSIGNED".equalsIgnoreCase(templateType)
+                || "HOMEWORK_REMINDER".equalsIgnoreCase(templateType)
+                || "STREAK_WARNING".equalsIgnoreCase(templateType)
+                || "AI_EVALUATION_READY".equalsIgnoreCase(templateType)
+                || ("GENERAL".equalsIgnoreCase(templateType) && !recipientRole.contains("admin") && !recipientRole.contains("teacher"));
+
+        if (actionText.isBlank()) {
+            actionText = isStudent ? "Tiếp tục học ngay" : "Vào trang quản lý";
+        }
+
+        if (actionUrl.isBlank()) {
+            // Đối với học viên: Deep link mở trực tiếp app mobile hoặc cổng học tập
+            actionUrl = isStudent ? "smartenglish://learning" : "http://localhost:5173/app";
+        }
+
+        String actionButton = "AUTH_OTP".equalsIgnoreCase(templateType) ? "" :
+                "    <div style='margin-top:24px; text-align:center;'>" +
+                "      <a href='" + escapeHtml(actionUrl) + "' target='_blank' style='background:#1e3a8a; color:#ffffff !important; text-decoration:none; padding:12px 28px; border-radius:10px; font-size:14px; font-weight:700; display:inline-block; letter-spacing:0.3px; box-shadow:0 3px 8px rgba(30,58,138,0.25);'>" + escapeHtml(actionText) + "</a>" +
+                (isStudent ? "<div style='margin-top:10px; font-size:11px; color:#64748b;'>Hoặc mở ứng dụng <strong>SmartEnglish</strong> đã cài đặt trên điện thoại của bạn.</div>" : "") +
+                "    </div>";
 
         return "<!DOCTYPE html>" +
-                "<html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'></head>" +
-                "<body style='font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,sans-serif; background:#f1f5f9; padding:12px 6px; color:#1e293b; margin:0;'>" +
-                "<div style='max-width:460px; width:100%; margin:0 auto; background:#ffffff; border-radius:12px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 2px 4px rgba(0,0,0,0.04);'>" +
-                "  <div style='background:linear-gradient(135deg, #1e3a8a, #2563eb); padding:20px 16px; text-align:center; color:#ffffff;'>" +
-                "    <h1 style='margin:0; font-size:19px; font-weight:700; letter-spacing:0.5px;'>SmartEnglish AI</h1>" +
-                "    <p style='margin:3px 0 0 0; font-size:13px; opacity:0.9;'>" + headerTitle + "</p>" +
+                "<html><head>" +
+                "<meta charset='utf-8'>" +
+                "<meta name='viewport' content='width=device-width, initial-scale=1.0'>" +
+                "<meta name='color-scheme' content='light'>" +
+                "<meta name='supported-color-schemes' content='light'>" +
+                "<style>:root { color-scheme: light; supported-color-schemes: light; }</style>" +
+                "</head>" +
+                "<body style='font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif; background-color:#f8fafc; padding:16px 8px; color:#0f172a; margin:0;'>" +
+                "<div style='max-width:480px; width:100%; margin:0 auto; background-color:#ffffff; border-radius:16px; overflow:hidden; border:1px solid #e2e8f0; box-shadow:0 4px 12px rgba(15,23,42,0.06);'>" +
+                "  <div style='background-color:#1e3a8a; padding:26px 20px; text-align:center; color:#ffffff;'>" +
+                "    <div style='font-size:22px; font-weight:800; letter-spacing:0.5px; color:#ffffff;'>SmartEnglish</div>" +
+                "    <div style='margin-top:6px; display:inline-block; background-color:rgba(255,255,255,0.18); color:#ffffff; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.8px; padding:3px 12px; border-radius:20px;'>" + escapeHtml(headerTitle) + "</div>" +
                 "  </div>" +
-                "  <div style='padding:20px 16px; line-height:1.5;'>" +
+                "  <div style='padding:28px 24px; line-height:1.6; color:#334155; font-size:14px;'>" +
                 mainContent +
-                "    <div style='margin-top:20px; text-align:center;'>" +
-                "      <a href='http://localhost:5173' style='background:#2563eb; color:#ffffff; text-decoration:none; padding:10px 24px; border-radius:8px; font-size:13px; font-weight:600; display:inline-block;'>Vào SmartEnglish Quản Lý</a>" +
-                "    </div>" +
+                actionButton +
                 "  </div>" +
-                "  <div style='background:#f8fafc; border-top:1px solid #e2e8f0; padding:12px 16px; text-align:center; font-size:11px; color:#94a3b8; line-height:1.5;'>" +
-                "    <p style='margin:0 0 4px 0;'>© 2026 SmartEnglish AI Platform • TP. Hồ Chí Minh</p>" +
-                "    <p style='margin:0;'><a href='https://smartenglish.vn/api/v1/notifications/unsubscribe?email=" + escapeHtml(recipientEmail) + "' style='color:#94a3b8; text-decoration:underline;'>Hủy nhận thông báo</a></p>" +
+                "  <div style='background-color:#f8fafc; border-top:1px solid #e2e8f0; padding:16px 20px; text-align:center; font-size:11px; color:#94a3b8; line-height:1.6;'>" +
+                "    <p style='margin:0 0 2px 0; font-weight:600; color:#64748b;'>© 2026 SmartEnglish AI • Nền tảng học tiếng Anh thông minh cá nhân hóa</p>" +
+                "    <p style='margin:0; color:#94a3b8;'>Email tự động gửi từ hệ thống học tập SmartEnglish.</p>" +
                 "  </div>" +
                 "</div>" +
                 "</body></html>";

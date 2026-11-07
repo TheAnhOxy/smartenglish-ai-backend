@@ -1,4 +1,4 @@
-﻿# Git
+# Git
 .git
 .gitignore
 
@@ -7,8 +7,9 @@
 *.iml
 .vscode
 
-# Maven target (chỉ cần src/, pom.xml, .mvn/)
-target/
+# Maven target (cho phép JAR prebuilt)
+target/*
+!target/*.jar
 
 # Docker files
 Dockerfile
