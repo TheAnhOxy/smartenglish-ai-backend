@@ -1,4 +1,4 @@
-services:
+﻿services:
   # =====================================================================
   # INFRASTRUCTURE SERVICES: REDIS, KAFKA, ZOOKEEPER
   # =====================================================================
@@ -40,6 +40,27 @@ services:
     networks:
       - smartenglish-net
 
+
+  # =====================================================================
+  # DISCOVERY SERVICE - Eureka Server (Port: 8761)
+  # =====================================================================
+  discovery-service:
+    build: ./discovery-service
+    container_name: smartenglish-discovery-service
+    ports:
+      - "8761:8761"
+    environment:
+      - JAVA_TOOL_OPTIONS=-Xms64m -Xmx128m -XX:+UseG1GC
+      - SERVER_PORT=8761
+      - EUREKA_HOSTNAME=smartenglish-discovery-service
+    networks:
+      - smartenglish-net
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8761/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
   # =====================================================================
   # API GATEWAY (Port: 8080)
   # =====================================================================
@@ -64,9 +85,11 @@ services:
       - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
       - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
+      - EUREKA_DEFAULT_ZONE=http://smartenglish-discovery-service:8761/eureka/
     volumes:
       - ./api-gateway/src/main/resources/application-dev.yml:/app/config/application-dev.yml
     depends_on:
+      - discovery-service
       - auth-service
       - content-service
       - learning-service
@@ -80,7 +103,7 @@ services:
       - smartenglish-net
 
   # =====================================================================
-  # MICROSERVICES (Kết nối Cloud PostgreSQL Neon & Infrastructure)
+  # MICROSERVICES (Káº¿t ná»‘i Cloud PostgreSQL Neon & Infrastructure)
   # =====================================================================
 
   # 1. Auth Service (Port: 8081)
@@ -99,6 +122,7 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - EUREKA_DEFAULT_ZONE=http://smartenglish-discovery-service:8761/eureka/
       - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required}"
       - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/auth_db?sslmode=require&channel_binding=require&prepareThreshold=0"
@@ -107,6 +131,7 @@ services:
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
+      - discovery-service
     networks:
       - smartenglish-net
 
@@ -126,6 +151,7 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - EUREKA_DEFAULT_ZONE=http://smartenglish-discovery-service:8761/eureka/
       - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "GEMINI_API_KEY=${GEMINI_API_KEY:?GEMINI_API_KEY is required}"
       - GEMINI_MODELS=${GEMINI_MODELS:-gemini-2.5-flash,gemini-2.5-flash-lite,gemini-2.0-flash,gemini-1.5-flash}
@@ -145,6 +171,7 @@ services:
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
+      - discovery-service
     networks:
       - smartenglish-net
 
@@ -164,6 +191,7 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - EUREKA_DEFAULT_ZONE=http://smartenglish-discovery-service:8761/eureka/
       - CONTENT_SERVICE_URL=http://smartenglish-content-service:8082
       - AUTH_SERVICE_URL=http://smartenglish-auth-service:8081
       - SOCIAL_SERVICE_URL=http://smartenglish-social-service:8088
@@ -209,9 +237,11 @@ services:
       - LEARNING_SERVICE_URL=http://smartenglish-learning-service:8083
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - EUREKA_DEFAULT_ZONE=http://smartenglish-discovery-service:8761/eureka/
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
+      - discovery-service
     networks:
       - smartenglish-net
 
@@ -231,6 +261,7 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - EUREKA_DEFAULT_ZONE=http://smartenglish-discovery-service:8761/eureka/
       - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required}"
       - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/payment_db?sslmode=require&channel_binding=require&prepareThreshold=0"
@@ -246,6 +277,7 @@ services:
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
+      - discovery-service
     networks:
       - smartenglish-net
 
@@ -265,6 +297,7 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - EUREKA_DEFAULT_ZONE=http://smartenglish-discovery-service:8761/eureka/
       - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required}"
       - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/notification_db?sslmode=require&channel_binding=require&prepareThreshold=0"
@@ -277,6 +310,7 @@ services:
     depends_on:
       - smartenglish-redis
       - smartenglish-kafka
+      - discovery-service
     networks:
       - smartenglish-net
 
@@ -298,6 +332,7 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - EUREKA_DEFAULT_ZONE=http://smartenglish-discovery-service:8761/eureka/
       - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required}"
       - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/teacher_db?sslmode=require&channel_binding=require&prepareThreshold=0"
@@ -326,6 +361,7 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - EUREKA_DEFAULT_ZONE=http://smartenglish-discovery-service:8761/eureka/
       - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required}"
       - "MONGODB_URI=${MONGODB_URI:?MONGODB_URI is required}"
