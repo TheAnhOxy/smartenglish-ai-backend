@@ -115,6 +115,7 @@ def _row_to_scenario(row: dict) -> dict:
         "defaultVoice": row.get("default_voice") or "us_harper",
         "defaultSpeed": row.get("default_speed") or "normal",
         "allowAutoEnd": bool(row.get("allow_auto_end", True)),
+        "deletedAt": str(row["deleted_at"]) if row.get("deleted_at") else None,
         "createdAt": str(row["created_at"]) if row.get("created_at") else None,
         "updatedAt": str(row["updated_at"]) if row.get("updated_at") else None,
     }
@@ -132,6 +133,7 @@ def get_scenarios(
     cefrLevel: Optional[str] = Query(None, description="Lọc theo CEFR level"),
     category: Optional[str] = Query(None, description="Lọc theo danh mục"),
     search: Optional[str] = Query(None, description="Tìm kiếm theo kịch bản, nhân vật hoặc nội dung"),
+    trash: bool = Query(False, description="Xem danh sách trong thùng rác"),
 ):
     """Lấy danh sách kịch bản luyện nói có phân trang, lọc theo level, category và từ khóa."""
     logger.info(f"📋 [Admin] Get scenarios: page={page} size={size} cefr={cefrLevel} category={category} search={search}")
@@ -139,6 +141,11 @@ def get_scenarios(
     # Build WHERE clause
     where_clauses = []
     params = []
+
+    if trash:
+        where_clauses.append("deleted_at IS NOT NULL")
+    else:
+        where_clauses.append("deleted_at IS NULL")
 
     if cefrLevel and cefrLevel.upper() not in ("ALL", "TẤT CẢ TRÌNH ĐỘ"):
         where_clauses.append("cefr_level = %s")
@@ -190,6 +197,25 @@ def get_scenarios(
             "first": page == 0,
             "last": page >= total_pages - 1
         }
+    }
+
+
+# ---------------------------------------------------------------------------
+# GET /scenarios/trash/count — Số lượng kịch bản trong thùng rác
+# ---------------------------------------------------------------------------
+
+@router.get("/ai-practice/admin/scenarios/trash/count")
+@router.get("/admin/speaking/scenarios/trash/count")
+def get_scenario_trash_count():
+    """Lấy số lượng kịch bản trong thùng rác."""
+    count_row = execute_query(
+        "SELECT COUNT(*) as total FROM ai_practice.roleplay_scenarios WHERE deleted_at IS NOT NULL;",
+        fetch_one=True
+    )
+    return {
+        "status": 200,
+        "message": "Lấy số lượng kịch bản trong thùng rác thành công",
+        "data": count_row["total"] if count_row else 0
     }
 
 
@@ -411,13 +437,53 @@ def delete_scenario(id: int = Path(..., description="ID của kịch bản cần
         )
 
     execute_query(
-        "DELETE FROM ai_practice.roleplay_scenarios WHERE id = %s;",
+        "UPDATE ai_practice.roleplay_scenarios SET deleted_at = NOW() WHERE id = %s;",
         (id,)
     )
 
     return {
         "status": 200,
-        "message": "Xóa kịch bản thành công",
+        "message": "Đã chuyển kịch bản vào thùng rác thành công",
+        "data": True
+    }
+
+
+# ---------------------------------------------------------------------------
+# PATCH /scenarios/{id}/restore — Khôi phục kịch bản từ thùng rác
+# ---------------------------------------------------------------------------
+
+@router.patch("/ai-practice/admin/scenarios/{id}/restore")
+@router.patch("/admin/speaking/scenarios/{id}/restore")
+def restore_scenario(id: int = Path(..., description="ID của kịch bản cần khôi phục")):
+    """Khôi phục kịch bản từ thùng rác."""
+    logger.info(f"♻️ [Admin] Restore scenario id={id}")
+    execute_query(
+        "UPDATE ai_practice.roleplay_scenarios SET deleted_at = NULL WHERE id = %s;",
+        (id,)
+    )
+    return {
+        "status": 200,
+        "message": "Khôi phục kịch bản thành công",
+        "data": True
+    }
+
+
+# ---------------------------------------------------------------------------
+# DELETE /scenarios/{id}/permanent — Xóa vĩnh viễn kịch bản
+# ---------------------------------------------------------------------------
+
+@router.delete("/ai-practice/admin/scenarios/{id}/permanent")
+@router.delete("/admin/speaking/scenarios/{id}/permanent")
+def permanent_delete_scenario(id: int = Path(..., description="ID của kịch bản cần xóa vĩnh viễn")):
+    """Xóa vĩnh viễn kịch bản khỏi CSDL."""
+    logger.info(f"💥 [Admin] Permanent delete scenario id={id}")
+    execute_query(
+        "DELETE FROM ai_practice.roleplay_scenarios WHERE id = %s;",
+        (id,)
+    )
+    return {
+        "status": 200,
+        "message": "Xóa vĩnh viễn kịch bản thành công",
         "data": True
     }
 

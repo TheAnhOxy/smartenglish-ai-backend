@@ -35,7 +35,7 @@ class PronunciationEvaluateRequest(BaseModel):
 
 class RoleplayChatRequest(BaseModel):
     scenarioId: int = Field(gt=0)
-    userMessage: str = Field(min_length=1, max_length=4000)
+    userMessage: Optional[str] = Field(default=None, max_length=4000)
     userText: Optional[str] = Field(default=None, max_length=4000)
     history: List[Dict[str, Any]] = Field(default_factory=list, max_length=20)
 
@@ -140,10 +140,11 @@ def get_roleplay_scenarios(
     query = """
         SELECT *
         FROM ai_practice.roleplay_scenarios
+        WHERE deleted_at IS NULL
     """
     params = []
     if cefrLevel:
-        query += " WHERE cefr_level = %s"
+        query += " AND cefr_level = %s"
         params.append(cefrLevel)
     query += " ORDER BY id ASC;"
 
@@ -192,7 +193,7 @@ async def chat_roleplay_turn(request: RoleplayChatRequest, identity: CurrentIden
     try:
         result = await roleplay_agent.chat_turn(
             scenario_id=request.scenarioId,
-            user_message=request.userMessage,
+            user_message=request.userMessage or request.userText or "",
             user_id=identity.user_id,
             is_premium=identity.is_premium,
             history=request.history or [],
