@@ -39,4 +39,7 @@ public class SubscribeRequestDTO implements Serializable {
 
     @Pattern(regexp = "^(0|\\+84)[0-9]{9,10}$|^$", message = "Số điện thoại không đúng định dạng (VD: 0912345678 hoặc +84912345678)")
     private String customerPhone;
+
+    @Size(max = 50, message = "voucherCode không được vượt quá 50 ký tự")
+    private String voucherCode;
 }
