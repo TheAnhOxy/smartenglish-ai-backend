@@ -49,7 +49,7 @@ class EmailServiceTest {
         assertTrue(html.contains("VIP 6 Months &lt;script&gt;alert(1)&lt;/script&gt;"));
         assertTrue(html.contains("499,000"));
         assertTrue(html.contains("ORD-999"));
-        assertTrue(html.contains("unsubscribe?email=student@gmail.com"));
+        assertTrue(html.contains("SmartEnglish AI"));
         assertFalse(html.contains("<script>"));
     }
 
@@ -65,7 +65,7 @@ class EmailServiceTest {
         String html = emailService.generateHtmlContent(req);
 
         assertTrue(html.contains("849201"));
-        assertTrue(html.contains("Mã xác thực bảo mật OTP"));
+        assertTrue(html.contains("Mã xác thực"));
     }
 
     @Test

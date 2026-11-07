@@ -189,14 +189,31 @@ public class NotificationController {
                 .build());
     }
 
+    @GetMapping("/email/verify")
+    @Operation(summary = "Kiểm tra tính tồn tại thực tế của hòm thư Gmail (tránh gửi vào email ảo/fake gây bounce failure)")
+    public ResponseEntity<ApiResponse> verifyEmailExistence(@RequestParam String email) {
+        boolean deliverable = emailService.isRealDeliverableEmail(email);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message(deliverable ? "Email tồn tại và có thể nhận thư" : "Email không tồn tại hoặc không thể nhận thư")
+                .data(java.util.Map.of("email", email, "deliverable", deliverable))
+                .build());
+    }
+
     @PostMapping("/email")
     @Operation(summary = "Gửi email trực tiếp qua template (Hóa đơn, nhắc bài tập, chào mừng)")
     public ResponseEntity<ApiResponse> sendEmail(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = "X-Internal-Service", required = false) String internalKey,
             @RequestBody SendEmailRequest request
     ) {
-        // Chỉ ADMIN hoặc SYSTEM mới có quyền gọi gửi email hệ thống
-        jwtIdentityService.requireRoles(authorization, "ADMIN", "SYSTEM");
+        // Miễn xác thực JWT cho luồng gửi mã OTP đăng nhập / quên mật khẩu
+        boolean isOtpAuth = request != null && request.getTemplateType() != null &&
+                ("AUTH_OTP".equalsIgnoreCase(request.getTemplateType()) || "PASSWORD_RESET".equalsIgnoreCase(request.getTemplateType()));
+
+        if (!isOtpAuth) {
+            jwtIdentityService.requireUserOrInternalService(authorization, internalKey, "ADMIN", "SYSTEM");
+        }
 
         if (request.getTo() == null || !request.getTo().contains("@")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Địa chỉ email người nhận không hợp lệ");
