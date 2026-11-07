@@ -96,6 +96,14 @@ class TestAiPracticeSecurityAndResilience(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.exception.status_code, 403)
         self.assertEqual(ctx.exception.detail, "Chỉ Admin mới có quyền truy cập")
 
+    async def test_java_hmac_algorithms_are_accepted(self):
+        # JJWT signWith selects HS384/HS512 for longer keys, unlike HS256-only clients.
+        for algorithm in ('HS256', 'HS384', 'HS512'):
+            token = jwt.encode({'sub': '205', 'role': 'STUDENT', 'plan': 'FREE'},
+                               self.secret, algorithm=algorithm)
+            identity = await get_current_identity(authorization=f'Bearer {token}')
+            self.assertEqual(identity.user_id, 205)
+
     # =========================================================================
     # 2. Quota & Limits Tests
     # =========================================================================

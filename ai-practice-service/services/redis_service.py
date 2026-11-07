@@ -177,3 +177,69 @@ async def health_check() -> dict:
         return {"redis": "UP", "connected": True}
     except Exception:
         return {"redis": "DOWN", "connected": False}
+
+
+# Tutor quota is separate from roleplay. Use Vietnam dates on every worker/container.
+_CHAT_TZ = datetime.timezone(datetime.timedelta(hours=7))
+_RESERVE_CHAT = """
+local used = tonumber(redis.call('GET', KEYS[1]) or '0')
+if used >= tonumber(ARGV[1]) then return {0, used} end
+used = redis.call('INCR', KEYS[1])
+redis.call('EXPIRE', KEYS[1], ARGV[2])
+return {1, used}
+"""
+_REFUND_CHAT = """
+local used = tonumber(redis.call('GET', KEYS[1]) or '0')
+if used > 0 then return redis.call('DECR', KEYS[1]) end
+return 0
+"""
+
+
+def _chat_quota_key(user_id: int) -> str:
+    return f"chat:quota:{user_id}:{datetime.datetime.now(_CHAT_TZ).date().isoformat()}"
+
+
+def _chat_ttl() -> int:
+    now = datetime.datetime.now(_CHAT_TZ)
+    tomorrow = datetime.datetime.combine(now.date() + datetime.timedelta(days=1),
+                                         datetime.time.min, tzinfo=_CHAT_TZ)
+    return max(1, int((tomorrow - now).total_seconds()))
+
+
+async def get_daily_chat_messages(user_id: int) -> int:
+    key = _chat_quota_key(user_id)
+    if _redis_client is None:
+        return _FALLBACK_COUNTS.get(key, 0)
+    # Do not switch to a fresh counter during Redis outages: fail closed instead.
+    return int(await _redis_client.get(key) or 0)
+
+
+async def reserve_daily_chat_message(user_id: int, limit: int):
+    """Atomically reserve a slot; refund failures using the original day's key."""
+    key = _chat_quota_key(user_id)
+    if _redis_client is None:
+        used = _FALLBACK_COUNTS.get(key, 0)
+        if used >= limit:
+            return None, used
+        _FALLBACK_COUNTS[key] = used + 1
+        return key, used + 1
+    allowed, used = await _redis_client.eval(_RESERVE_CHAT, 1, key, limit, _chat_ttl())
+    return (key if allowed else None), int(used)
+
+
+async def refund_daily_chat_message(key: str) -> None:
+    if _redis_client is None:
+        _FALLBACK_COUNTS[key] = max(0, _FALLBACK_COUNTS.get(key, 0) - 1)
+        return
+    await _redis_client.eval(_REFUND_CHAT, 1, key)
+
+
+async def increment_daily_chat_messages(user_id: int) -> int:
+    key = _chat_quota_key(user_id)
+    if _redis_client is None:
+        _FALLBACK_COUNTS[key] = _FALLBACK_COUNTS.get(key, 0) + 1
+        return _FALLBACK_COUNTS[key]
+    pipe = _redis_client.pipeline()
+    pipe.incr(key)
+    pipe.expire(key, _chat_ttl())
+    return int((await pipe.execute())[0])
