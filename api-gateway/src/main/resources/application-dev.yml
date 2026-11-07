@@ -1,29 +1,12 @@
-spring:
+﻿spring:
   config:
     activate:
       on-profile: dev
 
   cloud:
-    discovery:
-      client:
-        simple:
-          instances:
-            auth-service:
-              - uri: ${AUTH_SERVICE_URL:http://localhost:8081}
-            content-service:
-              - uri: ${CONTENT_SERVICE_URL:http://localhost:8082}
-            learning-service:
-              - uri: ${LEARNING_SERVICE_URL:http://localhost:8083}
-            ai-practice-service:
-              - uri: ${AI_PRACTICE_SERVICE_URL:http://localhost:8084}
-            payment-service:
-              - uri: ${PAYMENT_SERVICE_URL:http://localhost:8085}
-            notification-service:
-              - uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8086}
-            teacher-service:
-              - uri: ${TEACHER_SERVICE_URL:http://localhost:8087}
-            social-service:
-              - uri: ${SOCIAL_SERVICE_URL:http://localhost:8088}
+    loadbalancer:
+      ribbon:
+        enabled: false   # DÃ¹ng Spring Cloud LoadBalancer thay Ribbon
 
     gateway:
       globalcors:
@@ -61,70 +44,69 @@ spring:
         - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
 
       routes:
-        # 1. Auth Service (port 8081)
+        # 1. Auth Service â€” lb://auth-service (Eureka load balanced)
         - id: auth-service
-          uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+          uri: lb://auth-service
           predicates:
             - Path=/api/v1/auth/**, /auth/**, /api/auth/**, /api/v1/users/**, /users/**, /api/users/**, /admin/users, /admin/users/**, /api/admin/users, /api/admin/users/**, /admin/teacher-registrations, /admin/teacher-registrations/**, /api/admin/teacher-registrations, /api/admin/teacher-registrations/**, /admin/audit-logs, /admin/audit-logs/**, /api/admin/audit-logs, /api/admin/audit-logs/**, /admin/stats, /admin/stats/**, /api/admin/stats/**, /admin/roles, /admin/roles/**, /api/admin/roles, /api/admin/roles/**, /admin/permissions, /admin/permissions/**, /api/admin/permissions, /api/admin/permissions/**
           filters:
             - RewritePath=/api/v1/(?<segment>.*), /${segment}
             - RewritePath=/api/(?<segment>.*), /${segment}
 
-        # 2. Content Service (port 8082)
+        # 2. Content Service â€” lb://content-service
         - id: content-service
-          uri: ${CONTENT_SERVICE_URL:http://localhost:8082}
+          uri: lb://content-service
           predicates:
             - Path=/uploads/**, /api/v1/content/**, /content/**, /api/content/**, /admin/upload, /admin/upload/**, /api/admin/upload/**, /admin/words, /admin/words/**, /api/admin/words, /api/admin/words/**, /admin/topics/**, /api/admin/topics/**, /admin/courses, /admin/courses/**, /api/admin/courses/**, /admin/lessons, /admin/lessons/**, /api/admin/lessons/**, /admin/reading-passages, /admin/reading-passages/**, /api/admin/reading-passages/**, /admin/listening-lessons, /admin/listening-lessons/**, /api/admin/listening-lessons/**, /admin/readings/**, /api/admin/readings/**, /admin/listenings/**, /api/admin/listenings/**, /admin/phrases/**, /api/admin/phrases/**, /admin/pronunciation-lessons, /admin/pronunciation-lessons/**, /api/admin/pronunciation-lessons/**, /admin/grammar-lessons, /admin/grammar-lessons/**, /api/admin/grammar-lessons/**, /admin/exams, /admin/exams/**, /api/admin/exams/**, /admin/ai, /admin/ai/**, /api/admin/ai/**
           filters:
             - RewritePath=/api/v1/(?<segment>.*), /${segment}
             - RewritePath=/api/(?<segment>.*), /${segment}
 
-        # 3. Learning Service (port 8083)
+        # 3. Learning Service â€” lb://learning-service
         - id: learning-service
-          uri: ${LEARNING_SERVICE_URL:http://localhost:8083}
+          uri: lb://learning-service
           predicates:
             - Path=/api/v1/learning/**, /learning/**, /api/learning/**, /admin/quizzes, /admin/quizzes/**, /api/admin/quizzes/**
           filters:
             - RewritePath=/api/v1/(?<segment>.*), /${segment}
             - RewritePath=/api/(?<segment>.*), /${segment}
 
-
-        # 4. AI Practice Service (port 8084)
+        # 4. AI Practice Service (Python FastAPI Direct URL)
         - id: ai-practice-service
-          uri: ${AI_PRACTICE_SERVICE_URL:http://localhost:8084}
+          uri: ${AI_PRACTICE_SERVICE_URL:http://smartenglish-ai-practice-service:8084}
           predicates:
             - Path=/api/v1/ai-practice/**, /ai-practice/**, /api/ai-practice/**, /admin/speaking/**, /api/admin/speaking/**
           filters:
             - RewritePath=/api/v1/(?<segment>.*), /${segment}
             - RewritePath=/api/(?<segment>.*), /${segment}
 
-        # 5. Payment Service (port 8085)
+        # 5. Payment Service â€” lb://payment-service
         - id: payment-service
-          uri: ${PAYMENT_SERVICE_URL:http://localhost:8085}
+          uri: lb://payment-service
           predicates:
             - Path=/api/v1/payment/**, /payment/**, /payments/**, /api/payment/**, /admin/revenue, /admin/revenue/**, /api/admin/revenue/**, /admin/orders, /admin/orders/**, /api/admin/orders/**, /admin/transactions, /admin/transactions/**, /api/admin/transactions/**, /admin/plans, /admin/plans/**, /api/admin/plans/**, /admin/coupons, /admin/coupons/**, /api/admin/coupons/**, /admin/sepay/**, /admin/sepay-transactions, /admin/sepay-transactions/**
           filters:
             - RewritePath=/api/v1/(?<segment>.*), /${segment}
             - RewritePath=/api/(?<segment>.*), /${segment}
 
-        # 6. Notification Service (port 8086)
+        # 6. Notification Service â€” lb://notification-service
         - id: notification-service
-          uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8086}
+          uri: lb://notification-service
           predicates:
             - Path=/api/v1/notification/**, /api/v1/notifications/**, /notification/**, /notifications/**, /api/notification/**, /admin/notifications/**, /admin/notifications
           filters:
             - RewritePath=/api/v1/(?<segment>.*), /${segment}
             - RewritePath=/api/(?<segment>.*), /${segment}
 
-        # 7. Teacher Service (port 8087)
+        # 7. Teacher Service â€” lb://teacher-service
         - id: teacher-service
-          uri: ${TEACHER_SERVICE_URL:http://localhost:8087}
+          uri: lb://teacher-service
           predicates:
             - Path=/api/v1/teacher/**, /api/teacher/**
 
-        # 8. Social Service (port 8088)
+        # 8. Social Service â€” lb://social-service
         - id: social-service
-          uri: ${SOCIAL_SERVICE_URL:http://localhost:8088}
+          uri: lb://social-service
           predicates:
             - Path=/api/v1/social/**, /social/**, /api/social/**, /api/api/v1/social/**, /admin/reports, /admin/reports/**, /api/admin/reports/**
           filters:
@@ -132,63 +114,64 @@ spring:
             - RewritePath=/api/v1/(?<segment>.*), /${segment}
             - RewritePath=/api/(?<segment>.*), /${segment}
 
+        # 8b. Social WebSocket â€” dÃ¹ng URI trá»±c tiáº¿p vÃ¬ WS khÃ´ng qua lb chuáº©n
         - id: social-service-ws
-          uri: ${SOCIAL_SERVICE_WS_URL:ws://localhost:8088}
+          uri: ${SOCIAL_SERVICE_WS_URL:ws://smartenglish-social-service:8088}
           predicates:
             - Path=/ws-chat/**, /ws-chat-raw/**
 
-        # ===== SWAGGER API DOCS ROUTING =====
+        # ===== SWAGGER API DOCS ROUTING â€” dÃ¹ng lb:// =====
         - id: auth-service-docs
-          uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+          uri: lb://auth-service
           predicates:
             - Path=/v3/api-docs/auth-service
           filters:
             - SetPath=/v3/api-docs
 
         - id: content-service-docs
-          uri: ${CONTENT_SERVICE_URL:http://localhost:8082}
+          uri: lb://content-service
           predicates:
             - Path=/v3/api-docs/content-service
           filters:
             - SetPath=/v3/api-docs
 
         - id: learning-service-docs
-          uri: ${LEARNING_SERVICE_URL:http://localhost:8083}
+          uri: lb://learning-service
           predicates:
             - Path=/v3/api-docs/learning-service
           filters:
             - SetPath=/v3/api-docs
 
         - id: ai-practice-service-docs
-          uri: ${AI_PRACTICE_SERVICE_URL:http://localhost:8084}
+          uri: ${AI_PRACTICE_SERVICE_URL:http://smartenglish-ai-practice-service:8084}
           predicates:
             - Path=/v3/api-docs/ai-practice-service
           filters:
             - SetPath=/v3/api-docs
 
         - id: payment-service-docs
-          uri: ${PAYMENT_SERVICE_URL:http://localhost:8085}
+          uri: lb://payment-service
           predicates:
             - Path=/v3/api-docs/payment-service
           filters:
             - SetPath=/v3/api-docs
 
         - id: notification-service-docs
-          uri: ${NOTIFICATION_SERVICE_URL:http://localhost:8086}
+          uri: lb://notification-service
           predicates:
             - Path=/v3/api-docs/notification-service
           filters:
             - SetPath=/v3/api-docs
 
         - id: teacher-service-docs
-          uri: ${TEACHER_SERVICE_URL:http://localhost:8087}
+          uri: lb://teacher-service
           predicates:
             - Path=/v3/api-docs/teacher-service
           filters:
             - SetPath=/v3/api-docs
 
         - id: social-service-docs
-          uri: ${SOCIAL_SERVICE_URL:http://localhost:8088}
+          uri: lb://social-service
           predicates:
             - Path=/v3/api-docs/social-service
           filters:

@@ -11,7 +11,19 @@ management:
   endpoints:
     web:
       exposure:
-        include: gateway,health,info
+        include: gateway,health,info,eureka
 
 jwt:
   secret: ${JWT_SECRET}
+
+# ===== Eureka Service Discovery =====
+eureka:
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${server.port}
+  client:
+    register-with-eureka: true
+    fetch-registry: true
+    service-url:
+      defaultZone: ${EUREKA_DEFAULT_ZONE:http://smartenglish-discovery-service:8761/eureka/}
+    registry-fetch-interval-seconds: 5

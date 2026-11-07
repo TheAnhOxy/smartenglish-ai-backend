@@ -98,3 +98,18 @@ ai-chat:
     admin-daily: ${AI_CHAT_ADMIN_DAILY_LIMIT:500}
     teacher-default-daily: ${AI_CHAT_TEACHER_DAILY_LIMIT:15}
     requests-per-minute: ${AI_CHAT_REQUESTS_PER_MINUTE:10}
+
+
+# ===== Eureka Service Discovery =====
+eureka:
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${server.port}
+    lease-renewal-interval-in-seconds: 10
+    lease-expiration-duration-in-seconds: 30
+  client:
+    register-with-eureka: true
+    fetch-registry: true
+    service-url:
+      defaultZone: ${EUREKA_DEFAULT_ZONE:http://smartenglish-discovery-service:8761/eureka/}
+    registry-fetch-interval-seconds: 10
