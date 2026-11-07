@@ -818,7 +818,105 @@ public class GeminiAiServiceImpl implements GeminiAiService {
         int safeQCount = Math.min(Math.max(questionCount, 1), 10);
 
         String prompt;
-        if ("reading".equals(targetType)) {
+        if ("quiz_grammar".equals(targetType) || "grammar".equals(targetType)) {
+            prompt = String.format(
+                    "You are an expert English grammar specialist and exam creator.\n" +
+                    "Create a comprehensive Grammar Quiz on topic: \"%s\"\n" +
+                    "CEFR Level: %s\n" +
+                    "Requirements:\n" +
+                    "- Exactly %d high-quality multiple-choice grammar questions.\n" +
+                    "- Target core grammatical rules (e.g. tenses, conditionals, relative clauses, passive voice, inversions, modal verbs).\n" +
+                    "- Exactly 4 options per question (A, B, C, D) with plausible distractors.\n" +
+                    "- One unambiguously correct answer (A, B, C, or D).\n" +
+                    "- Clear and detailed explanation in Vietnamese explaining WHY the answer is correct and analyzing common traps.\n" +
+                    "Output ONLY valid JSON matching this schema:\n" +
+                    "{\n" +
+                    "  \"title\": \"Kiểm tra Ngữ pháp: %s\",\n" +
+                    "  \"questions\": [\n" +
+                    "    {\n" +
+                    "      \"id\": 1,\n" +
+                    "      \"questionText\": \"Sentence testing grammatical rule with a blank _____ or question structure\",\n" +
+                    "      \"options\": [\"Option A\", \"Option B\", \"Option C\", \"Option D\"],\n" +
+                    "      \"correctAnswer\": \"A\",\n" +
+                    "      \"explanationVi\": \"Giải thích ngữ pháp chi tiết bằng tiếng Việt...\"\n" +
+                    "    }\n" +
+                    "  ]\n" +
+                    "}", targetTopic, targetLevel, safeQCount, targetTopic
+            );
+        } else if ("quiz_vocab".equals(targetType) || "vocabulary".equals(targetType) || "vocab".equals(targetType)) {
+            prompt = String.format(
+                    "You are an expert English vocabulary specialist and lexicographer.\n" +
+                    "Create a Vocabulary Quiz on topic: \"%s\"\n" +
+                    "CEFR Level: %s\n" +
+                    "Requirements:\n" +
+                    "- Exactly %d vocabulary questions in realistic contextual sentences.\n" +
+                    "- Test collocations, contextual definitions, synonyms/antonyms, or phrasal verbs.\n" +
+                    "- 4 clear options (A, B, C, D).\n" +
+                    "- One correct answer (A, B, C, or D).\n" +
+                    "- Detailed explanation in Vietnamese with word definitions and Vietnamese meaning.\n" +
+                    "Output ONLY valid JSON matching this schema:\n" +
+                    "{\n" +
+                    "  \"title\": \"Kiểm tra Từ vựng: %s\",\n" +
+                    "  \"questions\": [\n" +
+                    "    {\n" +
+                    "      \"id\": 1,\n" +
+                    "      \"questionText\": \"Contextual sentence with blank _____ to test vocabulary choice\",\n" +
+                    "      \"options\": [\"Option A\", \"Option B\", \"Option C\", \"Option D\"],\n" +
+                    "      \"correctAnswer\": \"A\",\n" +
+                    "      \"explanationVi\": \"Định nghĩa từ vựng và dịch nghĩa câu bằng tiếng Việt...\"\n" +
+                    "    }\n" +
+                    "  ]\n" +
+                    "}", targetTopic, targetLevel, safeQCount, targetTopic
+            );
+        } else if ("quiz_placement".equals(targetType) || "placement".equals(targetType)) {
+            prompt = String.format(
+                    "You are an expert Cambridge/IELTS diagnostic assessment writer.\n" +
+                    "Create an English Placement Test for CEFR %s covering: \"%s\"\n" +
+                    "Requirements:\n" +
+                    "- Exactly %d diagnostic questions graduated from basic to advanced.\n" +
+                    "- 4 options (A, B, C, D) per question.\n" +
+                    "- One correct answer.\n" +
+                    "- Detailed diagnostic explanation in Vietnamese.\n" +
+                    "Output ONLY valid JSON matching this schema:\n" +
+                    "{\n" +
+                    "  \"title\": \"Đề đánh giá năng lực: %s\",\n" +
+                    "  \"questions\": [\n" +
+                    "    {\n" +
+                    "      \"id\": 1,\n" +
+                    "      \"questionText\": \"Diagnostic question text here...\",\n" +
+                    "      \"options\": [\"Option A\", \"Option B\", \"Option C\", \"Option D\"],\n" +
+                    "      \"correctAnswer\": \"A\",\n" +
+                    "      \"explanationVi\": \"Giải thích đánh giá năng lực bằng tiếng Việt...\"\n" +
+                    "    }\n" +
+                    "  ]\n" +
+                    "}", targetLevel, targetTopic, safeQCount, targetTopic
+            );
+        } else if ("toeic_part_7".equals(targetType)) {
+            prompt = String.format(
+                    "You are an expert ETS TOEIC Part 7 test writer.\n" +
+                    "Create a TOEIC Part 7 Reading Comprehension single passage on topic: \"%s\"\n" +
+                    "Level: %s\n" +
+                    "Requirements:\n" +
+                    "- Create a realistic business email, internal memo, advertisement, or schedule (110-160 words).\n" +
+                    "- Exactly %d multiple-choice questions testing main idea, specific details, vocabulary, or inference.\n" +
+                    "- 4 choices (A, B, C, D) per question with one correct answer.\n" +
+                    "- Detailed explanation in Vietnamese referencing the passage evidence.\n" +
+                    "Output ONLY valid JSON matching this schema:\n" +
+                    "{\n" +
+                    "  \"title\": \"TOEIC Part 7 - %s\",\n" +
+                    "  \"text\": \"The complete business email or memo text here...\",\n" +
+                    "  \"questions\": [\n" +
+                    "    {\n" +
+                    "      \"id\": 1,\n" +
+                    "      \"questionText\": \"What is the primary purpose of the email?\",\n" +
+                    "      \"options\": [\"Option A\", \"Option B\", \"Option C\", \"Option D\"],\n" +
+                    "      \"correctAnswer\": \"A\",\n" +
+                    "      \"explanationVi\": \"Căn cứ vào đoạn văn, giải thích chi tiết bằng tiếng Việt...\"\n" +
+                    "    }\n" +
+                    "  ]\n" +
+                    "}", targetTopic, targetLevel, safeQCount, targetTopic
+            );
+        } else if ("reading".equals(targetType)) {
             prompt = String.format(
                     "You are an expert English teacher.\n" +
                     "Generate an English reading passage with questions based on:\n" +
@@ -830,7 +928,7 @@ public class GeminiAiServiceImpl implements GeminiAiService {
                     "- Short explanation in Vietnamese for each question\n" +
                     "Output ONLY valid JSON matching this schema:\n" +
                     "{\n" +
-                    "  \"title\": \"Catchy Reading Title\",\n" +
+                    "  \"title\": \"Reading: %s\",\n" +
                     "  \"text\": \"The complete reading passage text here...\",\n" +
                     "  \"questions\": [\n" +
                     "    {\n" +
@@ -841,7 +939,7 @@ public class GeminiAiServiceImpl implements GeminiAiService {
                     "      \"explanationVi\": \"Giải thích ngắn gọn bằng tiếng Việt...\"\n" +
                     "    }\n" +
                     "  ]\n" +
-                    "}", targetTopic, targetLevel, safeQCount
+                    "}", targetTopic, targetLevel, safeQCount, targetTopic
             );
         } else if ("toeic_part_5".equals(targetType) || "cloze_sentence".equals(targetType)) {
             prompt = String.format(
@@ -1324,7 +1422,13 @@ public class GeminiAiServiceImpl implements GeminiAiService {
 
                 // Bilingual dictionary pos
                 JsonNode dictArray = root.path(1);
-                if (dictArray.isArray() && !dictArray.isEmpty()) {
+                boolean isActualDictWord = dictArray.isArray() && !dictArray.isEmpty();
+                if (!isActualDictWord && !cleanWord.contains(" ")) {
+                    log.info("⚠️ [Google Lexicon] Từ '{}' không có mục từ điển chính thức (chỉ có dịch câu) -> Chuyển sang Gemini AI", cleanWord);
+                    return null;
+                }
+
+                if (isActualDictWord) {
                     JsonNode firstDict = dictArray.get(0);
                     if (firstDict.isArray() && !firstDict.isEmpty()) {
                         String rawPos = firstDict.get(0).asText("noun");
@@ -1373,10 +1477,13 @@ public class GeminiAiServiceImpl implements GeminiAiService {
     private WordExtractDTO lookupFromGeminiFast(String cleanWord) {
         String prompt = String.format("""
             You are an expert English-Vietnamese lexicographer.
-            Quickly enrich the English word: "%s"
+            Analyze and enrich the English word or phrase: "%s"
+            CRITICAL RULES:
+            1. If the input contains typos, duplicate letters, or missing spaces (e.g. 'happynewyear', 'hhappynew year', 'teaa'), you MUST correct it to the standard canonical English form in the "word" field (e.g. "happy new year", "tea").
+            2. If the input is NOT a valid English word, idiom, or phrasal verb (e.g. random letters or alphanumeric characters like 'h2', 'h20', 'xyz123'), do NOT hallucinate an entry. Set "isValid": false.
             Return ONLY a valid JSON object without markdown codeblock backticks:
             {
-              "word": "%s",
+              "word": "canonical standard English word or phrase",
               "pronunciation": "/.../",
               "partOfSpeech": "Noun",
               "cefrLevel": "B1",
@@ -1385,9 +1492,10 @@ public class GeminiAiServiceImpl implements GeminiAiService {
               "topic": "Daily Life & Routine",
               "exampleEn": "...",
               "exampleVi": "...",
+              "isValid": true,
               "audioUrl": "https://dict.youdao.com/dictvoice?audio=%s&type=2"
             }
-            """, cleanWord, cleanWord, cleanWord);
+            """, cleanWord, cleanWord);
 
         Map<String, Object> aiMap = null;
         try {
@@ -1410,8 +1518,16 @@ public class GeminiAiServiceImpl implements GeminiAiService {
         }
 
         if (aiMap != null && !aiMap.isEmpty()) {
+            Object isValidObj = aiMap.get("isValid");
+            if (isValidObj instanceof Boolean && !((Boolean) isValidObj)) {
+                log.warn("⚠️ [GeminiAiFast] AI xác định từ '{}' không phải từ vựng tiếng Anh hợp lệ.", cleanWord);
+                return null;
+            }
+
             String word = getStr(aiMap, "word");
-            if (word.isBlank()) word = cleanWord;
+            if (word.isBlank() || word.equalsIgnoreCase("canonical standard English word or phrase")) {
+                word = cleanWord;
+            }
             String pronunciation = getStr(aiMap, "pronunciation");
             if (pronunciation.isBlank()) pronunciation = "/" + cleanWord.toLowerCase() + "/";
             String partOfSpeech = getStr(aiMap, "partOfSpeech");
@@ -1450,6 +1566,11 @@ public class GeminiAiServiceImpl implements GeminiAiService {
     }
 
     private WordExtractDTO lookupInstantFallback(String cleanWord) {
+        if (cleanWord == null || cleanWord.matches(".*\\d+.*") || cleanWord.length() < 2) {
+            log.warn("⚠️ Từ chối sinh fallback cho từ không hợp lệ hoặc chứa chữ số: '{}'", cleanWord);
+            return null;
+        }
+
         String viTrans = translateToVietnamese(cleanWord);
         if (viTrans == null || viTrans.isBlank()) {
             viTrans = cleanWord;

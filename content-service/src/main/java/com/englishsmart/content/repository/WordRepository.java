@@ -15,6 +15,7 @@ import java.util.Optional;
 public interface WordRepository extends JpaRepository<Word, Long>, JpaSpecificationExecutor<Word> {
 
     Optional<Word> findByWordIgnoreCase(String word);
+    Optional<Word> findFirstByWordIgnoreCase(String word);
 
     /**
      * Kiểm tra tồn tại của từ vựng với cùng từ loại (case-insensitive).
@@ -35,6 +36,7 @@ public interface WordRepository extends JpaRepository<Word, Long>, JpaSpecificat
            "LEFT JOIN w.meanings m " +
            "WHERE (:search IS NULL OR :search = '' OR " +
            "LOWER(w.word) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           "(LENGTH(TRIM(w.word)) >= 3 AND LOWER(:search) LIKE LOWER(CONCAT('%', TRIM(w.word), '%'))) OR " +
            "LOWER(m.meaningVi) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
            "LOWER(w.ipaUs) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
            "LOWER(t.nameVi) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
@@ -47,6 +49,7 @@ public interface WordRepository extends JpaRepository<Word, Long>, JpaSpecificat
            "LEFT JOIN w.meanings m " +
            "WHERE (:search IS NULL OR :search = '' OR " +
            "LOWER(w.word) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+           "(LENGTH(TRIM(w.word)) >= 3 AND LOWER(:search) LIKE LOWER(CONCAT('%', TRIM(w.word), '%'))) OR " +
            "LOWER(m.meaningVi) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
            "LOWER(w.ipaUs) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
            "LOWER(t.nameVi) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
