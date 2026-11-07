@@ -46,6 +46,9 @@ services:
   api-gateway:
     build: ./api-gateway
     container_name: smartenglish-api-gateway
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     ports:
       - "8080:8080"
     environment:
@@ -61,6 +64,8 @@ services:
       - SPRING_DATA_REDIS_HOST=smartenglish-redis
       - SPRING_DATA_REDIS_PORT=6379
       - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
+    volumes:
+      - ./api-gateway/src/main/resources/application-dev.yml:/app/config/application-dev.yml
     depends_on:
       - auth-service
       - content-service
@@ -82,6 +87,9 @@ services:
   auth-service:
     build: ./auth-service
     container_name: smartenglish-auth-service
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     ports:
       - "8081:8081"
     environment:
@@ -93,7 +101,7 @@ services:
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required}"
-      - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/auth_db?sslmode=require&channel_binding=require"
+      - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/auth_db?sslmode=require&channel_binding=require&prepareThreshold=0"
       - "SPRING_DATASOURCE_USERNAME=${DB_USERNAME:?DB_USERNAME is required}"
       - "SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD:?DB_PASSWORD is required}"
     depends_on:
@@ -106,6 +114,9 @@ services:
   content-service:
     build: ./content-service
     container_name: smartenglish-content-service
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     ports:
       - "8082:8082"
     environment:
@@ -119,7 +130,7 @@ services:
       - "GEMINI_API_KEY=${GEMINI_API_KEY:?GEMINI_API_KEY is required}"
       - GEMINI_MODELS=${GEMINI_MODELS:-gemini-2.5-flash,gemini-2.5-flash-lite,gemini-2.0-flash,gemini-1.5-flash}
       - GEMINI_IMPORT_MODELS=${GEMINI_IMPORT_MODELS:-gemini-2.5-flash,gemini-2.5-flash-lite,gemini-2.0-flash,gemini-1.5-flash}
-      - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/content_db?sslmode=require&channel_binding=require"
+      - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/content_db?sslmode=require&channel_binding=require&prepareThreshold=0"
       - "SPRING_DATASOURCE_USERNAME=${DB_USERNAME:?DB_USERNAME is required}"
       - "SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD:?DB_PASSWORD is required}"
       - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
@@ -141,6 +152,9 @@ services:
   learning-service:
     build: ./learning-service
     container_name: smartenglish-learning-service
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     ports:
       - "8083:8083"
     environment:
@@ -153,7 +167,7 @@ services:
       - CONTENT_SERVICE_URL=http://smartenglish-content-service:8082
       - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required}"
-      - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/learning_db?sslmode=require&channel_binding=require"
+      - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/learning_db?sslmode=require&channel_binding=require&prepareThreshold=0"
       - "SPRING_DATASOURCE_USERNAME=${DB_USERNAME:?DB_USERNAME is required}"
       - "SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD:?DB_PASSWORD is required}"
     depends_on:
@@ -167,6 +181,9 @@ services:
   ai-practice-service:
     build: ./ai-practice-service
     container_name: smartenglish-ai-practice-service
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     ports:
       - "8084:8084"
     environment:
@@ -196,6 +213,9 @@ services:
   payment-service:
     build: ./payment-service
     container_name: smartenglish-payment-service
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     ports:
       - "8085:8085"
     environment:
@@ -205,8 +225,9 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required}"
-      - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/payment_db?sslmode=require&channel_binding=require"
+      - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/payment_db?sslmode=require&channel_binding=require&prepareThreshold=0"
       - "SPRING_DATASOURCE_USERNAME=${DB_USERNAME:?DB_USERNAME is required}"
       - "SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD:?DB_PASSWORD is required}"
       - "SEPAY_WEBHOOK_TOKEN=${SEPAY_WEBHOOK_TOKEN:?SEPAY_WEBHOOK_TOKEN is required}"
@@ -226,6 +247,9 @@ services:
   notification-service:
     build: ./notification-service
     container_name: smartenglish-notification-service
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     ports:
       - "8086:8086"
     environment:
@@ -237,7 +261,7 @@ services:
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required}"
-      - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/notification_db?sslmode=require&channel_binding=require"
+      - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/notification_db?sslmode=require&channel_binding=require&prepareThreshold=0"
       - "SPRING_DATASOURCE_USERNAME=${DB_USERNAME:?DB_USERNAME is required}"
       - "SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD:?DB_PASSWORD is required}"
       - SPRING_MAIL_HOST=${SPRING_MAIL_HOST:-smtp.gmail.com}
@@ -254,6 +278,9 @@ services:
   teacher-service:
     build: ./teacher-service
     container_name: smartenglish-teacher-service
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     ports:
       - "8087:8087"
     environment:
@@ -265,8 +292,9 @@ services:
       - SPRING_DATA_REDIS_PORT=6379
       - KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=smartenglish-kafka:9092
+      - "JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}"
       - "INTERNAL_SECRET=${INTERNAL_SECRET:?INTERNAL_SECRET is required}"
-      - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/teacher_db?sslmode=require&channel_binding=require"
+      - "SPRING_DATASOURCE_URL=jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/teacher_db?sslmode=require&channel_binding=require&prepareThreshold=0"
       - "SPRING_DATASOURCE_USERNAME=${DB_USERNAME:?DB_USERNAME is required}"
       - "SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD:?DB_PASSWORD is required}"
     depends_on:
@@ -280,6 +308,9 @@ services:
   social-service:
     build: ./social-service
     container_name: smartenglish-social-service
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     ports:
       - "8088:8088"
     environment:
