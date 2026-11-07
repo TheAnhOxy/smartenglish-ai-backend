@@ -190,12 +190,6 @@ class RoleplayAgent:
             grammar_result = handle_check_grammar(
                 text=text, cefrLevel=cefr_level, context=context
             )
-        suggested_replies = []
-        if reply and "[SUGGESTIONS]:" in reply:
-            _parts = reply.split("[SUGGESTIONS]:")
-            reply = _parts[0].strip()
-            if len(_parts) > 1:
-                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
             if grammar_result.get("hasError") and grammar_result.get("severity") in ("moderate", "major"):
                 corrected = grammar_result.get("correctedText")
                 explanation = grammar_result.get("explanation", "")
@@ -207,12 +201,6 @@ class RoleplayAgent:
                 phrasing_result = handle_suggest_phrasing(
                     originalText=text, context=context, cefrLevel=cefr_level
                 )
-        suggested_replies = []
-        if reply and "[SUGGESTIONS]:" in reply:
-            _parts = reply.split("[SUGGESTIONS]:")
-            reply = _parts[0].strip()
-            if len(_parts) > 1:
-                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
                 better = phrasing_result.get("betterPhrasing")
                 why = phrasing_result.get("whyBetter", "")
                 if better and better.strip().lower() != text.strip().lower():
