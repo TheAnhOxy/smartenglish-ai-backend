@@ -1,12 +1,33 @@
+# syntax=docker/dockerfile:1
 # =====================================================================
-# Runtime — dùng JRE Alpine siêu nhẹ với prebuilt JAR
+# payment-service — multi-stage build (dùng chung mẫu cho mọi Spring Boot service)
+# Build được trên GitHub Actions: không phụ thuộc .mvn/ hay JAR build sẵn.
 # =====================================================================
+
+# Stage 1: Build
+FROM maven:3.9-eclipse-temurin-21-alpine AS builder
+WORKDIR /app
+
+# Cache dependencies (chỉ chạy lại khi pom.xml đổi)
+COPY pom.xml .
+RUN --mount=type=cache,target=/root/.m2     mvn dependency:go-offline -B -q
+
+COPY src/ src/
+RUN --mount=type=cache,target=/root/.m2     mvn package -DskipTests -B -q
+
+# Stage 2: Runtime (JRE Alpine)
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+COPY --from=builder /app/target/*.jar app.jar
 USER appuser
 
-COPY target/payment-service-*.jar app.jar
+EXPOSE 8085
+
+# Mặc định tiết kiệm RAM; có thể ghi đè bằng biến JAVA_TOOL_OPTIONS trong compose
+ENV JAVA_TOOL_OPTIONS="-Xms64m -Xmx200m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:MaxDirectMemorySize=64m -XX:+ExitOnOutOfMemoryError"
+
+HEALTHCHECK --interval=20s --timeout=5s --start-period=180s --retries=5     CMD wget -qO- http://localhost:8085/actuator/health | grep -q '"status":"UP"' || exit 1
 
 ENTRYPOINT ["java", "-jar", "app.jar"]

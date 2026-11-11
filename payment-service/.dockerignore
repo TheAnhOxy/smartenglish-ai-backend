@@ -7,9 +7,8 @@
 *.iml
 .vscode
 
-# Maven target (cho phép JAR prebuilt)
-target/*
-!target/*.jar
+# Maven target (chỉ cần src/, pom.xml)
+target/
 
 # Docker files
 Dockerfile

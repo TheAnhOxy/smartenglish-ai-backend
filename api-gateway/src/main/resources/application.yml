@@ -11,7 +11,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: gateway,health,info,eureka
+        include: health,info
 
 jwt:
   secret: ${JWT_SECRET}

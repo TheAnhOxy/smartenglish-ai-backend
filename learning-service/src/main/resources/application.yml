@@ -83,3 +83,17 @@ eureka:
     service-url:
       defaultZone: ${EUREKA_DEFAULT_ZONE:http://smartenglish-discovery-service:8761/eureka/}
     registry-fetch-interval-seconds: 10
+
+# ===== Actuator (Docker healthcheck) =====
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    mail:
+      enabled: false

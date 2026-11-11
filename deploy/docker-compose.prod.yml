@@ -1,0 +1,327 @@
+# =====================================================================
+# SmartEnglish — docker-compose cho EC2 (production/demo)
+# - Không build trên EC2: chỉ pull image từ ECR (build bởi GitHub Actions)
+# - Chỉ Caddy mở cổng 80/443 ra Internet; mọi service khác chỉ trong mạng Docker
+# - Giới hạn RAM từng container để vừa EC2 8 GiB
+# Chạy: docker compose -f docker-compose.prod.yml --env-file .env up -d
+# =====================================================================
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-java-common: &java-common
+  restart: unless-stopped
+  logging: *logging
+  networks: [smartenglish-net]
+  mem_limit: 600m
+
+x-common-env: &common-env
+  SPRING_DATA_REDIS_HOST: smartenglish-redis
+  SPRING_DATA_REDIS_PORT: "6379"
+  KAFKA_BOOTSTRAP_SERVERS: smartenglish-kafka:9092
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: smartenglish-kafka:9092
+  EUREKA_DEFAULT_ZONE: http://smartenglish-discovery-service:8761/eureka/
+  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+  INTERNAL_SECRET: ${INTERNAL_SECRET:?INTERNAL_SECRET is required}
+  SPRING_DATASOURCE_USERNAME: ${DB_USERNAME:?DB_USERNAME is required}
+  SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+  JAVA_TOOL_OPTIONS: ${JAVA_OPTS_DEFAULT:--Xms64m -Xmx200m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:MaxDirectMemorySize=64m -XX:+ExitOnOutOfMemoryError}
+
+x-depends-core: &depends-core
+  smartenglish-redis:
+    condition: service_healthy
+  discovery-service:
+    condition: service_healthy
+
+services:
+  # ===================================================================
+  # INFRASTRUCTURE
+  # ===================================================================
+  smartenglish-redis:
+    image: redis:7.2-alpine
+    container_name: smartenglish-redis
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+    restart: unless-stopped
+    mem_limit: 96m
+    logging: *logging
+    networks: [smartenglish-net]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Kafka chế độ KRaft — không cần ZooKeeper (tiết kiệm ~150MB RAM + 1 container)
+  smartenglish-kafka:
+    image: apache/kafka:3.7.0
+    container_name: smartenglish-kafka
+    restart: unless-stopped
+    mem_limit: 640m
+    logging: *logging
+    networks: [smartenglish-net]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://smartenglish-kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 72
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx256m"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9092 || bash -c '</dev/tcp/127.0.0.1/9092' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ===================================================================
+  # DISCOVERY (Eureka) — chỉ truy cập qua SSH tunnel: ssh -L 8761:localhost:8761
+  # ===================================================================
+  discovery-service:
+    <<: *java-common
+    image: ${REGISTRY:?REGISTRY is required}/smartenglish/discovery-service:${IMAGE_TAG:-latest}
+    container_name: smartenglish-discovery-service
+    mem_limit: 320m
+    ports:
+      - "127.0.0.1:8761:8761"
+    environment:
+      SERVER_PORT: "8761"
+      EUREKA_HOSTNAME: smartenglish-discovery-service
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx128m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=32m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:MaxDirectMemorySize=64m -XX:+ExitOnOutOfMemoryError"
+
+  # ===================================================================
+  # CORE SERVICES (khởi động trước)
+  # ===================================================================
+  auth-service:
+    <<: *java-common
+    image: ${REGISTRY}/smartenglish/auth-service:${IMAGE_TAG:-latest}
+    container_name: smartenglish-auth-service
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8081"
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://${DB_HOST:?DB_HOST is required}:${DB_PORT:-5432}/auth_db?sslmode=require&channel_binding=require&prepareThreshold=0"
+    depends_on:
+      <<: *depends-core
+
+  content-service:
+    <<: *java-common
+    image: ${REGISTRY}/smartenglish/content-service:${IMAGE_TAG:-latest}
+    container_name: smartenglish-content-service
+    mem_limit: 680m
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8082"
+      JAVA_TOOL_OPTIONS: ${JAVA_OPTS_LARGE:--Xms64m -Xmx256m -XX:MaxMetaspaceSize=176m -XX:ReservedCodeCacheSize=48m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:MaxDirectMemorySize=64m -XX:+ExitOnOutOfMemoryError}
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://${DB_HOST}:${DB_PORT:-5432}/content_db?sslmode=require&channel_binding=require&prepareThreshold=0"
+      PAYMENT_SERVICE_URL: http://smartenglish-payment-service:8085
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?GEMINI_API_KEY is required}
+      GEMINI_MODELS: ${GEMINI_MODELS:-gemini-2.5-flash,gemini-2.5-flash-lite}
+      GEMINI_IMPORT_MODELS: ${GEMINI_IMPORT_MODELS:-gemini-2.5-flash,gemini-2.5-flash-lite}
+      GEMINI_CHAT_MODELS: ${GEMINI_CHAT_MODELS:-}
+      GEMINI_QUIZ_MODELS: ${GEMINI_QUIZ_MODELS:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      # AWS_REGION ở đây là region của S3 BUCKET (không phải region EC2/ECR)
+      AWS_REGION: ${AWS_REGION:-ap-southeast-1}
+      AWS_S3_BUCKET_NAME: ${AWS_S3_BUCKET_NAME:-}
+      CLOUDFLARE_R2_ACCOUNT_ID: ${CLOUDFLARE_R2_ACCOUNT_ID:-}
+      CLOUDFLARE_R2_BUCKET_NAME: ${CLOUDFLARE_R2_BUCKET_NAME:-}
+      CLOUDFLARE_R2_ACCESS_KEY_ID: ${CLOUDFLARE_R2_ACCESS_KEY_ID:-}
+      CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${CLOUDFLARE_R2_SECRET_ACCESS_KEY:-}
+      CLOUDFLARE_R2_PUBLIC_URL: ${CLOUDFLARE_R2_PUBLIC_URL:-}
+    depends_on:
+      <<: *depends-core
+
+  notification-service:
+    <<: *java-common
+    image: ${REGISTRY}/smartenglish/notification-service:${IMAGE_TAG:-latest}
+    container_name: smartenglish-notification-service
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8086"
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://${DB_HOST}:${DB_PORT:-5432}/notification_db?sslmode=require&channel_binding=require&prepareThreshold=0"
+      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-smtp.gmail.com}
+      SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-587}
+      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-}
+      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:-}
+    depends_on:
+      <<: *depends-core
+      smartenglish-kafka:
+        condition: service_healthy
+
+  # ===================================================================
+  # SERVICES PHỤ THUỘC (khởi động sau khi core healthy → giảm tải CPU lúc boot)
+  # ===================================================================
+  payment-service:
+    <<: *java-common
+    image: ${REGISTRY}/smartenglish/payment-service:${IMAGE_TAG:-latest}
+    container_name: smartenglish-payment-service
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8085"
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://${DB_HOST}:${DB_PORT:-5432}/payment_db?sslmode=require&channel_binding=require&prepareThreshold=0"
+      SEPAY_WEBHOOK_TOKEN: ${SEPAY_WEBHOOK_TOKEN:?SEPAY_WEBHOOK_TOKEN is required}
+      SEPAY_ACCOUNT_NUMBER: ${SEPAY_ACCOUNT_NUMBER:?SEPAY_ACCOUNT_NUMBER is required}
+      SEPAY_ACCOUNT_NAME: ${SEPAY_ACCOUNT_NAME:?SEPAY_ACCOUNT_NAME is required}
+      SEPAY_API_TOKEN: ${SEPAY_API_TOKEN:-}
+      SEPAY_MERCHANT_ID: ${SEPAY_MERCHANT_ID:-}
+      SEPAY_BANK_CODE: ${SEPAY_BANK_CODE:-MB}
+      APP_SERVICES_NOTIFICATION_URL: http://smartenglish-notification-service:8086
+    depends_on:
+      <<: *depends-core
+      auth-service:
+        condition: service_healthy
+
+  social-service:
+    <<: *java-common
+    image: ${REGISTRY}/smartenglish/social-service:${IMAGE_TAG:-latest}
+    container_name: smartenglish-social-service
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8088"
+      MONGODB_URI: ${MONGODB_URI:?MONGODB_URI is required}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      APP_SERVICES_NOTIFICATION_URL: http://smartenglish-notification-service:8086
+      APP_SERVICES_AUTH_URL: http://smartenglish-auth-service:8081
+    depends_on:
+      <<: *depends-core
+      auth-service:
+        condition: service_healthy
+
+  teacher-service:
+    <<: *java-common
+    image: ${REGISTRY}/smartenglish/teacher-service:${IMAGE_TAG:-latest}
+    container_name: smartenglish-teacher-service
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8087"
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://${DB_HOST}:${DB_PORT:-5432}/teacher_db?sslmode=require&channel_binding=require&prepareThreshold=0"
+      APP_SERVICES_AUTH_URL: http://smartenglish-auth-service:8081
+      APP_SERVICES_PAYMENT_URL: http://smartenglish-payment-service:8085
+      APP_SERVICES_NOTIFICATION_URL: http://smartenglish-notification-service:8086
+    depends_on:
+      <<: *depends-core
+      auth-service:
+        condition: service_healthy
+
+  learning-service:
+    <<: *java-common
+    image: ${REGISTRY}/smartenglish/learning-service:${IMAGE_TAG:-latest}
+    container_name: smartenglish-learning-service
+    mem_limit: 680m
+    environment:
+      <<: *common-env
+      SERVER_PORT: "8083"
+      JAVA_TOOL_OPTIONS: ${JAVA_OPTS_LARGE:--Xms64m -Xmx256m -XX:MaxMetaspaceSize=176m -XX:ReservedCodeCacheSize=48m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:MaxDirectMemorySize=64m -XX:+ExitOnOutOfMemoryError}
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://${DB_HOST}:${DB_PORT:-5432}/learning_db?sslmode=require&channel_binding=require&prepareThreshold=0"
+      CONTENT_SERVICE_URL: http://smartenglish-content-service:8082
+      AUTH_SERVICE_URL: http://smartenglish-auth-service:8081
+      SOCIAL_SERVICE_URL: http://smartenglish-social-service:8088
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_MODELS: ${GEMINI_MODELS:-gemini-2.5-flash,gemini-2.5-flash-lite}
+    depends_on:
+      <<: *depends-core
+      smartenglish-kafka:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      content-service:
+        condition: service_healthy
+
+  # ===================================================================
+  # AI PRACTICE (Python FastAPI + Gemini)
+  # ===================================================================
+  ai-practice-service:
+    image: ${REGISTRY}/smartenglish/ai-practice-service:${IMAGE_TAG:-latest}
+    container_name: smartenglish-ai-practice-service
+    restart: unless-stopped
+    mem_limit: 384m
+    logging: *logging
+    networks: [smartenglish-net]
+    environment:
+      PORT: "8084"
+      SERVER_PORT: "8084"
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
+      REDIS_URL: redis://smartenglish-redis:6379
+      SPRING_DATA_REDIS_HOST: smartenglish-redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      DB_HOST: ${DB_HOST}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_USER: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${AI_PRACTICE_DB_NAME:-ai-practice-service}
+      CONTENT_SERVICE_URL: http://smartenglish-content-service:8082
+      LEARNING_SERVICE_URL: http://smartenglish-learning-service:8083
+    depends_on:
+      smartenglish-redis:
+        condition: service_healthy
+
+  # ===================================================================
+  # API GATEWAY — chỉ Caddy gọi vào; 127.0.0.1:8080 để debug trên EC2
+  # ===================================================================
+  api-gateway:
+    <<: *java-common
+    image: ${REGISTRY}/smartenglish/api-gateway:${IMAGE_TAG:-latest}
+    container_name: smartenglish-api-gateway
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SPRING_DATA_REDIS_HOST: smartenglish-redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      EUREKA_DEFAULT_ZONE: http://smartenglish-discovery-service:8761/eureka/
+      JWT_SECRET: ${JWT_SECRET}
+      JAVA_TOOL_OPTIONS: ${JAVA_OPTS_DEFAULT:--Xms64m -Xmx200m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -Xss512k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:MaxDirectMemorySize=64m -XX:+ExitOnOutOfMemoryError}
+      AUTH_SERVICE_URL: http://smartenglish-auth-service:8081
+      CONTENT_SERVICE_URL: http://smartenglish-content-service:8082
+      LEARNING_SERVICE_URL: http://smartenglish-learning-service:8083
+      AI_PRACTICE_SERVICE_URL: http://smartenglish-ai-practice-service:8084
+      PAYMENT_SERVICE_URL: http://smartenglish-payment-service:8085
+      NOTIFICATION_SERVICE_URL: http://smartenglish-notification-service:8086
+      TEACHER_SERVICE_URL: http://smartenglish-teacher-service:8087
+      SOCIAL_SERVICE_URL: http://smartenglish-social-service:8088
+    depends_on:
+      <<: *depends-core
+
+  # ===================================================================
+  # REVERSE PROXY — Caddy (HTTPS tự động nếu có DOMAIN, WebSocket sẵn)
+  # ===================================================================
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: smartenglish-caddy
+    restart: unless-stopped
+    mem_limit: 96m
+    logging: *logging
+    networks: [smartenglish-net]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # Có DOMAIN → "domain, :80": HTTPS cho domain + HTTP qua IP; không có → chỉ :80
+      SITE_ADDRESS: "${DOMAIN:+${DOMAIN}, }:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api-gateway
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  smartenglish-net:
+    driver: bridge
