@@ -156,6 +156,7 @@ public class GamificationServiceImpl implements GamificationService {
 
     @Override
     @Transactional(readOnly = true)
+    @org.springframework.cache.annotation.Cacheable(value = "leaderboard", key = "{#userId, #type}")
     public LeaderboardResponseDTO getLeaderboard(Long userId, String type) {
         boolean isFriendsMode = "friends".equalsIgnoreCase(type);
         List<UserStat> stats;
@@ -386,36 +387,23 @@ public class GamificationServiceImpl implements GamificationService {
         return getDashboard(userId);
     }
 
+    /** Vật phẩm thật sự có tác dụng trong hệ thống; giá tính bằng Coin (người học kiếm Coin khi hoàn thành bài học). */
+    private static final String STREAK_FREEZE = "STREAK_FREEZE";
+    private static final int STREAK_FREEZE_PRICE_COINS = 200;
+    private static final int STREAK_FREEZE_MAX_OWNED = 3;
+
     @Override
     @Transactional(readOnly = true)
     public List<ShopItemResponseDTO> getShopItems() {
         return List.of(
                 ShopItemResponseDTO.builder()
-                        .itemId("STREAK_FREEZE")
-                        .nameVi("Bảo Vệ Chuỗi (Streak Freeze)")
-                        .descriptionVi("Tự động bảo vệ chuỗi ngày học liên tục khi bạn bận nghỉ 1 ngày")
-                        .iconUrl("https://cdn.smartenglish.com/shop/streak_freeze.png")
-                        .priceGems(50)
-                        .priceCoins(0)
-                        .itemType("STREAK_FREEZE")
-                        .build(),
-                ShopItemResponseDTO.builder()
-                        .itemId("HEART_REFILL")
-                        .nameVi("Hồi Phục 5 Mạng (Heart Refill)")
-                        .descriptionVi("Hồi phục ngay lập tức 5 mạng học để tiếp tục làm bài tập")
-                        .iconUrl("https://cdn.smartenglish.com/shop/heart_refill.png")
-                        .priceGems(30)
-                        .priceCoins(0)
-                        .itemType("HEART_REFILL")
-                        .build(),
-                ShopItemResponseDTO.builder()
-                        .itemId("DOUBLE_XP_BOOST")
-                        .nameVi("Nhân Đôi XP (Double XP 30 Min)")
-                        .descriptionVi("Tăng gấp đôi điểm kinh nghiệm XP nhận được trong 30 phút")
-                        .iconUrl("https://cdn.smartenglish.com/shop/double_xp.png")
-                        .priceGems(80)
-                        .priceCoins(0)
-                        .itemType("XP_BOOST")
+                        .itemId(STREAK_FREEZE)
+                        .nameVi("Bảo vệ chuỗi ngày học")
+                        .descriptionVi("Giữ nguyên chuỗi ngày học khi bạn bỏ lỡ 1 ngày. Sở hữu tối đa "
+                                + STREAK_FREEZE_MAX_OWNED + " vật phẩm.")
+                        .priceGems(0)
+                        .priceCoins(STREAK_FREEZE_PRICE_COINS)
+                        .itemType(STREAK_FREEZE)
                         .build()
         );
     }
@@ -423,44 +411,56 @@ public class GamificationServiceImpl implements GamificationService {
     @Override
     @Transactional
     public GamificationDashboardDTO buyShopItem(Long userId, ShopBuyRequestDTO request) {
+        if (request.getItemId() == null || !STREAK_FREEZE.equalsIgnoreCase(request.getItemId().trim())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Vật phẩm không tồn tại trong cửa hàng");
+        }
+        int quantity = request.getQuantity() == null ? 1 : request.getQuantity();
+        if (quantity < 1 || quantity > STREAK_FREEZE_MAX_OWNED) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Số lượng mua không hợp lệ");
+        }
+
         UserStat stat = userStatRepository.findById(userId)
                 .orElseGet(() -> createDefaultUserStat(userId));
 
-        int currentGems = stat.getGems() != null ? stat.getGems() : 100;
-        int price = "STREAK_FREEZE".equalsIgnoreCase(request.getItemId()) ? 50 : 30;
-
-        if (currentGems < price) {
-            throw new RuntimeException("Bạn không đủ Gems để mua vật phẩm này (Cần: " + price + " Gems, Hiện có: " + currentGems + " Gems)");
+        short owned = stat.getStreakFreezeCount() != null ? stat.getStreakFreezeCount() : 0;
+        if (owned + quantity > STREAK_FREEZE_MAX_OWNED) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Bạn chỉ có thể sở hữu tối đa " + STREAK_FREEZE_MAX_OWNED + " vật phẩm bảo vệ chuỗi");
         }
 
-        stat.setGems(currentGems - price);
-        if ("STREAK_FREEZE".equalsIgnoreCase(request.getItemId())) {
-            short freeze = stat.getStreakFreezeCount() != null ? stat.getStreakFreezeCount() : 0;
-            stat.setStreakFreezeCount((short) (freeze + request.getQuantity()));
-        } else if ("HEART_REFILL".equalsIgnoreCase(request.getItemId())) {
-            stat.setHearts((short) 5);
+        int price = STREAK_FREEZE_PRICE_COINS * quantity;
+        int currentCoins = stat.getCoins() != null ? stat.getCoins() : 0;
+        if (currentCoins < price) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Bạn không đủ Coin (cần " + price + ", hiện có " + currentCoins + ")");
         }
 
+        stat.setCoins(currentCoins - price);
+        stat.setStreakFreezeCount((short) (owned + quantity));
         userStatRepository.save(stat);
-        log.info("User {} bought item {}. Remaining Gems: {}", userId, request.getItemId(), stat.getGems());
+        log.info("User {} bought {} x{}. Remaining coins: {}", userId, STREAK_FREEZE, quantity, stat.getCoins());
         return getDashboard(userId);
     }
 
     private UserStat createDefaultUserStat(Long userId) {
         UserStat stat = UserStat.builder()
                 .userId(userId)
-                .xpTotal(350L)
-                .xpThisWeek(120)
-                .level(3)
-                .coins(450)
-                .gems(100)
+                .xpTotal(0L)
+                .xpThisWeek(0)
+                .level(1)
+                .coins(0)
+                .gems(0)
                 .hearts((short) 5)
-                .streakCurrent(5)
-                .streakLongest(12)
-                .streakFreezeCount((short) 1)
-                .league(LeagueLevel.SILVER)
-                .totalStudyDays(14)
-                .longestSessionMin(45)
+                .streakCurrent(0)
+                .streakLongest(0)
+                .streakFreezeCount((short) 0)
+                .league(LeagueLevel.BRONZE)
+                .totalStudyDays(0)
+                .longestSessionMin(0)
                 .build();
         return userStatRepository.save(stat);
     }
