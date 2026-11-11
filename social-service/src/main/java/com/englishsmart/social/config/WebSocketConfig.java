@@ -37,7 +37,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         this.presenceService = presenceService;
     }
 
-    @Value("${app.cors.allowed-origins:http://localhost:5173,http://127.0.0.1:5173,http://localhost:19006}")
+    @Value("${app.cors.allowed-origins:http://localhost:5173,http://127.0.0.1:5173,http://localhost:19006,https://smartenglish-admin.vercel.app,https://smartenglish-teacher.vercel.app}")
     private String allowedOrigins;
 
     @Override
