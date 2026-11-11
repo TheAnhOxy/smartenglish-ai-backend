@@ -154,6 +154,7 @@ public class WordServiceImpl implements WordService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "public_words_explore", allEntries = true),
             @CacheEvict(value = "topics_list", allEntries = true)
     })
     public WordResponseDTO createWord(WordRequestDTO request) {
@@ -240,6 +241,7 @@ public class WordServiceImpl implements WordService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "public_words_explore", allEntries = true),
             @CacheEvict(value = "words_detail", key = "#id"),
             @CacheEvict(value = "topics_list", allEntries = true)
     })
@@ -343,6 +345,7 @@ public class WordServiceImpl implements WordService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "public_words_explore", allEntries = true),
             @CacheEvict(value = "topics_list", allEntries = true)
     })
     public List<WordResponseDTO> importWords(List<WordRequestDTO> requests) {
@@ -447,6 +450,7 @@ public class WordServiceImpl implements WordService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "public_words_explore", allEntries = true),
             @CacheEvict(value = "words_detail", key = "#id"),
             @CacheEvict(value = "topics_list", allEntries = true),
             @CacheEvict(value = "words_trash_count", allEntries = true)
@@ -467,6 +471,7 @@ public class WordServiceImpl implements WordService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "public_words_explore", allEntries = true),
             @CacheEvict(value = "words_detail", key = "#id"),
             @CacheEvict(value = "topics_list", allEntries = true),
             @CacheEvict(value = "words_trash_count", allEntries = true)
@@ -488,6 +493,7 @@ public class WordServiceImpl implements WordService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "public_words_explore", allEntries = true),
             @CacheEvict(value = "words_detail", key = "#id"),
             @CacheEvict(value = "topics_list", allEntries = true),
             @CacheEvict(value = "words_trash_count", allEntries = true)
@@ -732,6 +738,7 @@ public class WordServiceImpl implements WordService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
+            @CacheEvict(value = "public_words_explore", allEntries = true),
             @CacheEvict(value = "topics_list", allEntries = true)
     })
     public WordResponseDTO autoLookupAndSave(String word) {

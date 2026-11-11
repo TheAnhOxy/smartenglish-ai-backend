@@ -135,6 +135,8 @@ public class PublicVocabularyServiceImpl implements PublicVocabularyService {
 
     @Override
     @Transactional(readOnly = true)
+    @org.springframework.cache.annotation.Cacheable(value = "public_words_explore", key = "{#topicId, #cefrLevel, #page, #size}",
+            unless = "#result == null || #result.items == null || #result.items.isEmpty()")
     public PageResponseDTO<WordDetailResponseDTO> exploreWords(Long topicId, String cefrLevel, int page, int size) {
         return searchWords(null, null, topicId, cefrLevel, page, size);
     }
