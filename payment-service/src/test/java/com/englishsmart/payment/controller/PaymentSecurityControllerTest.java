@@ -215,7 +215,7 @@ class PaymentSecurityControllerTest {
     @Test
     @DisplayName("Bảo mật 7: Admin có quyền truy cập endpoint quản trị và cấp gói")
     void testAdminEndpoints_AllowedForAdmin() throws Exception {
-        when(subscriptionService.adminGrantPlan(eq(101L), anyInt(), anyInt(), any(), eq(1L)))
+        when(subscriptionService.adminGrantPlan(eq(101L), anyInt(), anyInt(), any(), eq(1L), any()))
                 .thenReturn(SubscriptionStatusResponseDTO.builder()
                         .userId(101L)
                         .planId(2)
@@ -284,6 +284,6 @@ class PaymentSecurityControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
 
-        verify(subscriptionService, never()).subscribePlan(anyLong(), any());
+        verify(subscriptionService, never()).subscribePlan(anyLong(), any(), any());
     }
 }

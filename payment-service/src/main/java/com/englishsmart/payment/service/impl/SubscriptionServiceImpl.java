@@ -253,6 +253,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             @CacheEvict(value = CACHE_PREMIUM_STATS, allEntries = true)
     })
     public SubscriptionStatusResponseDTO subscribePlan(Long userId, SubscribeRequestDTO request) {
+        return subscribePlan(userId, null, request);
+    }
+
+    @Override
+    @Transactional
+    public SubscriptionStatusResponseDTO subscribePlan(Long userId, String userRole, SubscribeRequestDTO request) {
         if (request.getPlanId() == null) {
             if (request.getPlanCode() != null) {
                 String code = request.getPlanCode().toUpperCase();
@@ -274,9 +280,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 && subscription.getStatus() == SubscriptionStatus.ACTIVE
                 && (subscription.getCurrentPeriodEnd() == null
                     || subscription.getCurrentPeriodEnd().isAfter(OffsetDateTime.now()));
+        // Không cho mua gói thấp hơn khi gói cao hơn còn hạn (tránh tự hạ cấp từ gói VIP về gói thường)
         if (currentPaidPeriodActive && request.getPlanId() < subscription.getPlanId()) {
-            log.info("Người dùng {} đang có gói active ID={}, đăng ký gói ID={}. Hệ thống cho phép khởi tạo đơn mới.",
-                    userId, subscription.getPlanId(), request.getPlanId());
+            throw new InvalidDataException("Bạn đang dùng gói cao hơn còn hạn. Chỉ có thể gia hạn hoặc nâng cấp lên gói cao hơn.");
         }
 
         // Khởi tạo đơn hàng & thông tin hóa đơn lưu trữ thực tế
@@ -284,9 +290,19 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         if (request.getPlanCode() != null && !request.getPlanCode().trim().isEmpty()) {
             matchedPlan = subscriptionPlanRepository.findById(request.getPlanCode().trim()).orElse(null);
         }
-        boolean isStudentTarget = (request.getPlanCode() != null && request.getPlanCode().toUpperCase().startsWith("S-"))
-                || (request.getPlanId() != null && request.getPlanId() == 2)
-                || (request.getCustomerEmail() != null && request.getCustomerEmail().toLowerCase().contains("student"));
+        String role = userRole != null ? userRole.toUpperCase().replace("ROLE_", "") : null;
+        boolean isStudentTarget = role != null
+                ? !"TEACHER".equals(role)
+                : (request.getPlanCode() != null && request.getPlanCode().toUpperCase().startsWith("S-"))
+                        || (request.getPlanId() != null && request.getPlanId() == 2);
+        if (matchedPlan != null && role != null && matchedPlan.getTargetType() != null) {
+            boolean planForStudent = "STUDENT".equalsIgnoreCase(matchedPlan.getTargetType());
+            if (planForStudent != isStudentTarget) {
+                throw new InvalidDataException(isStudentTarget
+                        ? "Tài khoản học viên không thể mua gói dành cho giáo viên"
+                        : "Tài khoản giáo viên không thể mua gói dành cho học viên");
+            }
+        }
         if (matchedPlan == null) {
             List<SubscriptionPlan> allPlans = subscriptionPlanRepository.findByIsActiveTrueOrderBySortOrderAsc();
             if (!allPlans.isEmpty() && request.getPlanId() != null) {
@@ -446,8 +462,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                         log.info("Tự động hủy đơn hàng PENDING quá hạn: {}", expiredOrder.getOrderCode());
                     });
 
-            long tempId = System.currentTimeMillis() % 100000;
-            String orderCode = sepayQrService.generateOrderCode(tempId);
+            String orderCode = generateUniqueOrderCode("SEPAY");
             String qrUrl = sepayQrService.generateDynamicQrUrl(orderCode, finalPrice);
             // Chuẩn hóa thời gian tồn tại của mã QR tức thời là 10 phút
             OffsetDateTime expiresAt = OffsetDateTime.now().plusMinutes(10);
@@ -484,7 +499,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         }
 
         // Khởi tạo đơn hàng PENDING chờ xác nhận thanh toán/đối soát
-        String orderCode = "ORD-" + System.currentTimeMillis() % 100000;
+        String orderCode = generateUniqueOrderCode("ORD");
         Order order = Order.builder()
                 .userId(userId)
                 .amountOriginal(originalPrice)
@@ -1115,9 +1130,14 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         ord.getMetadata().put("refundStatus", "APPROVED");
         Order saved = orderRepository.save(ord);
 
-        // Thu hồi quyền Pro/Premium của user (hạ cấp subscription về Free/Cancelled)
+        // Thu hồi quyền Pro/Premium CHỈ khi gói hiện tại đúng là gói của đơn được hoàn
+        // (người dùng có thể đã hủy rồi mua gói mới — không được thu hồi nhầm gói mới)
         if (saved.getUserId() != null) {
-            subscriptionRepository.findByUserId(saved.getUserId()).ifPresent(sub -> {
+            subscriptionRepository.findByUserId(saved.getUserId())
+                    .filter(sub -> saved.getOrderCode() != null
+                            && saved.getOrderCode().equals(sub.getStoreSubscriptionId())
+                            && sub.getStatus() == SubscriptionStatus.ACTIVE)
+                    .ifPresent(sub -> {
                 sub.setPlanId(1);
                 sub.setStatus(SubscriptionStatus.CANCELLED);
                 sub.setCancelAtPeriodEnd(true);
@@ -1125,6 +1145,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 sub.setCancelReason("Hoàn tiền đơn hàng #" + saved.getId());
                 sub.setCurrentPeriodEnd(OffsetDateTime.now());
                 subscriptionRepository.save(sub);
+                authServiceClient.updateUserPlan(saved.getUserId(), "FREE", OffsetDateTime.now());
                 log.info("Đã thu hồi gói trả phí của User {} sau khi hoàn tiền đơn #{}", saved.getUserId(), saved.getId());
             });
         }
@@ -1150,6 +1171,68 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         Order saved = orderRepository.save(ord);
         log.info("Admin đã từ chối yêu cầu hoàn tiền đơn #{}: Lý do={}", orderId, reason);
         return mapOrderToAdminDto(saved);
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_ADMIN_ORDERS, allEntries = true),
+            @CacheEvict(value = CACHE_PREMIUM_STATS, allEntries = true),
+            @CacheEvict(value = CACHE_REVENUE_STATS, allEntries = true)
+    })
+    public SubscriptionStatusResponseDTO cancelAndRequestRefund(Long userId, String reason, String bankName,
+                                                                String accountNumber, String accountHolderName) {
+        OffsetDateTime now = OffsetDateTime.now();
+        Subscription sub = subscriptionRepository.findByUserId(userId)
+                .orElseThrow(() -> new InvalidDataException("Bạn chưa có gói trả phí nào để hủy"));
+        boolean active = sub.getPlanId() != null && sub.getPlanId() > 1
+                && sub.getStatus() == SubscriptionStatus.ACTIVE
+                && (sub.getCurrentPeriodEnd() == null || sub.getCurrentPeriodEnd().isAfter(now));
+        if (!active) {
+            throw new InvalidDataException("Bạn không có gói trả phí đang hoạt động");
+        }
+
+        // Đơn thanh toán thật gần nhất (bỏ qua đơn cấp miễn phí 0đ)
+        Order paidOrder = orderRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .filter(o -> o.getStatus() == OrderStatus.SUCCESS && o.getAmountFinal() != null && o.getAmountFinal().signum() > 0)
+                .findFirst()
+                .orElse(null);
+        String cancelReason = reason != null && !reason.isBlank() ? reason.trim() : "Người dùng hủy gói và yêu cầu hoàn tiền";
+
+        // 1. Hủy gói ngay lập tức, đưa về Starter
+        sub.setPlanId(1);
+        sub.setStatus(SubscriptionStatus.CANCELLED);
+        sub.setCancelAtPeriodEnd(false);
+        sub.setCancelledAt(now);
+        sub.setCancelReason(cancelReason);
+        sub.setCurrentPeriodEnd(now);
+        Subscription savedSub = subscriptionRepository.save(sub);
+        authServiceClient.updateUserPlan(userId, "FREE", now);
+
+        // 2. Tạo yêu cầu hoàn tiền chờ admin duyệt thủ công
+        if (paidOrder != null) {
+            paidOrder.setStatus(OrderStatus.PROCESSING);
+            paidOrder.setRefundReason(cancelReason);
+            if (paidOrder.getMetadata() == null) paidOrder.setMetadata(new HashMap<>());
+            paidOrder.getMetadata().put("refundStatus", "PENDING_REVIEW");
+            paidOrder.getMetadata().put("refundRequestedAt", now.toString());
+            paidOrder.getMetadata().put("subscriptionCancelledAt", now.toString());
+            if (bankName != null && !bankName.isBlank()) paidOrder.getMetadata().put("refundBankName", bankName.trim());
+            if (accountNumber != null && !accountNumber.isBlank()) paidOrder.getMetadata().put("refundAccountNumber", accountNumber.trim());
+            if (accountHolderName != null && !accountHolderName.isBlank()) paidOrder.getMetadata().put("refundAccountHolderName", accountHolderName.trim().toUpperCase());
+            orderRepository.save(paidOrder);
+        }
+
+        // 3. Email + thông báo trong ứng dụng
+        notificationProducerClient.sendSubscriptionCancelledRefundPending(
+                userId,
+                paidOrder != null ? paidOrder.getCustomerEmail() : null,
+                paidOrder != null ? paidOrder.getCustomerName() : null,
+                paidOrder != null ? paidOrder.getCourseName() : null,
+                paidOrder != null ? paidOrder.getAmountFinal() : null);
+
+        log.info("User {} hủy gói và yêu cầu hoàn tiền đơn {}", userId, paidOrder != null ? paidOrder.getOrderCode() : "(không có)");
+        return mapToStatusResponse(savedSub);
     }
 
     @Override
@@ -1452,6 +1535,14 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         log.info("Đã kích hoạt gói VIP thành công cho User {}: PlanId={}, Mốc bắt đầu={}, Thời hạn cộng dồn đến {}",
                 userId, planId, baseTime, saved.getCurrentPeriodEnd());
 
+        // Đồng bộ gói sang auth-service (auth.users.plan) — trước đây chỉ luồng admin cấp gói mới đồng bộ,
+        // nên người dùng đã thanh toán SePay vẫn bị app coi là gói FREE.
+        try {
+            authServiceClient.updateUserPlan(userId, resolvePlanEnum(order, planId), saved.getCurrentPeriodEnd());
+        } catch (Exception ex) {
+            log.warn("Không thể đồng bộ plan sang auth-service cho User {} (order {}): {}", userId, order.getOrderCode(), ex.getMessage());
+        }
+
         // Tự động hủy các đơn PENDING cũ còn lại của người dùng này để tránh quét lại nhầm
         try {
             List<Order> otherPending = orderRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
@@ -1550,13 +1641,29 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         int effectivePlanId = (planId != null && planId > 0) ? planId : 2;
 
         OffsetDateTime now = OffsetDateTime.now();
-        OffsetDateTime newEnd = now.plusDays(effectiveDays);
+
+        // Không cấp đè gói trả phí còn hạn: cùng gói → cộng dồn từ ngày hết hạn hiện tại; khác gói → từ chối.
+        boolean hasActivePaidPlan = subscription.getPlanId() != null
+                && subscription.getPlanId() > 1
+                && subscription.getStatus() == SubscriptionStatus.ACTIVE
+                && subscription.getCurrentPeriodEnd() != null
+                && subscription.getCurrentPeriodEnd().isAfter(now);
+        if (hasActivePaidPlan && subscription.getPlanId() != effectivePlanId) {
+            throw new InvalidDataException(String.format(
+                    "Người dùng đang có gói khác (ID=%d) còn hạn đến %s. Chỉ có thể gia hạn đúng gói hiện tại.",
+                    subscription.getPlanId(),
+                    subscription.getCurrentPeriodEnd().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))));
+        }
+        OffsetDateTime baseTime = hasActivePaidPlan ? subscription.getCurrentPeriodEnd() : now;
+        OffsetDateTime newEnd = baseTime.plusDays(effectiveDays);
 
         subscription.setPlanId(effectivePlanId);
         subscription.setStatus(SubscriptionStatus.ACTIVE);
         subscription.setStore(SubscriptionStore.SEPAY);
         subscription.setStoreSubscriptionId("ADMIN_GRANT_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
-        subscription.setCurrentPeriodStart(now);
+        if (!hasActivePaidPlan) {
+            subscription.setCurrentPeriodStart(now);
+        }
         subscription.setCurrentPeriodEnd(newEnd);
         subscription.setCancelAtPeriodEnd(false);
 
@@ -1584,13 +1691,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             customerEmail = resolveDefaultEmail(targetUserId);
         }
         if (customerRole == null || customerRole.isBlank()) {
-            if (targetUserId != null && (targetUserId == 2L || targetUserId == 8L || targetUserId == 43L || targetUserId == 44L)) {
-                customerRole = "teacher";
-            } else if (customerName != null && customerName.toLowerCase().contains("thầy")) {
-                customerRole = "teacher";
-            } else {
-                customerRole = "student";
-            }
+            // Admin web luôn gửi customerRole; thiếu thì suy theo gói (gói 3 = gói Trung tâm của giáo viên)
+            customerRole = effectivePlanId == 3 ? "teacher" : "student";
         }
 
         if (planName == null || planName.isBlank() || "Admin Cấp Gói Quyền Lợi".equalsIgnoreCase(planName)) {
@@ -1648,7 +1750,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .amountFinal(grantAmount)
                 .gateway(grantGateway)
                 .status(OrderStatus.SUCCESS)
-                .orderCode("GRANT-" + System.currentTimeMillis() % 100000)
+                .orderCode(generateUniqueOrderCode("GRANT"))
                 .courseName(planName)
                 .metadata(meta)
                 .createdAt(now)
@@ -1658,24 +1760,44 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         return mapToStatusResponse(saved);
     }
 
-    private String resolvePlanEnum(Order order, Integer planId) {
-        if (order != null && order.getMetadata() != null) {
-            Object p = order.getMetadata().get("plan");
-            if (p != null) {
-                String ps = String.valueOf(p).toUpperCase();
-                if (ps.contains("LIFETIME")) return "LIFETIME";
-                if (ps.contains("PRO") || ps.contains("TEACHER")) return "TEACHER_PRO";
-                if (ps.contains("CENTER") || ps.contains("SCHOOL")) return "TEACHER_PRO";
-                if (ps.contains("YEARLY")) return "PREMIUM_YEARLY";
-                if (ps.contains("MONTHLY")) return "PREMIUM_MONTHLY";
+    private static final java.security.SecureRandom ORDER_CODE_RANDOM = new java.security.SecureRandom();
+
+    /**
+     * Sinh mã đơn ngẫu nhiên và kiểm tra trùng trong DB (cột order_code UNIQUE).
+     * Trước đây dùng currentTimeMillis % 100000 → mã lặp lại mỗi 100 giây, đơn mới có thể trùng đơn cũ
+     * và lỗi 500 khi lưu, hoặc webhook SePay gạch nợ nhầm đơn.
+     */
+    private String generateUniqueOrderCode(String prefix) {
+        for (int attempt = 0; attempt < 20; attempt++) {
+            String code = "SEPAY".equals(prefix)
+                    ? sepayQrService.generateOrderCode(null)
+                    : prefix + "-" + (10000000 + ORDER_CODE_RANDOM.nextInt(90000000));
+            if (orderRepository.findByOrderCode(code).isEmpty()) {
+                return code;
             }
         }
-        if (planId != null) {
-            if (planId == 4) return "LIFETIME";
-            if (planId == 3 || planId == 2) return "TEACHER_PRO";
-            if (planId == 1) return "PREMIUM_MONTHLY";
+        throw new IllegalStateException("Không thể sinh mã đơn hàng duy nhất, vui lòng thử lại");
+    }
+
+    /**
+     * Map gói đã mua sang enum auth.users.plan (FREE, PREMIUM_MONTHLY, PREMIUM_YEARLY, LIFETIME, STUDENT, TEACHER_PRO).
+     * Bản cũ kiểm tra "PRO" trước nên gói học viên S-PLAN-PRO bị map nhầm thành TEACHER_PRO.
+     */
+    private String resolvePlanEnum(Order order, Integer planId) {
+        String code = "";
+        String cycle = "MONTHLY";
+        if (order != null && order.getMetadata() != null) {
+            Object p = order.getMetadata().get("plan");
+            if (p != null) code = String.valueOf(p).toUpperCase();
+            Object c = order.getMetadata().get("billingCycle");
+            if (c != null) cycle = String.valueOf(c).toUpperCase();
         }
-        return "PREMIUM_YEARLY";
+        if (code.startsWith("T-") || code.contains("TEACHER") || code.contains("CENTER") || code.contains("SCHOOL")) {
+            return "TEACHER_PRO";
+        }
+        if (code.contains("LIFETIME") || (planId != null && planId == 4)) return "LIFETIME";
+        if (code.contains("YEARLY") || "YEARLY".equals(cycle)) return "PREMIUM_YEARLY";
+        return "PREMIUM_MONTHLY";
     }
 
     private String resolvePlanEnumForAdminGrant(int planId, int durationDays) {
