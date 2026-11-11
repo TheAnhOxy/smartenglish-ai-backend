@@ -462,11 +462,15 @@ public class AuthServiceImpl implements AuthService {
             throw new InvalidDataException("Refresh token đã hết hạn");
         }
 
+        // Xoay vòng ngay trên cùng phiên: token cũ mất hiệu lực, phiên (thiết bị) giữ nguyên id
         User user = token.getUser();
+        String newRefresh = jwtProvider.generateRefreshToken(user);
+        token.setTokenHash(newRefresh);
         token.setLastUsedAt(OffsetDateTime.now());
+        token.setExpiresAt(OffsetDateTime.now().plusDays(REFRESH_TOKEN_DAYS));
         refreshTokenRepository.save(token);
 
-        return buildAuthTokenResponse(user);
+        return toTokenResponse(user, jwtProvider.generateAccessToken(user, token.getId()), newRefresh);
     }
 
     @Override
@@ -480,18 +484,30 @@ public class AuthServiceImpl implements AuthService {
         }
     }
 
+    private static final int REFRESH_TOKEN_DAYS = 30;
+
+    /** Mỗi lần đăng nhập tạo một phiên mới (một dòng refresh_tokens) kèm thông tin thiết bị của request. */
     private AuthTokenResponseDTO buildAuthTokenResponse(User user) {
-        String accessToken = jwtProvider.generateAccessToken(user);
         String refreshTokenStr = jwtProvider.generateRefreshToken(user);
+        com.smartenglish.auth.security.RequestDeviceInfo device =
+                com.smartenglish.auth.security.RequestDeviceInfo.fromCurrentRequest();
 
         RefreshToken refreshToken = RefreshToken.builder()
                 .user(user)
                 .tokenHash(refreshTokenStr)
-                .expiresAt(OffsetDateTime.now().plusDays(30))
+                .deviceInfo(device.asMap())
+                .ipAddress(device.ipAddress())
+                .userAgent(device.userAgent())
+                .lastUsedAt(OffsetDateTime.now())
+                .expiresAt(OffsetDateTime.now().plusDays(REFRESH_TOKEN_DAYS))
                 .createdAt(OffsetDateTime.now())
                 .build();
-        refreshTokenRepository.save(refreshToken);
+        refreshToken = refreshTokenRepository.save(refreshToken);
 
+        return toTokenResponse(user, jwtProvider.generateAccessToken(user, refreshToken.getId()), refreshTokenStr);
+    }
+
+    private AuthTokenResponseDTO toTokenResponse(User user, String accessToken, String refreshTokenStr) {
         return AuthTokenResponseDTO.builder()
                 .tokenType("Bearer")
                 .accessToken(accessToken)

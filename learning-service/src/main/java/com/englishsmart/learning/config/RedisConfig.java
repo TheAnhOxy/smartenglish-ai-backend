@@ -50,8 +50,10 @@ public class RedisConfig {
                 .serializeKeysWith(RedisSerializationContext.SerializationPair.fromSerializer(new StringRedisSerializer()))
                 .serializeValuesWith(RedisSerializationContext.SerializationPair.fromSerializer(serializer));
 
+        // Bảng xếp hạng đổi theo XP liên tục → chỉ giữ 60 giây
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(cacheConfig)
+                .withCacheConfiguration("leaderboard", cacheConfig.entryTtl(Duration.ofSeconds(60)))
                 .build();
     }
 

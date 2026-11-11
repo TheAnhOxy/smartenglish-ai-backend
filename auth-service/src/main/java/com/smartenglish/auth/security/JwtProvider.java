@@ -45,6 +45,11 @@ public class JwtProvider {
     }
 
     public String generateAccessToken(User user) {
+        return generateAccessToken(user, null);
+    }
+
+    /** sessionId = id dòng refresh_tokens của phiên; dùng để đánh dấu "thiết bị hiện tại" trong danh sách phiên. */
+    public String generateAccessToken(User user, Long sessionId) {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + jwtExpirationMs);
 
@@ -54,6 +59,7 @@ public class JwtProvider {
                 .claim("role", user.getRole() != null ? user.getRole().name() : "STUDENT")
                 .claim("displayName", user.getDisplayName())
                 .claim("plan", user.getPlan() != null ? user.getPlan().name() : "FREE")
+                .claim("sid", sessionId)
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(getSigningKey())
@@ -62,6 +68,17 @@ public class JwtProvider {
 
     public String generateRefreshToken(User user) {
         return UUID.randomUUID().toString() + "-" + System.currentTimeMillis();
+    }
+
+    /** Mã phiên trong access token (null nếu token cấp trước khi có cơ chế phiên). */
+    public Long extractSessionId(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) return null;
+        try {
+            Object sid = parseToken(authorization.substring(7).trim()).get("sid");
+            return sid == null ? null : Long.valueOf(String.valueOf(sid));
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     public Claims parseToken(String token) {
