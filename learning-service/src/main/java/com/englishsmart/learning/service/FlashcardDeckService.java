@@ -21,6 +21,9 @@ public interface FlashcardDeckService {
 
     DeckResponseDTO getDeckById(Long userId, Long deckId);
 
+    /** Chi tiết bộ thẻ hệ thống (SYSTEM_TOPIC) — công khai cho khách học thử. */
+    DeckResponseDTO getSystemDeckById(Long deckId);
+
 
     DeckResponseDTO updateDeck(Long userId, Long deckId, DeckRequestDTO request);
 

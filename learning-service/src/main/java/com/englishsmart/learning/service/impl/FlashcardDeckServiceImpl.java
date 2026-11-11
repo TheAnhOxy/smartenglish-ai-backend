@@ -153,6 +153,15 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
 
     @Override
     @Transactional(readOnly = true)
+    public DeckResponseDTO getSystemDeckById(Long deckId) {
+        Deck deck = deckRepository.findById(deckId)
+                .filter(d -> d.getSource() == com.englishsmart.learning.enums.DeckSource.SYSTEM_TOPIC)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bộ thẻ hệ thống với ID: " + deckId));
+        return deckConverter.toDeckResponse(deck);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public DeckResponseDTO getDeckById(Long userId, Long deckId) {
         Deck deck = deckRepository.findById(deckId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bộ thẻ với ID: " + deckId));

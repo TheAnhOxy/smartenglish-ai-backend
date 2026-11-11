@@ -68,6 +68,17 @@ public class FlashcardDeckController {
                 .build());
     }
 
+    @Operation(summary = "Chi tiết bộ thẻ hệ thống kèm danh sách thẻ (không cần đăng nhập)")
+    @GetMapping("/system/{id}")
+    public ResponseEntity<ApiResponse> getSystemDeckById(@PathVariable("id") Long deckId) {
+        DeckResponseDTO deck = flashcardDeckService.getSystemDeckById(deckId);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy chi tiết bộ thẻ hệ thống thành công")
+                .data(deck)
+                .build());
+    }
+
     @Operation(summary = "Lấy danh sách bộ thẻ cá nhân của tôi (bao gồm Sổ từ đã lưu)")
     @GetMapping("/my-decks")
     public ResponseEntity<ApiResponse> getMyDecks(
