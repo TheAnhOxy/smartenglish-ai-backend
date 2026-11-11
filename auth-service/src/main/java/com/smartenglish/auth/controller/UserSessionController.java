@@ -4,6 +4,7 @@ import com.smartenglish.auth.dto.response.ApiResponse;
 import com.smartenglish.auth.entity.RefreshToken;
 import com.smartenglish.auth.repository.RefreshTokenRepository;
 import com.smartenglish.auth.security.JwtProvider;
+import com.smartenglish.auth.security.SessionRevocationStore;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -20,7 +21,7 @@ import java.util.Map;
 
 /**
  * Quản lý phiên & thiết bị đăng nhập (UC-04): xem các thiết bị đang đăng nhập, đăng xuất từ xa một thiết bị
- * hoặc tất cả thiết bị khác. Phiên bị đăng xuất không thể làm mới token nữa.
+ * hoặc tất cả thiết bị khác. Phiên bị đăng xuất không làm mới token được nữa và bị Gateway chặn ngay.
  */
 @RestController
 @RequestMapping("/users/me/sessions")
@@ -30,6 +31,7 @@ public class UserSessionController {
 
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtProvider jwtProvider;
+    private final SessionRevocationStore sessionRevocationStore;
 
     @Operation(summary = "Danh sách thiết bị đang đăng nhập")
     @GetMapping
@@ -56,7 +58,11 @@ public class UserSessionController {
         if (currentSid == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Phiên hiện tại chưa hỗ trợ thao tác này, vui lòng đăng nhập lại");
         }
+        List<Long> otherIds = refreshTokenRepository
+                .findByUser_IdAndRevokedAtIsNullAndExpiresAtAfterOrderByLastUsedAtDesc(userId, OffsetDateTime.now())
+                .stream().map(RefreshToken::getId).filter(id -> !id.equals(currentSid)).toList();
         int revoked = refreshTokenRepository.revokeAllForUserExcept(userId, currentSid, OffsetDateTime.now());
+        sessionRevocationStore.markRevoked(otherIds);
         Map<String, Object> data = new HashMap<>();
         data.put("revoked", revoked);
         return ResponseEntity.ok(ApiResponse.builder()
@@ -78,6 +84,7 @@ public class UserSessionController {
             token.setRevokedAt(OffsetDateTime.now());
             refreshTokenRepository.save(token);
         }
+        sessionRevocationStore.markRevoked(List.of(token.getId()));
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
                 .message("Đã đăng xuất thiết bị")

@@ -15,4 +15,6 @@ public class JwtClaims {
     private String email;
     private String displayName;
     private String plan;
+    /** Id phiên đăng nhập (claim "sid"), null với token cũ chưa có claim này. */
+    private String sessionId;
 }

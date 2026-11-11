@@ -70,6 +70,7 @@ public class JwtTokenValidator {
             String email = claims.get("email", String.class);
             String displayName = claims.get("displayName", String.class);
             String plan = claims.get("plan", String.class);
+            Object sidClaim = claims.get("sid");
 
             JwtClaims jwtClaims = JwtClaims.builder()
                     .userId(userId)
@@ -77,6 +78,7 @@ public class JwtTokenValidator {
                     .email(email)
                     .displayName(displayName)
                     .plan(plan != null ? plan : "FREE")
+                    .sessionId(sidClaim != null ? sidClaim.toString() : null)
                     .build();
 
             return TokenValidationResult.success(jwtClaims);

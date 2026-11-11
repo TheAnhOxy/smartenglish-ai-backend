@@ -24,12 +24,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class JwtAuthenticationFilterTest {
 
     private static final String TEST_SECRET = "smartenglish_test_secret_key_exceeding_32_bytes_hmac_sha_123456";
 
     private JwtAuthenticationFilter filter;
+    private SessionRevocationChecker revocationChecker;
 
     @BeforeEach
     void setUp() {
@@ -42,10 +46,17 @@ class JwtAuthenticationFilterTest {
         RouteSecurityClassifier classifier = new RouteSecurityClassifier(env);
         GatewayErrorResponse errorResponse = new GatewayErrorResponse();
 
-        filter = new JwtAuthenticationFilter(validator, classifier, errorResponse);
+        revocationChecker = mock(SessionRevocationChecker.class);
+        when(revocationChecker.isRevoked(any())).thenReturn(Mono.just(false));
+
+        filter = new JwtAuthenticationFilter(validator, classifier, errorResponse, revocationChecker);
     }
 
     private String generateToken(String userId, String role, long validDurationMs) {
+        return generateToken(userId, role, validDurationMs, null);
+    }
+
+    private String generateToken(String userId, String role, long validDurationMs, Long sessionId) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + validDurationMs);
         SecretKey key = Keys.hmacShaKeyFor(TEST_SECRET.getBytes(StandardCharsets.UTF_8));
@@ -55,6 +66,7 @@ class JwtAuthenticationFilterTest {
                 .claim("email", userId + "@smartenglish.edu.vn")
                 .claim("displayName", "Test User " + userId)
                 .claim("plan", "PREMIUM")
+                .claim("sid", sessionId)
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(key)
@@ -330,5 +342,35 @@ class JwtAuthenticationFilterTest {
 
         assertFalse(filterChainExecuted.get(), "Internal endpoint must be blocked at Gateway");
         assertEquals(HttpStatus.FORBIDDEN, exchange.getResponse().getStatusCode());
+    }
+
+    @Test
+    @DisplayName("11. Token of a revoked session (logged in elsewhere) must return 401 SESSION_REVOKED")
+    void testRevokedSessionRejected() {
+        when(revocationChecker.isRevoked("41")).thenReturn(Mono.just(true));
+
+        String oldAdminToken = generateToken("901", "ADMIN", 60000, 41L);
+        MockServerWebExchange revokedExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/admin/users").header(HttpHeaders.AUTHORIZATION, "Bearer " + oldAdminToken).build());
+        AtomicBoolean revokedExecuted = new AtomicBoolean(false);
+        filter.filter(revokedExchange, ex -> {
+            revokedExecuted.set(true);
+            return Mono.empty();
+        }).block();
+
+        assertFalse(revokedExecuted.get(), "Revoked session must not reach downstream");
+        assertEquals(HttpStatus.UNAUTHORIZED, revokedExchange.getResponse().getStatusCode());
+        assertTrue(revokedExchange.getResponse().getBodyAsString().block().contains("SESSION_REVOKED"));
+
+        String newAdminToken = generateToken("901", "ADMIN", 60000, 42L);
+        MockServerWebExchange activeExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/admin/users").header(HttpHeaders.AUTHORIZATION, "Bearer " + newAdminToken).build());
+        AtomicBoolean activeExecuted = new AtomicBoolean(false);
+        filter.filter(activeExchange, ex -> {
+            activeExecuted.set(true);
+            return Mono.empty();
+        }).block();
+
+        assertTrue(activeExecuted.get(), "Current session must still pass");
     }
 }
