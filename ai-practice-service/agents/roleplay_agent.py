@@ -50,13 +50,6 @@ class RoleplayAgent:
                 "Bạn đã dùng hết 20 lượt chat AI luyện nói miễn phí trong ngày. "
                 "Hãy nâng cấp Premium để đàm thoại không giới hạn!"
             )
-        suggested_replies = []
-        if reply and "[SUGGESTIONS]:" in reply:
-            _parts = reply.split("[SUGGESTIONS]:")
-            reply = _parts[0].strip()
-            if len(_parts) > 1:
-                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
-
         # 2. Load scenario (Redis cache → DB)
         scenario = await self._load_scenario(scenario_id)
         system_prompt_text = scenario.get("system_prompt", "You are a friendly English conversation partner.")
@@ -76,13 +69,6 @@ class RoleplayAgent:
             "[SUGGESTIONS]: Option 1 | Option 2 | Option 3 | Option 4\n"
             "where each option is a short, natural expression or phrase the learner could use to reply to your question."
         )
-        suggested_replies = []
-        if reply and "[SUGGESTIONS]:" in reply:
-            _parts = reply.split("[SUGGESTIONS]:")
-            reply = _parts[0].strip()
-            if len(_parts) > 1:
-                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
-
         # 4. Gọi Gemini chat
         msg_to_send = user_text or user_message
         reply = gemini_service.chat(
@@ -90,20 +76,14 @@ class RoleplayAgent:
             system_instruction=system_instruction,
             history=history
         )
+
+        # Tách các gợi ý trả lời mà Gemini trả về ở dòng cuối: [SUGGESTIONS]: a | b | c
         suggested_replies = []
         if reply and "[SUGGESTIONS]:" in reply:
             _parts = reply.split("[SUGGESTIONS]:")
             reply = _parts[0].strip()
             if len(_parts) > 1:
                 suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
-
-        suggested_replies = []
-        if reply and "[SUGGESTIONS]:" in reply:
-            _parts = reply.split("[SUGGESTIONS]:")
-            reply = _parts[0].strip()
-            if len(_parts) > 1:
-                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
-
         # 5. Tùy chọn: Check grammar (chỉ sau vài lượt đầu, không làm annoying)
         grammar_correction = None
         better_phrasing = None
@@ -114,13 +94,6 @@ class RoleplayAgent:
                 cefr_level=cefr_level,
                 context=f"{ai_persona} roleplay"
             )
-        suggested_replies = []
-        if reply and "[SUGGESTIONS]:" in reply:
-            _parts = reply.split("[SUGGESTIONS]:")
-            reply = _parts[0].strip()
-            if len(_parts) > 1:
-                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
-
         # 6. Tăng quota (chỉ Free user)
         if not is_premium:
             new_used = await redis_svc.increment_daily_chats(user_id)
@@ -158,12 +131,6 @@ class RoleplayAgent:
             (scenario_id,),
             fetch_one=True
         )
-        suggested_replies = []
-        if reply and "[SUGGESTIONS]:" in reply:
-            _parts = reply.split("[SUGGESTIONS]:")
-            reply = _parts[0].strip()
-            if len(_parts) > 1:
-                suggested_replies = [s.strip().strip('"').strip("'") for s in _parts[1].split("|") if s.strip()]
         if row:
             data = dict(row)
             await redis_svc.set_cached_scenario(scenario_id, data)
