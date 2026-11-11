@@ -147,10 +147,12 @@ public class AdminAiController {
         }
         questionCount = Math.min(50, Math.max(1, questionCount));
 
-        log.info("✨ [Admin AI Content] Sinh học liệu: type='{}', topic='{}', level='{}', questions={}",
-                type, topic, level, questionCount);
+        String instructions = boundedString(request, "instructions", "", 0, 1000);
 
-        Map<String, Object> content = geminiAiService.generateContent(type, topic, level, questionCount);
+        log.info("[Admin AI Content] Sinh học liệu: type='{}', topic='{}', level='{}', questions={}, hasInstructions={}",
+                type, topic, level, questionCount, !instructions.isEmpty());
+
+        Map<String, Object> content = geminiAiService.generateContent(type, topic, level, questionCount, instructions);
 
         return ResponseEntity.ok(ApiResponse.<Map<String, Object>>builder()
                 .status(HttpStatus.OK.value())

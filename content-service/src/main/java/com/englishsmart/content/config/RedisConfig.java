@@ -52,6 +52,8 @@ public class RedisConfig {
 
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(cacheConfig)
+                // Bản dịch không đổi theo thời gian → giữ lâu để không gọi lại Gemini
+                .withCacheConfiguration("translations", cacheConfig.entryTtl(Duration.ofDays(7)))
                 .build();
     }
 
