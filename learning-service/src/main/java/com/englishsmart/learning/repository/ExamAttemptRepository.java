@@ -25,4 +25,6 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> 
 
     List<ExamAttempt> findByUserIdAndExamId(Long userId, Long examId);
     List<ExamAttempt> findByUserIdAndStatusOrderBySubmittedAtDesc(Long userId, ExamAttemptStatus status);
+
+    long countByUserIdAndSubmittedAtGreaterThanEqual(Long userId, java.time.OffsetDateTime since);
 }

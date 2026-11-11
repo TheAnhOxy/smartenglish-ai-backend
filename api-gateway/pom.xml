@@ -38,6 +38,12 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!-- Redis (reactive): kiểm tra phiên đăng nhập đã bị thu hồi -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis-reactive</artifactId>
+        </dependency>
+
         <!-- Load Balancer — lb:// URI support -->
         <dependency>
             <groupId>org.springframework.cloud</groupId>

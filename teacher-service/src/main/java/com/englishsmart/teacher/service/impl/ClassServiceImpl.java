@@ -628,6 +628,12 @@ public class ClassServiceImpl implements ClassService {
 
     @Override
     @Transactional
+    // Học viên vào lớp bằng mã: sĩ số đổi nên phải xoá cache danh sách/chi tiết/thành viên (không biết trước classId)
+    @Caching(evict = {
+            @CacheEvict(value = "classes_list", allEntries = true),
+            @CacheEvict(value = "classes_detail", allEntries = true),
+            @CacheEvict(value = "class_members", allEntries = true)
+    })
     public ClassResponse joinClassByCode(Long studentId, ClassJoinRequest request) {
         String code = request.getJoinCode() != null ? request.getJoinCode().trim() : "";
         ClassEntity clazz = classRepository.findByJoinCode(code)
@@ -648,7 +654,8 @@ public class ClassServiceImpl implements ClassService {
             }
 
             // 3. Kiểm tra giới hạn gói học viên (Free vs Premium)
-            boolean isStudentPremium = Boolean.TRUE.equals(request.getIsPremium());
+            // Lấy trạng thái gói thật từ auth-service (cờ isPremium do ứng dụng gửi lên có thể sai hoặc bị sửa)
+            boolean isStudentPremium = authServiceClient.hasActivePremium(studentId);
             if (!isStudentPremium) {
                 long joinedClassesCount = classMemberRepository.countByUserId(studentId);
                 if (joinedClassesCount >= 3) {
@@ -744,10 +751,8 @@ public class ClassServiceImpl implements ClassService {
     }
 
     private String getCourseTitle(Long courseId) {
-        if (courseId == null) return null;
-        if (courseId == 1) return "Tiếng Anh Du Lịch Siêu Cấp";
-        if (courseId == 2) return "Tiếng Anh Thương Mại & Đàm Phán";
-        return "Khóa học #" + courseId;
+        // Tên khoá học thật được client gửi kèm khi gán; không đoán tên theo id
+        return courseId == null ? null : "Khóa học #" + courseId;
     }
 
     private void enrichMemberInfo(ClassMemberResponse response, Long userId) {
@@ -757,7 +762,8 @@ public class ClassServiceImpl implements ClassService {
             response.setUserEmail(info.email() != null && !info.email().isBlank() ? info.email() : null);
             response.setUserAvatar(info.avatarUrl());
         } else {
-            response.setUserName("Học viên #" + userId);
+            // Không tìm thấy tài khoản (đã bị xoá hoặc auth-service không phản hồi): ghi rõ, không bịa thông tin
+            response.setUserName("Tài khoản #" + userId + " (không tìm thấy)");
             response.setUserEmail(null);
             response.setUserAvatar(null);
         }
@@ -799,7 +805,7 @@ public class ClassServiceImpl implements ClassService {
                 res.setStudentName(info.fullName() != null && !info.fullName().isBlank() ? info.fullName() : "Học viên #" + sid);
                 res.setStudentEmail(info.email() != null && !info.email().isBlank() ? info.email() : null);
             } else {
-                res.setStudentName("Học viên #" + sid);
+                res.setStudentName("Tài khoản #" + sid + " (không tìm thấy)");
             }
         }
         return res;

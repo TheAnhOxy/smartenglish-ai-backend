@@ -4,6 +4,7 @@ import com.englishsmart.apigateway.security.GatewayErrorResponse;
 import com.englishsmart.apigateway.security.JwtClaims;
 import com.englishsmart.apigateway.security.JwtTokenValidator;
 import com.englishsmart.apigateway.security.RouteSecurityClassifier;
+import com.englishsmart.apigateway.security.SessionRevocationChecker;
 import com.englishsmart.apigateway.security.TokenValidationResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +29,7 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
     private final JwtTokenValidator tokenValidator;
     private final RouteSecurityClassifier classifier;
     private final GatewayErrorResponse errorResponse;
+    private final SessionRevocationChecker sessionRevocationChecker;
 
     // Headers that MUST NEVER be trusted from external clients
     private static final Set<String> UNTRUSTED_CLIENT_HEADERS = Set.of(
@@ -177,10 +179,21 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
             }
         }
 
-        // 11. Attach verified claims as trusted Gateway headers
-        attachGatewayClaims(requestBuilder, claims);
-
-        return chain.filter(exchange.mutate().request(requestBuilder.build()).build());
+        // 11. Phiên đã bị thu hồi (đăng xuất từ xa / tài khoản quản trị đăng nhập ở thiết bị khác)
+        return sessionRevocationChecker.isRevoked(claims.getSessionId()).flatMap(revoked -> {
+            if (revoked) {
+                log.warn("Rejected revoked session {} of user {} on {}", claims.getSessionId(), claims.getUserId(), path);
+                return errorResponse.writeErrorResponse(
+                        exchange,
+                        HttpStatus.UNAUTHORIZED,
+                        "SESSION_REVOKED",
+                        "Phiên đăng nhập đã kết thúc do tài khoản vừa đăng nhập trên thiết bị khác hoặc đã bị đăng xuất từ xa"
+                );
+            }
+            // 12. Attach verified claims as trusted Gateway headers
+            attachGatewayClaims(requestBuilder, claims);
+            return chain.filter(exchange.mutate().request(requestBuilder.build()).build());
+        });
     }
 
     private void stripUntrustedHeaders(ServerHttpRequest.Builder builder, HttpHeaders existingHeaders) {

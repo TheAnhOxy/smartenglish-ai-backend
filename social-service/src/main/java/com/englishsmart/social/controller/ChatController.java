@@ -286,7 +286,8 @@ public class ChatController {
         java.util.concurrent.ConcurrentHashMap<Long, TypingInfo> map = typingTracker.get(conversationId);
         List<Map<String, Object>> activeTypers = new ArrayList<>();
         if (map != null) {
-            java.time.Instant cutoff = java.time.Instant.now().minusSeconds(4);
+            // Giữ 6 giây để client hỏi định kỳ (1,5 giây) không bỏ lỡ
+            java.time.Instant cutoff = java.time.Instant.now().minusSeconds(6);
             map.entrySet().removeIf(e -> e.getValue().timestamp().isBefore(cutoff));
             for (TypingInfo info : map.values()) {
                 if (!info.userId().equals(actor.id())) {

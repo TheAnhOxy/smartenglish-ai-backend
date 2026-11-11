@@ -16,6 +16,8 @@ public interface SrsStateRepository extends JpaRepository<SrsState, Long> {
 
     Optional<SrsState> findByUserIdAndDeckCard(Long userId, DeckCard deckCard);
 
+    long countByUserIdAndLearnedAtGreaterThanEqual(Long userId, java.time.OffsetDateTime since);
+
     @Query("SELECT s FROM SrsState s JOIN FETCH s.deckCard c JOIN FETCH c.deck d " +
            "WHERE s.userId = :userId AND (:deckId IS NULL OR d.id = :deckId) " +
            "AND (s.dueDate IS NULL OR s.dueDate <= :today) " +

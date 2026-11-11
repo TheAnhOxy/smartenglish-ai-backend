@@ -31,64 +31,55 @@ public class AuthServiceClient {
     @Value("${app.internal.secret}")
     private String internalSecret;
 
-    // Simple cache to avoid redundant network calls for users
-    private final Map<Long, UserInfoDTO> userCache = new ConcurrentHashMap<>(Map.ofEntries(
-            Map.entry(1L, new UserInfoDTO(1L, "Admin SmartEnglish Pro", "admin@smartenglish.com", null)),
-            Map.entry(2L, new UserInfoDTO(2L, "Thầy John Smith", "teacher.john@smartenglish.com", null)),
-            Map.entry(8L, new UserInfoDTO(8L, "Vũ Đức Thắng", "thang.vu@smartenglish.com", null)),
-            Map.entry(29L, new UserInfoDTO(29L, "Cô Mai Phương", "teacher.mai@smartenglish.com", null)),
-            Map.entry(32L, new UserInfoDTO(32L, "Vũ Đình Trọng", "trong.vu@smartenglish.com", null)),
-            Map.entry(33L, new UserInfoDTO(33L, "Thầy Nguyễn Văn Hùng", "hung.nguyen@smartenglish.com", null)),
-            Map.entry(34L, new UserInfoDTO(34L, "Cô Trần Thị Mai", "mai.tran@smartenglish.com", null)),
-            Map.entry(35L, new UserInfoDTO(35L, "Thầy Lê Quốc Bảo", "bao.le@smartenglish.com", null)),
-            Map.entry(36L, new UserInfoDTO(36L, "Cô Phạm Thùy Linh", "linh.pham@smartenglish.com", null)),
-            Map.entry(37L, new UserInfoDTO(37L, "Thầy Hoàng Đức Minh", "minh.hoang@smartenglish.com", null)),
-            Map.entry(38L, new UserInfoDTO(38L, "Cô Vũ Thu Trang", "trang.vu@smartenglish.com", null)),
-            Map.entry(39L, new UserInfoDTO(39L, "Thầy Đỗ Anh Tuấn", "tuan.do@smartenglish.com", null)),
-            Map.entry(40L, new UserInfoDTO(40L, "Cô Ngô Quỳnh Chi", "chi.ngo@smartenglish.com", null)),
-            Map.entry(41L, new UserInfoDTO(41L, "Thầy Bùi Quang Huy", "huy.bui@smartenglish.com", null)),
-            Map.entry(42L, new UserInfoDTO(42L, "Cô Đặng Thanh Hà", "ha.dang@smartenglish.com", null)),
-            Map.entry(43L, new UserInfoDTO(43L, "Thầy Nguyễn Tuấn Anh", "anhn07929@gmail.com", null)),
-            Map.entry(44L, new UserInfoDTO(44L, "Thay Nguyen Van Binh", "binh.nguyen@smartenglish.com", null))
-    ));
+    /** Cache ngắn hạn thông tin người dùng lấy từ auth-service (tránh gọi lặp khi hiển thị danh sách lớp). */
+    private static final long CACHE_TTL_MS = 5 * 60 * 1000L;
+    private record CachedUser(UserInfoDTO info, long expiresAt) {}
+    private final Map<Long, CachedUser> userCache = new ConcurrentHashMap<>();
 
-    public record UserInfoDTO(Long id, String fullName, String email, String avatarUrl) {}
+    public record UserInfoDTO(Long id, String fullName, String email, String avatarUrl,
+                              String plan, java.time.OffsetDateTime planExpiresAt) {}
 
+    /**
+     * Học viên có gói Premium còn hiệu lực không — lấy từ auth-service, không tin cờ do ứng dụng gửi lên.
+     * Gói trọn đời không có ngày hết hạn; các gói còn lại phải còn hạn.
+     */
+    public boolean hasActivePremium(Long userId) {
+        UserInfoDTO info = getUserInfo(userId);
+        if (info == null || info.plan() == null) {
+            return false;
+        }
+        String plan = info.plan().toLowerCase();
+        if (plan.equals("lifetime")) {
+            return true;
+        }
+        if (!plan.startsWith("premium")) {
+            return false;
+        }
+        return info.planExpiresAt() != null && info.planExpiresAt().isAfter(java.time.OffsetDateTime.now());
+    }
+
+    /**
+     * Thông tin người dùng thật từ auth-service. Trả về null khi tài khoản không tồn tại hoặc không gọi được —
+     * không tự sinh tên/email giả (trước đây trả "Giảng viên #id" và danh sách người dùng gán cứng theo id).
+     */
     public UserInfoDTO getUserInfo(Long userId) {
         if (userId == null) {
             return null;
         }
-
-        UserInfoDTO cached = userCache.get(userId);
-        if (cached != null) {
-            return cached;
+        CachedUser cached = userCache.get(userId);
+        if (cached != null && cached.expiresAt() > System.currentTimeMillis()) {
+            return cached.info();
         }
 
-        String primaryUrl = authServiceUrl + "/admin/users/" + userId;
+        UserInfoDTO info = fetchFromUrl(authServiceUrl + "/admin/users/" + userId);
         String dockerUrl = "http://smartenglish-auth-service:8081/admin/users/" + userId;
-        String fallbackUrl = "http://localhost:8081/admin/users/" + userId;
-
-        UserInfoDTO info = fetchFromUrl(primaryUrl);
-        if (info == null) {
+        if (info == null && !authServiceUrl.contains("smartenglish-auth-service")) {
             info = fetchFromUrl(dockerUrl);
         }
-        if (info == null && !primaryUrl.startsWith("http://localhost")) {
-            info = fetchFromUrl(fallbackUrl);
-        }
-
         if (info != null) {
-            userCache.put(userId, info);
-            return info;
+            userCache.put(userId, new CachedUser(info, System.currentTimeMillis() + CACHE_TTL_MS));
         }
-
-        // Return a clean non-mock generic representation if auth-service is unreachable
-        return switch (userId.intValue()) {
-            case 1 -> new UserInfoDTO(1L, "Admin SmartEnglish Pro", "admin@smartenglish.com", null);
-            case 2 -> new UserInfoDTO(2L, "Thầy John Smith", "teacher.john@smartenglish.com", null);
-            case 29 -> new UserInfoDTO(29L, "Cô Mai Phương", "teacher.mai@smartenglish.com", null);
-            case 43 -> new UserInfoDTO(43L, "Thầy Nguyễn Tuấn Anh", "anhn07929@gmail.com", null);
-            default -> new UserInfoDTO(userId, "Giảng viên #" + userId, "user" + userId + "@smartenglish.edu.vn", null);
-        };
+        return info;
     }
 
     private UserInfoDTO fetchFromUrl(String url) {
@@ -115,7 +106,16 @@ public class AuthServiceClient {
                     }
                     String email = data.has("email") ? data.get("email").asText() : null;
                     String avatarUrl = data.has("avatarUrl") && !data.get("avatarUrl").isNull() ? data.get("avatarUrl").asText() : null;
-                    return new UserInfoDTO(id, fullName, email, avatarUrl);
+                    String plan = data.has("plan") && !data.get("plan").isNull() ? data.get("plan").asText() : null;
+                    java.time.OffsetDateTime planExpiresAt = null;
+                    if (data.has("planExpiresAt") && !data.get("planExpiresAt").isNull()) {
+                        try {
+                            planExpiresAt = java.time.OffsetDateTime.parse(data.get("planExpiresAt").asText());
+                        } catch (Exception ignored) {
+                            // định dạng lạ → coi như không có hạn dùng
+                        }
+                    }
+                    return new UserInfoDTO(id, fullName, email, avatarUrl, plan, planExpiresAt);
                 }
             }
         } catch (Exception e) {

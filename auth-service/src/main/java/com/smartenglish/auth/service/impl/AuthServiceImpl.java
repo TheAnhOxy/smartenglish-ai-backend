@@ -74,6 +74,7 @@ public class AuthServiceImpl implements AuthService {
     private final ObjectMapper objectMapper;
     private final ModelMapper modelMapper;
     private final com.smartenglish.auth.client.NotificationProducerClient notificationProducerClient;
+    private final com.smartenglish.auth.security.SessionRevocationStore sessionRevocationStore;
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
@@ -423,6 +424,15 @@ public class AuthServiceImpl implements AuthService {
         return buildAuthTokenResponse(user);
     }
 
+    private void revokeSessions(java.util.List<RefreshToken> sessions) {
+        if (sessions.isEmpty()) return;
+        OffsetDateTime now = OffsetDateTime.now();
+        sessions.forEach(s -> s.setRevokedAt(now));
+        refreshTokenRepository.saveAll(sessions);
+        sessionRevocationStore.markRevoked(sessions.stream().map(RefreshToken::getId).toList());
+        log.info("Đã đăng xuất {} phiên cũ của tài khoản quản trị {}", sessions.size(), sessions.get(0).getUser().getId());
+    }
+
     @Override
     @Transactional(readOnly = true)
     public UserProfileResponseDTO getCurrentUser(String authHeader) {
@@ -480,6 +490,7 @@ public class AuthServiceImpl implements AuthService {
             refreshTokenRepository.findByTokenHashAndRevokedAtIsNull(refreshToken).ifPresent(token -> {
                 token.setRevokedAt(OffsetDateTime.now());
                 refreshTokenRepository.save(token);
+                sessionRevocationStore.markRevoked(java.util.List.of(token.getId()));
             });
         }
     }
@@ -488,6 +499,12 @@ public class AuthServiceImpl implements AuthService {
 
     /** Mỗi lần đăng nhập tạo một phiên mới (một dòng refresh_tokens) kèm thông tin thiết bị của request. */
     private AuthTokenResponseDTO buildAuthTokenResponse(User user) {
+        // Tài khoản quản trị chỉ được đăng nhập trên một thiết bị: đăng nhập mới đẩy các phiên cũ ra ngay
+        java.util.List<RefreshToken> previousSessions = user.getRole() == UserRole.ADMIN
+                ? refreshTokenRepository.findByUser_IdAndRevokedAtIsNullAndExpiresAtAfterOrderByLastUsedAtDesc(user.getId(), OffsetDateTime.now())
+                : java.util.List.of();
+        revokeSessions(previousSessions);
+
         String refreshTokenStr = jwtProvider.generateRefreshToken(user);
         com.smartenglish.auth.security.RequestDeviceInfo device =
                 com.smartenglish.auth.security.RequestDeviceInfo.fromCurrentRequest();
