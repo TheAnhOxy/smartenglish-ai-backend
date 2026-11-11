@@ -127,10 +127,12 @@ public class AdminAiController {
     @PostMapping("/generate-content")
     @Operation(summary = "Sinh nội dung học liệu tự động (Reading, Quiz, TOEIC Part 5/6, Cloze)")
     public ResponseEntity<ApiResponse<Map<String, Object>>> generateContent(
-            @RequestHeader("Authorization") String authorization,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestHeader(value = "X-Gateway-User-Id", required = false) String gatewayUserId,
+            @RequestHeader(value = "X-Gateway-User-Role", required = false) String gatewayUserRole,
             @RequestBody Map<String, Object> request
     ) {
-        identityService.requireAdminOrTeacher(authorization);
+        identityService.requireAdminOrTeacher(authorization, gatewayUserId, gatewayUserRole);
         String type = boundedString(request, "type", "reading", 1, 32);
         String topic = boundedString(request, "topic", "General English", 1, 500);
         String level = boundedString(request, "level", "B2", 1, 16);
@@ -160,10 +162,12 @@ public class AdminAiController {
     @PostMapping("/generate-curriculum")
     @Operation(summary = "Sinh khung chương trình khóa học và các bài học leo tháp bằng AI")
     public ResponseEntity<ApiResponse<Map<String, Object>>> generateCurriculum(
-            @RequestHeader("Authorization") String authorization,
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestHeader(value = "X-Gateway-User-Id", required = false) String gatewayUserId,
+            @RequestHeader(value = "X-Gateway-User-Role", required = false) String gatewayUserRole,
             @RequestBody Map<String, Object> request
     ) {
-        identityService.requireAdminOrTeacher(authorization);
+        identityService.requireAdminOrTeacher(authorization, gatewayUserId, gatewayUserRole);
         String topic = boundedString(request, "topic", "General English", 1, 500);
         String level = boundedString(request, "level", "B1", 1, 16);
         String courseType = boundedString(request, "courseType", "STRUCTURED", 1, 32);

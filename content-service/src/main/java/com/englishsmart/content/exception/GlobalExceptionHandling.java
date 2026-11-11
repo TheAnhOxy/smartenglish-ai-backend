@@ -190,6 +190,19 @@ public class GlobalExceptionHandling {
         return errorResponse;
     }
 
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public org.springframework.http.ResponseEntity<ErrorResponse> handleResponseStatusException(
+            org.springframework.web.server.ResponseStatusException e, WebRequest request) {
+        ErrorResponse errorResponse = new ErrorResponse();
+        errorResponse.setTimestamp(new Date());
+        errorResponse.setPath(request.getDescription(false).replace("uri=", ""));
+        errorResponse.setStatus(e.getStatusCode().value());
+        errorResponse.setError(e.getStatusCode().toString());
+        errorResponse.setMessage(e.getReason() != null ? e.getReason() : e.getMessage());
+
+        return org.springframework.http.ResponseEntity.status(e.getStatusCode()).body(errorResponse);
+    }
+
     /**
      * Handle exception when internal server error
      *
