@@ -111,14 +111,7 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
                 if (pubResult.isValid()) {
                     attachGatewayClaims(requestBuilder, pubResult.getClaims());
                 } else {
-                    // Client provided an explicit invalid token to a public route
-                    log.warn("Invalid token provided to public route {}: {}", path, pubResult.getErrorMessage());
-                    return errorResponse.writeErrorResponse(
-                            exchange,
-                            HttpStatus.UNAUTHORIZED,
-                            pubResult.getErrorCode(),
-                            pubResult.getErrorMessage()
-                    );
+                    log.debug("Ignoring invalid/expired token on public route {}: {}", path, pubResult.getErrorMessage());
                 }
             }
             return chain.filter(exchange.mutate().request(requestBuilder.build()).build());
@@ -148,15 +141,24 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
 
         JwtClaims claims = validationResult.getClaims();
 
-        // 9. Route-level RBAC: Admin endpoints
+        // 9. Route-level RBAC: Admin & Teacher Web Portal endpoints
         if (classifier.isAdminEndpoint(request)) {
-            if (!"ADMIN".equalsIgnoreCase(claims.getRole())) {
+            String role = claims.getRole() != null ? claims.getRole().toUpperCase() : "";
+            if (role.startsWith("ROLE_")) {
+                role = role.substring(5);
+            }
+            boolean isRoleMutation = path.toLowerCase().contains("/roles")
+                    && !"GET".equalsIgnoreCase(request.getMethod() != null ? request.getMethod().name() : "GET");
+            boolean allowed = isRoleMutation
+                    ? ("ADMIN".equals(role) || "SUPER_ADMIN".equals(role))
+                    : ("ADMIN".equals(role) || "SUPER_ADMIN".equals(role) || "TEACHER".equals(role));
+            if (!allowed) {
                 log.warn("Access denied to admin endpoint {} for user {} with role {}", path, claims.getUserId(), claims.getRole());
                 return errorResponse.writeErrorResponse(
                         exchange,
                         HttpStatus.FORBIDDEN,
                         "FORBIDDEN_ADMIN_ONLY",
-                        "Tài khoản không có quyền truy cập khu vực quản trị viên (Admin)"
+                        "Tài khoản không có quyền truy cập chức năng quản trị này"
                 );
             }
         }

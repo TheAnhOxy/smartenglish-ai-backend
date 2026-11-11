@@ -31,22 +31,42 @@ public class RouteSecurityClassifier {
     // Public Auth paths (method: POST, unless otherwise specified)
     private static final List<String> PUBLIC_AUTH_POST_PATTERNS = List.of(
             "/**/auth/login",
+            "/**/auth/admin/login",
             "/**/auth/register",
+            "/**/auth/register-teacher",
+            "/**/auth/verify-otp",
+            "/**/auth/resend-otp",
+            "/**/auth/google",
             "/**/auth/refresh",
+            "/**/auth/logout",
             "/**/auth/forgot-password",
-            "/**/auth/reset-password"
+            "/**/auth/reset-password",
+            "/**/social/presence/offline"
     );
 
     private static final List<String> PUBLIC_AUTH_GET_PATTERNS = List.of(
             "/**/auth/verify-email",
-            "/**/auth/oauth2/**"
+            "/**/auth/oauth2/**",
+            "/**/auth/teacher-registration/status",
+            "/**/auth/roles",
+            "/**/auth/roles/**",
+            "/admin/roles",
+            "/admin/roles/permission-groups",
+            "/api/admin/roles",
+            "/api/v1/admin/roles"
     );
 
     // Public content patterns (only GET requests, and MUST NOT contain admin)
     private static final List<String> PUBLIC_CONTENT_GET_PATTERNS = List.of(
+            "/uploads/**",
             "/api/v1/content/**",
             "/content/**",
-            "/api/content/**"
+            "/api/content/**",
+            // Bộ thẻ hệ thống: khách vãng lai được xem và học thử
+            "/api/v1/learning/decks/system",
+            "/api/v1/learning/decks/system/*",
+            "/learning/decks/system",
+            "/learning/decks/system/*"
     );
 
     // Public payment polling patterns (GET)
@@ -147,7 +167,35 @@ public class RouteSecurityClassifier {
                 || path.contains("/admin/");
     }
 
+    // Các API lớp học mà HỌC VIÊN cũng được gọi (teacher-service tự kiểm tra thành viên lớp / quyền sở hữu)
+    private static final List<String> STUDENT_CLASS_POST_PATTERNS = List.of(
+            "/api/v1/teacher/classes/join",
+            "/api/v1/teacher/classes/assignments/*/submit"
+    );
+    private static final List<String> STUDENT_CLASS_GET_PATTERNS = List.of(
+            "/api/v1/teacher/classes/my-student-classes",
+            "/api/v1/teacher/classes/{id:\\d+}",
+            "/api/v1/teacher/classes/{id:\\d+}/members",
+            "/api/v1/teacher/classes/{id:\\d+}/assignments",
+            "/api/v1/teacher/classes/assignments/*/my-submission"
+    );
+
+    public boolean isStudentAccessibleClassEndpoint(ServerHttpRequest request) {
+        String path = request.getPath().value();
+        HttpMethod method = request.getMethod();
+        if (HttpMethod.POST.equals(method)) {
+            return STUDENT_CLASS_POST_PATTERNS.stream().anyMatch(p -> pathMatcher.match(p, path));
+        }
+        if (HttpMethod.GET.equals(method)) {
+            return STUDENT_CLASS_GET_PATTERNS.stream().anyMatch(p -> pathMatcher.match(p, path));
+        }
+        return false;
+    }
+
     public boolean isTeacherEndpoint(ServerHttpRequest request) {
+        if (isStudentAccessibleClassEndpoint(request)) {
+            return false;
+        }
         String path = request.getPath().value().toLowerCase();
         return path.startsWith("/teacher")
                 || path.startsWith("/api/teacher")

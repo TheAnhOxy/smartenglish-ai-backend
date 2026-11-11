@@ -116,7 +116,7 @@
 
         # 8b. Social WebSocket â€” dÃ¹ng URI trá»±c tiáº¿p vÃ¬ WS khÃ´ng qua lb chuáº©n
         - id: social-service-ws
-          uri: ${SOCIAL_SERVICE_WS_URL:ws://smartenglish-social-service:8088}
+          uri: ${SOCIAL_SERVICE_WS_URL:http://smartenglish-social-service:8088}
           predicates:
             - Path=/ws-chat/**, /ws-chat-raw/**
 
