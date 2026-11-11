@@ -46,9 +46,10 @@ USER appuser
 EXPOSE 8084
 
 # Health check — Gateway dùng để biết service đã sẵn sàng
-HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-    CMD curl -f http://localhost:8084/ || exit 1
+HEALTHCHECK --interval=20s --timeout=10s --start-period=30s --retries=5 \
+    CMD curl -fsS http://localhost:8084/health || exit 1
 
 # Entrypoint — không dùng reload trong production
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8084", \
-     "--workers", "2", "--log-level", "info", "--access-log"]
+# Số worker chỉnh qua UVICORN_WORKERS (mặc định 1 để tiết kiệm RAM trên EC2)
+ENV UVICORN_WORKERS=1
+CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port 8084 --workers ${UVICORN_WORKERS} --log-level info --access-log"]

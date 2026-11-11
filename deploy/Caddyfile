@@ -1,0 +1,19 @@
+# SmartEnglish reverse proxy
+# SITE_ADDRESS = DOMAIN trong .env (vd: api.example.com → HTTPS tự động Let's Encrypt)
+# Không có domain → ":80" (HTTP thuần qua IP public của EC2)
+{$SITE_ADDRESS}
+
+encode gzip
+
+# Không cho Internet truy cập actuator / endpoint nội bộ
+@blocked path /actuator* /*/actuator* /internal/* /*/internal/*
+respond @blocked 404
+
+request_body {
+	max_size 500MB # khớp spring.servlet.multipart của content-service (upload video)
+}
+
+reverse_proxy api-gateway:8080 {
+	health_uri /actuator/health
+	health_interval 30s
+}
