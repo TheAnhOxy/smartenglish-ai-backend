@@ -321,6 +321,10 @@ public class ReportServiceImpl implements ReportService {
             }
             // 3. Khóa tài khoản người dùng (BAN_USER): Ẩn nội dung + gọi auth-service set isActive=false + bắn thông báo/email
             else if ("BAN_USER".equalsIgnoreCase(action)) {
+                if (isReportedUserAdmin(report)) {
+                    log.warn("[ReportService] Chặn hành động BAN_USER: Tài khoản ID {} là Quản trị viên hệ thống!", report.getReportedUserId());
+                    throw new IllegalArgumentException("Không thể khóa tài khoản đối với Quản trị viên hệ thống (Admin Protection)!");
+                }
                 handleBanUser(report, req.getNote());
             }
         }
@@ -383,10 +387,32 @@ public class ReportServiceImpl implements ReportService {
         }
     }
 
+    private boolean isReportedUserAdmin(ViolationReport report) {
+        if (report == null) return false;
+        String handle = report.getReportedUserHandle();
+        String name = report.getReportedUserName();
+        if (handle != null && (handle.toLowerCase().contains("admin") || handle.toLowerCase().contains("quantrivien"))) {
+            return true;
+        }
+        if (name != null && name.toLowerCase().contains("quản trị viên")) {
+            return true;
+        }
+        if (report.getReportedUserId() != null) {
+            return authServiceClient.isUserAdmin(report.getReportedUserId());
+        }
+        return false;
+    }
+
     private void handleBanUser(ViolationReport report, String adminNote) {
         Long reportedUserId = report.getReportedUserId();
         if (reportedUserId == null) {
             log.warn("[ReportService] Không thể khóa tài khoản: reportedUserId là null (Report ID: {})", report.getId());
+            return;
+        }
+
+        // Admin Protection: Không bao giờ khóa tài khoản Quản trị viên
+        if (isReportedUserAdmin(report)) {
+            log.warn("[ReportService] Bỏ qua khóa tài khoản: Người dùng ID {} là Quản trị viên hệ thống!", reportedUserId);
             return;
         }
 
@@ -466,6 +492,11 @@ public class ReportServiceImpl implements ReportService {
         reportedUser.put("name", r.getReportedUserName() != null ? r.getReportedUserName() : "Người dùng");
         reportedUser.put("handle", r.getReportedUserHandle() != null ? r.getReportedUserHandle() : "@user");
         reportedUser.put("avatar", r.getReportedUserAvatar());
+        boolean isReportedAdmin = isReportedUserAdmin(r);
+        reportedUser.put("isAdmin", isReportedAdmin);
+        if (isReportedAdmin) {
+            reportedUser.put("role", "admin");
+        }
 
         Map<String, Object> reporter = new HashMap<>();
         reporter.put("id", r.getReporterId());
@@ -486,6 +517,19 @@ public class ReportServiceImpl implements ReportService {
         dto.setStatus(statusStr);
         dto.setStatusLabel(statusLabel);
         dto.setTimeAgo(formatTimeAgo(r.getCreatedAt()));
+
+        dto.setActionTaken(r.getActionTaken());
+        String actionTakenLabel = switch (r.getActionTaken() != null ? r.getActionTaken() : "") {
+            case "HIDE_CONTENT" -> "Ẩn nội dung vi phạm";
+            case "WARN_USER" -> "Gửi cảnh cáo";
+            case "BAN_USER" -> "Khóa tài khoản";
+            case "DISMISS" -> "Bỏ qua báo cáo";
+            default -> null;
+        };
+        dto.setActionTakenLabel(actionTakenLabel);
+        if (r.getResolutionNote() != null && !r.getResolutionNote().isBlank()) {
+            dto.setNote(r.getResolutionNote());
+        }
 
         return dto;
     }
