@@ -1,6 +1,8 @@
 package com.englishsmart.teacher.dto.request;
 
 import com.englishsmart.teacher.enums.AssignmentType;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -24,10 +26,18 @@ public class AssignmentCreateRequest {
 
     private Long referenceId;
 
+    private String referenceTitle;
+
+    private String attachmentUrl;
+
+    private String attachmentName;
+
     private String instructions;
 
     private OffsetDateTime dueDate;
 
+    @DecimalMin(value = "0.0", message = "Điểm đạt phải từ 0 đến 10")
+    @DecimalMax(value = "10.0", message = "Điểm đạt phải từ 0 đến 10")
     private BigDecimal passingScore;
 
     private Boolean isGraded;

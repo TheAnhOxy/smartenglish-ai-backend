@@ -27,10 +27,19 @@ public class Assignment {
     private Long teacherId; // Giáo viên trực tiếp giao bài
 
     @Enumerated(EnumType.STRING)
-    @Column(length = 20)
+    @Column(length = 30)
     private AssignmentType assignmentType; // Thể loại bài tập
 
     private Long referenceId; // ID tham chiếu bài tập bên service tương ứng
+
+    @Column(name = "reference_title", length = 255)
+    private String referenceTitle; // Tên bài học / học liệu hệ thống đính kèm
+
+    @Column(name = "attachment_url", columnDefinition = "TEXT")
+    private String attachmentUrl; // Đường dẫn file học liệu giáo viên tải lên
+
+    @Column(name = "attachment_name", length = 255)
+    private String attachmentName; // Tên file học liệu giáo viên tải lên
 
     @Column(length = 200)
     private String title; // Tiêu đề bài tập

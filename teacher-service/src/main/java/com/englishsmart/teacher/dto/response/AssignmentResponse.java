@@ -16,6 +16,9 @@ public class AssignmentResponse {
     private Long teacherId;
     private AssignmentType assignmentType;
     private Long referenceId;
+    private String referenceTitle;
+    private String attachmentUrl;
+    private String attachmentName;
     private String title;
     private String instructions;
     private OffsetDateTime dueDate;
@@ -23,4 +26,7 @@ public class AssignmentResponse {
     private Boolean isGraded;
     private long submissionCount;
     private long gradedCount;
+
+    // Bài nộp của chính học viên đang xem (null với giáo viên/admin hoặc khi chưa nộp)
+    private AssignmentSubmissionResponse mySubmission;
 }

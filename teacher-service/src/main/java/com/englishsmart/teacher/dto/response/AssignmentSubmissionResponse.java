@@ -22,6 +22,9 @@ public class AssignmentSubmissionResponse {
     private BigDecimal score;
     private OffsetDateTime submittedAt;
     private Boolean isLate;
+    private String submissionText;
+    private String attachmentUrl;
+    private String attachmentName;
     private String feedbackText;
     private Long gradedBy;
     private OffsetDateTime gradedAt;

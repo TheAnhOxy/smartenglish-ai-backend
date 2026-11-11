@@ -40,6 +40,15 @@ public class AssignmentSubmission {
 
     private Boolean isLate; // Cờ đánh dấu nộp trễ hạn
 
+    @Column(name = "submission_text", columnDefinition = "TEXT")
+    private String submissionText; // Nội dung bài làm học viên gửi lên
+
+    @Column(name = "attachment_url", columnDefinition = "TEXT")
+    private String attachmentUrl; // File bài làm học viên đính kèm
+
+    @Column(name = "attachment_name", length = 255)
+    private String attachmentName;
+
     @Column(columnDefinition = "TEXT")
     private String feedbackText; // Nhận xét thủ công từ giáo viên
 
