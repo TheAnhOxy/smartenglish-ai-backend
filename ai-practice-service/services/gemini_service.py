@@ -147,4 +147,25 @@ class GeminiService:
 
         return "Hello! I am Loxera AI, your 24/7 English companion. How can I help you improve your English today?"
 
+    def generate_json(self, prompt: str, system_instruction: str, max_output_tokens: int = 4096) -> Optional[dict]:
+        """Gọi Gemini ở chế độ trả JSON; thử lần lượt các model, trả None nếu tất cả lỗi hoặc JSON hỏng."""
+        gen_config = types.GenerateContentConfig(
+            temperature=0.2,
+            max_output_tokens=max_output_tokens,
+            response_mime_type="application/json",
+            system_instruction=system_instruction,
+        )
+        for model in config.GEMINI_MODELS:
+            try:
+                response = self.client.models.generate_content(
+                    model=model,
+                    contents=[types.Content(role="user", parts=[types.Part.from_text(text=prompt)])],
+                    config=gen_config,
+                )
+                if response and response.text:
+                    return json.loads(response.text)
+            except Exception as e:
+                logger.warning(f"Model '{model}' generate_json failed: {e}")
+        return None
+
 gemini_service = GeminiService()
