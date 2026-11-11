@@ -51,6 +51,7 @@ public class AdminRoleServiceImpl implements AdminRoleService {
 
     @Override
     @Transactional
+    @Cacheable(value = CACHE_SYSTEM_ROLES, key = "'all'")
     public List<RoleResponseDTO> getAllRoles() {
         List<SystemRole> list = roleRepository.findAllByOrderByIsSystemDescCreatedAtAsc();
         if (list.isEmpty()) {
@@ -81,11 +82,12 @@ public class AdminRoleServiceImpl implements AdminRoleService {
                 list = roleRepository.findAllByOrderByIsSystemDescCreatedAtAsc();
             }
         }
-        return list.stream().map(this::toResponseDTO).toList();
+        return new java.util.ArrayList<>(list.stream().map(this::toResponseDTO).toList());
     }
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = CACHE_SYSTEM_ROLE_DETAIL, key = "#id")
     public RoleResponseDTO getRoleById(String id) {
         SystemRole role = roleRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy vai trò với mã: " + id));
@@ -94,6 +96,10 @@ public class AdminRoleServiceImpl implements AdminRoleService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_SYSTEM_ROLES, allEntries = true),
+            @CacheEvict(value = CACHE_SYSTEM_ROLE_DETAIL, allEntries = true)
+    })
     public RoleResponseDTO createRole(RoleCreateRequestDTO request, Long actorId) {
         String name = request.getName().trim();
         String code = request.getCode() != null && !request.getCode().isBlank()
@@ -161,6 +167,10 @@ public class AdminRoleServiceImpl implements AdminRoleService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_SYSTEM_ROLES, allEntries = true),
+            @CacheEvict(value = CACHE_SYSTEM_ROLE_DETAIL, allEntries = true)
+    })
     public RoleResponseDTO updateRole(String id, RoleUpdateRequestDTO request, Long actorId) {
         SystemRole role = roleRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy vai trò với mã: " + id));
@@ -210,6 +220,10 @@ public class AdminRoleServiceImpl implements AdminRoleService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_SYSTEM_ROLES, allEntries = true),
+            @CacheEvict(value = CACHE_SYSTEM_ROLE_DETAIL, allEntries = true)
+    })
     public void deleteRole(String id, Long actorId) {
         SystemRole role = roleRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy vai trò với mã: " + id));
@@ -236,6 +250,10 @@ public class AdminRoleServiceImpl implements AdminRoleService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = CACHE_SYSTEM_ROLES, allEntries = true),
+            @CacheEvict(value = CACHE_SYSTEM_ROLE_DETAIL, allEntries = true)
+    })
     public RoleResponseDTO resetRoleDefaults(String id, Long actorId) {
         SystemRole role = roleRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy vai trò với mã: " + id));
