@@ -10,10 +10,12 @@ WORKDIR /app
 
 # Cache dependencies (chỉ chạy lại khi pom.xml đổi)
 COPY pom.xml .
-RUN --mount=type=cache,target=/root/.m2     mvn dependency:go-offline -B -q
+# Thư viện tải thẳng vào layer (không dùng cache mount): GitHub Actions chỉ giữ layer,
+# cache mount rỗng ở mỗi lần chạy nên bước package không tìm thấy thư viện.
+RUN mvn dependency:go-offline -B -q
 
 COPY src/ src/
-RUN --mount=type=cache,target=/root/.m2     mvn package -DskipTests -B -q
+RUN mvn package -DskipTests -B -q
 
 # Stage 2: Runtime (JRE Alpine)
 FROM eclipse-temurin:21-jre-alpine
