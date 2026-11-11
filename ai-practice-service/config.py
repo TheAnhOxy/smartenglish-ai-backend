@@ -14,7 +14,7 @@ class Config:
     JWT_SECRET: str = os.getenv("JWT_SECRET", "").strip()
     CORS_ALLOWED_ORIGINS: str = os.getenv(
         "CORS_ALLOWED_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:19006",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:19006,https://smartenglish-admin.vercel.app,https://smartenglish-teacher.vercel.app",
     )
     DB_HOST: str = os.getenv("DB_HOST", "").strip()
     DB_PORT: int = int(os.getenv("DB_PORT", "5432"))

@@ -24,8 +24,11 @@
               - "http://localhost:8080"
               - "http://localhost:8086"
               - "http://localhost:19006"
+              # Web quản lý đã deploy trên Vercel
+              - "https://smartenglish-admin.vercel.app"
+              - "https://smartenglish-teacher.vercel.app"
             allowedOriginPatterns:
-              - "*"
+              # Không dùng "*": allowCredentials=true nên chỉ cho phép các origin đã liệt kê
               - "http://localhost:*"
               - "http://127.0.0.1:*"
               - "http://10.0.2.2:*"
