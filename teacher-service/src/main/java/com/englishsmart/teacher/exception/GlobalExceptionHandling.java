@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -77,6 +78,19 @@ public class GlobalExceptionHandling {
             errorResponse.setMessage(message);
         }
 
+        return errorResponse;
+    }
+
+    // Body JSON sai định dạng / giá trị enum không hợp lệ → 400 thay vì 500
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ResponseStatus(BAD_REQUEST)
+    public ErrorResponse handleNotReadableException(HttpMessageNotReadableException e, WebRequest request) {
+        ErrorResponse errorResponse = new ErrorResponse();
+        errorResponse.setTimestamp(new Date());
+        errorResponse.setStatus(BAD_REQUEST.value());
+        errorResponse.setPath(request.getDescription(false).replace("uri=", ""));
+        errorResponse.setError("Invalid Payload");
+        errorResponse.setMessage("Dữ liệu gửi lên không hợp lệ (sai định dạng hoặc giá trị không được hỗ trợ)");
         return errorResponse;
     }
 

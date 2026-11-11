@@ -40,6 +40,10 @@ public class SystemRole {
     @Builder.Default
     private Boolean isSystem = false; // true nếu là vai trò mặc định của hệ thống
 
+    @Column(name = "data_scope", length = 50)
+    @Builder.Default
+    private String dataScope = "PUBLIC"; // ALL, SELF, CLASS, PUBLIC
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")
     @Builder.Default

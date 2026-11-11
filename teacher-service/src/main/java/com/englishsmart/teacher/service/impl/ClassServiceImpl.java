@@ -48,8 +48,10 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
@@ -66,6 +68,24 @@ public class ClassServiceImpl implements ClassService {
     private final TeacherQuotaClient teacherQuotaClient;
     private final NotificationProducerClient notificationProducerClient;
     private final AuthServiceClient authServiceClient;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    @jakarta.annotation.PostConstruct
+    public void migrateAssignmentSchema() {
+        if (jdbcTemplate == null) return;
+        try {
+            jdbcTemplate.execute("ALTER TABLE teacher.assignments DROP CONSTRAINT IF EXISTS assignments_assignment_type_check");
+            jdbcTemplate.execute("ALTER TABLE teacher.assignments ALTER COLUMN assignment_type TYPE VARCHAR(30)");
+            jdbcTemplate.execute("ALTER TABLE teacher.assignments ADD COLUMN IF NOT EXISTS reference_title VARCHAR(255)");
+            jdbcTemplate.execute("ALTER TABLE teacher.assignments ADD COLUMN IF NOT EXISTS attachment_url TEXT");
+            jdbcTemplate.execute("ALTER TABLE teacher.assignments ADD COLUMN IF NOT EXISTS attachment_name VARCHAR(255)");
+            log.info("Đã đồng bộ schema bảng teacher.assignments thành công");
+        } catch (Exception e) {
+            log.warn("Không thể chạy migrateAssignmentSchema: {}", e.getMessage());
+        }
+    }
 
     private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -89,9 +109,9 @@ public class ClassServiceImpl implements ClassService {
         return entities.stream().map(this::mapToClassResponse).collect(Collectors.toList());
     }
 
+    // Không cache: kiểm tra quyền nằm trong method, cache hit sẽ bỏ qua bước kiểm tra quyền
     @Override
     @Transactional(readOnly = true)
-    @Cacheable(value = "classes_detail", key = "#classId")
     public ClassResponse getClassById(Long classId, AuthenticatedUser user) {
         ClassEntity entity = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
@@ -248,9 +268,9 @@ public class ClassServiceImpl implements ClassService {
         log.info("Đã xóa thành công lớp học ID: {} bởi teacherId={}", classId, teacherId);
     }
 
+    // Không cache: có kiểm tra quyền + điểm TB/tiến độ thay đổi theo mỗi lần nộp/chấm bài
     @Override
     @Transactional(readOnly = true)
-    @Cacheable(value = "class_members", key = "#classId")
     public List<ClassMemberResponse> getClassMembers(Long classId, AuthenticatedUser user) {
         ClassEntity clazz = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
@@ -264,7 +284,39 @@ public class ClassServiceImpl implements ClassService {
         }
 
         List<ClassMember> members = classMemberRepository.findByClassIdOrderByJoinedAtDesc(classId);
-        return members.stream().map(this::mapToMemberResponse).collect(Collectors.toList());
+        long totalAssignments = assignmentRepository.countByClassId(classId);
+        Map<Long, List<AssignmentSubmission>> submissionsByStudent = assignmentSubmissionRepository.findByClassId(classId)
+                .stream()
+                .collect(Collectors.groupingBy(AssignmentSubmission::getStudentId));
+
+        return members.stream().map(member -> {
+            ClassMemberResponse response = mapToMemberResponse(member);
+            applyLearningStats(response, submissionsByStudent.getOrDefault(member.getUserId(), List.of()), totalAssignments);
+            return response;
+        }).collect(Collectors.toList());
+    }
+
+    private void applyLearningStats(ClassMemberResponse response, List<AssignmentSubmission> submissions, long totalAssignments) {
+        List<BigDecimal> gradedScores = submissions.stream()
+                .filter(s -> s.getStatus() == SubmissionStatus.GRADED && s.getScore() != null)
+                .map(AssignmentSubmission::getScore)
+                .toList();
+        response.setAvgScore(gradedScores.isEmpty()
+                ? null
+                : gradedScores.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+                        .divide(BigDecimal.valueOf(gradedScores.size()), 1, RoundingMode.HALF_UP));
+
+        long submittedCount = submissions.stream()
+                .filter(s -> s.getStatus() == SubmissionStatus.SUBMITTED || s.getStatus() == SubmissionStatus.GRADED)
+                .count();
+        response.setProgress(totalAssignments == 0 ? 0 : (int) Math.round(submittedCount * 100.0 / totalAssignments));
+
+        response.setLastSeen(submissions.stream()
+                .map(AssignmentSubmission::getSubmittedAt)
+                .filter(java.util.Objects::nonNull)
+                .max(OffsetDateTime::compareTo)
+                .map(OffsetDateTime::toString)
+                .orElse(null));
     }
 
     @Override
@@ -333,9 +385,9 @@ public class ClassServiceImpl implements ClassService {
         log.info("Đã xóa thành viên ID={} khỏi lớp ID={}", userId, classId);
     }
 
+    // Không cache: số bài nộp/đã chấm và bài nộp của học viên thay đổi liên tục, kèm kiểm tra quyền
     @Override
     @Transactional(readOnly = true)
-    @Cacheable(value = "class_assignments", key = "#classId")
     public List<AssignmentResponse> getClassAssignments(Long classId, AuthenticatedUser user) {
         ClassEntity clazz = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với ID: " + classId));
@@ -349,7 +401,21 @@ public class ClassServiceImpl implements ClassService {
         }
 
         List<Assignment> assignments = assignmentRepository.findByClassIdOrderByIdDesc(classId);
-        return assignments.stream().map(this::mapToAssignmentResponse).collect(Collectors.toList());
+        List<AssignmentResponse> responses = assignments.stream().map(this::mapToAssignmentResponse).collect(Collectors.toList());
+
+        if (!isAdmin && !isTeacherOwner) {
+            Map<Long, AssignmentSubmission> mine = assignmentSubmissionRepository
+                    .findByClassIdAndStudentId(classId, user.id())
+                    .stream()
+                    .collect(Collectors.toMap(s -> s.getAssignment().getId(), s -> s, (a, b) -> a));
+            responses.forEach(r -> {
+                AssignmentSubmission s = mine.get(r.getId());
+                if (s != null) {
+                    r.setMySubmission(toSubmissionResponse(s, false));
+                }
+            });
+        }
+        return responses;
     }
 
     @Override
@@ -360,11 +426,20 @@ public class ClassServiceImpl implements ClassService {
             @CacheEvict(value = "class_assignments", key = "#classId")
     })
     public AssignmentResponse createAssignment(Long classId, Long teacherId, boolean isAdmin, AssignmentCreateRequest request) {
-        ClassEntity clazz = getAndVerifyClassOwner(classId, teacherId, isAdmin);
+        // Chỉ giáo viên phụ trách lớp được giao bài; quản trị viên không giao bài thay giáo viên
+        ClassEntity clazz = getAndVerifyClassOwner(classId, teacherId, false);
+
+        if (request.getDueDate() != null && request.getDueDate().isBefore(OffsetDateTime.now())) {
+            throw new InvalidDataException("Hạn nộp bài phải ở thời điểm trong tương lai!");
+        }
 
         Assignment assignment = modelMapper.map(request, Assignment.class);
         assignment.setClazz(clazz);
         assignment.setTeacherId(clazz.getTeacherId() != null ? clazz.getTeacherId() : teacherId);
+        assignment.setReferenceId(request.getReferenceId());
+        assignment.setReferenceTitle(request.getReferenceTitle());
+        assignment.setAttachmentUrl(request.getAttachmentUrl());
+        assignment.setAttachmentName(request.getAttachmentName());
         if (assignment.getPassingScore() == null) {
             assignment.setPassingScore(BigDecimal.valueOf(5.0));
         }
@@ -377,6 +452,7 @@ public class ClassServiceImpl implements ClassService {
 
         // Phát sự kiện Bài tập mới tới tất cả học viên trong lớp qua notification-service (Async)
         try {
+            String teacherName = getTeacherName(saved.getTeacherId());
             List<ClassMember> members = classMemberRepository.findByClassIdOrderByJoinedAtDesc(classId);
             for (ClassMember m : members) {
                 if (m.getRole() == ClassMemberRole.STUDENT && m.getUserId() != null) {
@@ -384,7 +460,7 @@ public class ClassServiceImpl implements ClassService {
                             m.getUserId(),
                             saved.getTitle(),
                             clazz.getName(),
-                            "Giáo viên",
+                            teacherName,
                             saved.getDueDate()
                     );
                 }
@@ -425,20 +501,24 @@ public class ClassServiceImpl implements ClassService {
             throw new InvalidDataException("Bài làm đã được chấm điểm, không thể nộp lại!");
         }
 
+        boolean hasText = request.getSubmissionText() != null && !request.getSubmissionText().isBlank();
+        boolean hasFile = request.getAttachmentUrl() != null && !request.getAttachmentUrl().isBlank();
+        if (!hasText && !hasFile && request.getReferenceResultId() == null && request.getScore() == null) {
+            throw new InvalidDataException("Bài nộp đang trống, vui lòng nhập nội dung hoặc đính kèm file bài làm!");
+        }
+        if (hasFile && !request.getAttachmentUrl().trim().toLowerCase(Locale.ROOT).startsWith("http")) {
+            throw new InvalidDataException("Đường dẫn file bài làm không hợp lệ!");
+        }
+
         submission.setReferenceResultId(request.getReferenceResultId());
         submission.setSubmittedAt(now);
         submission.setIsLate(false);
-        if (request.getSubmissionText() != null && !request.getSubmissionText().isBlank()) {
-            submission.setFeedbackText(request.getSubmissionText());
-        }
-
-        if (request.getScore() != null) {
-            submission.setScore(request.getScore());
-            submission.setStatus(SubmissionStatus.GRADED);
-            submission.setGradedAt(now);
-        } else {
-            submission.setStatus(SubmissionStatus.SUBMITTED);
-        }
+        submission.setSubmissionText(hasText ? request.getSubmissionText().trim() : null);
+        submission.setAttachmentUrl(hasFile ? request.getAttachmentUrl().trim() : null);
+        submission.setAttachmentName(hasFile ? request.getAttachmentName() : null);
+        // Điểm client gửi (quiz tự chấm) chỉ để giáo viên tham khảo; học viên không được tự đặt trạng thái GRADED
+        submission.setScore(request.getScore());
+        submission.setStatus(SubmissionStatus.SUBMITTED);
 
         AssignmentSubmission saved = assignmentSubmissionRepository.save(submission);
         log.info("Học viên ID={} nộp bài tập ID={} thành công (score={})", studentId, assignmentId, saved.getScore());
@@ -489,7 +569,7 @@ public class ClassServiceImpl implements ClassService {
             notificationProducerClient.sendTeacherFeedback(
                     saved.getStudentId(),
                     submission.getAssignment() != null ? submission.getAssignment().getTitle() : "Bài tập",
-                    "Giáo viên",
+                    getTeacherName(teacherId),
                     saved.getScore(),
                     saved.getFeedbackText()
             );
@@ -643,6 +723,10 @@ public class ClassServiceImpl implements ClassService {
         if (assignment.getClazz() != null) {
             response.setClassId(assignment.getClazz().getId());
         }
+        response.setReferenceId(assignment.getReferenceId());
+        response.setReferenceTitle(assignment.getReferenceTitle());
+        response.setAttachmentUrl(assignment.getAttachmentUrl());
+        response.setAttachmentName(assignment.getAttachmentName());
         response.setSubmissionCount(assignmentSubmissionRepository.countByAssignmentId(assignment.getId()));
         response.setGradedCount(assignmentSubmissionRepository.countByAssignmentIdAndStatus(assignment.getId(), SubmissionStatus.GRADED));
         return response;
@@ -670,16 +754,13 @@ public class ClassServiceImpl implements ClassService {
         AuthServiceClient.UserInfoDTO info = authServiceClient.getUserInfo(userId);
         if (info != null) {
             response.setUserName(info.fullName() != null && !info.fullName().isBlank() ? info.fullName() : "Học viên #" + userId);
-            response.setUserEmail(info.email() != null && !info.email().isBlank() ? info.email() : "student" + userId + "@smartenglish.edu.vn");
+            response.setUserEmail(info.email() != null && !info.email().isBlank() ? info.email() : null);
             response.setUserAvatar(info.avatarUrl());
         } else {
             response.setUserName("Học viên #" + userId);
-            response.setUserEmail("student" + userId + "@smartenglish.edu.vn");
+            response.setUserEmail(null);
             response.setUserAvatar(null);
         }
-        response.setAvgScore(BigDecimal.valueOf(8.0));
-        response.setProgress(70);
-        response.setLastSeen("Gần đây");
     }
 
     private String generateUniqueJoinCode() {
@@ -701,6 +782,10 @@ public class ClassServiceImpl implements ClassService {
     }
 
     private AssignmentSubmissionResponse mapToSubmissionResponse(AssignmentSubmission s) {
+        return toSubmissionResponse(s, true);
+    }
+
+    private AssignmentSubmissionResponse toSubmissionResponse(AssignmentSubmission s, boolean withStudentInfo) {
         AssignmentSubmissionResponse res = modelMapper.map(s, AssignmentSubmissionResponse.class);
         if (s.getAssignment() != null) {
             res.setAssignmentId(s.getAssignment().getId());
@@ -708,14 +793,13 @@ public class ClassServiceImpl implements ClassService {
         }
 
         Long sid = s.getStudentId();
-        if (sid != null) {
+        if (withStudentInfo && sid != null) {
             AuthServiceClient.UserInfoDTO info = authServiceClient.getUserInfo(sid);
             if (info != null) {
                 res.setStudentName(info.fullName() != null && !info.fullName().isBlank() ? info.fullName() : "Học viên #" + sid);
-                res.setStudentEmail(info.email() != null && !info.email().isBlank() ? info.email() : "student" + sid + "@smartenglish.edu.vn");
+                res.setStudentEmail(info.email() != null && !info.email().isBlank() ? info.email() : null);
             } else {
                 res.setStudentName("Học viên #" + sid);
-                res.setStudentEmail("student" + sid + "@smartenglish.edu.vn");
             }
         }
         return res;

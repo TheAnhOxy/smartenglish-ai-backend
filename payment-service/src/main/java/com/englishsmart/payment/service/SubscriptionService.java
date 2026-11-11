@@ -36,6 +36,12 @@ public interface SubscriptionService {
 
     SubscriptionStatusResponseDTO subscribePlan(Long userId, SubscribeRequestDTO request);
 
+    /** Đăng ký gói theo vai trò thật của người mua (TEACHER chỉ mua gói giáo viên, STUDENT chỉ mua gói học viên). */
+    SubscriptionStatusResponseDTO subscribePlan(Long userId, String userRole, SubscribeRequestDTO request);
+
+    /** Hủy gói đang dùng ngay lập tức và gửi yêu cầu hoàn tiền đơn đã thanh toán gần nhất (admin duyệt thủ công). */
+    SubscriptionStatusResponseDTO cancelAndRequestRefund(Long userId, String reason, String bankName, String accountNumber, String accountHolderName);
+
     SubscriptionStatusResponseDTO getSubscriptionStatus(Long userId);
 
     SubscriptionStatusResponseDTO cancelRenewal(Long userId);

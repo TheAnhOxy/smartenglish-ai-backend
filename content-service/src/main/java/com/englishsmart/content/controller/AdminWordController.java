@@ -2,6 +2,8 @@ package com.englishsmart.content.controller;
 
 import com.englishsmart.content.dto.request.WordRequestDTO;
 import com.englishsmart.content.dto.response.*;
+import com.englishsmart.content.security.rbac.DataScope;
+import com.englishsmart.content.security.rbac.RequirePermission;
 import com.englishsmart.content.service.GeminiAiService;
 import com.englishsmart.content.service.WordService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,6 +29,7 @@ public class AdminWordController {
     private final GeminiAiService geminiAiService;
 
     @GetMapping
+    @RequirePermission(value = "vocab:read_public", scope = DataScope.PUBLIC)
     @Operation(summary = "Lấy danh sách từ vựng có phân trang, tìm kiếm, lọc và sắp xếp")
     public ResponseEntity<ApiResponse<PageResponseDTO<WordResponseDTO>>> getWords(
             @RequestParam(value = "search", required = false, defaultValue = "") String search,
@@ -90,6 +93,7 @@ public class AdminWordController {
     }
 
     @PostMapping
+    @RequirePermission(value = "vocab:manage", scope = DataScope.ALL)
     @Operation(summary = "Thêm từ vựng mới")
     public ResponseEntity<ApiResponse<WordResponseDTO>> createWord(@jakarta.validation.Valid @RequestBody WordRequestDTO request) {
         WordResponseDTO created = wordService.createWord(request);
@@ -101,6 +105,7 @@ public class AdminWordController {
     }
 
     @PutMapping("/{id}")
+    @RequirePermission(value = "vocab:manage", scope = DataScope.ALL)
     @Operation(summary = "Cập nhật thông tin từ vựng theo ID")
     public ResponseEntity<ApiResponse<WordResponseDTO>> updateWord(
             @PathVariable("id") Long id,
@@ -115,6 +120,7 @@ public class AdminWordController {
     }
 
     @PostMapping("/import")
+    @RequirePermission(value = "vocab:manage", scope = DataScope.ALL)
     @Operation(summary = "Import danh sách từ vựng hàng loạt")
     public ResponseEntity<ApiResponse<List<WordResponseDTO>>> importWords(@RequestBody List<WordRequestDTO> requests) {
         List<WordResponseDTO> imported = wordService.importWords(requests);
@@ -161,6 +167,7 @@ public class AdminWordController {
     }
 
     @PostMapping("/auto-import")
+    @RequirePermission(value = "vocab:manage", scope = DataScope.ALL)
     @Operation(summary = "Tra cứu và nạp ngay từ vựng vào CSDL")
     public ResponseEntity<ApiResponse<WordResponseDTO>> autoImport(@RequestParam("word") String word) {
         WordResponseDTO created = wordService.autoLookupAndSave(word);
@@ -172,6 +179,7 @@ public class AdminWordController {
     }
 
     @DeleteMapping("/{id}")
+    @RequirePermission(value = "vocab:manage", scope = DataScope.ALL)
     @Operation(summary = "Xóa mềm từ vựng (chuyển vào thùng rác)")
     public ResponseEntity<ApiResponse<Void>> deleteWord(@PathVariable("id") Long id) {
         wordService.deleteWord(id);
@@ -182,6 +190,7 @@ public class AdminWordController {
     }
 
     @PatchMapping("/{id}/restore")
+    @RequirePermission(value = "vocab:manage", scope = DataScope.ALL)
     @Operation(summary = "Khôi phục từ vựng từ thùng rác")
     public ResponseEntity<ApiResponse<WordResponseDTO>> restoreWord(@PathVariable("id") Long id) {
         WordResponseDTO restored = wordService.restoreWord(id);
@@ -193,6 +202,7 @@ public class AdminWordController {
     }
 
     @DeleteMapping("/{id}/permanent")
+    @RequirePermission(value = "vocab:manage", scope = DataScope.ALL)
     @Operation(summary = "Xóa vĩnh viễn từ vựng khỏi CSDL")
     public ResponseEntity<ApiResponse<Void>> permanentDeleteWord(@PathVariable("id") Long id) {
         wordService.permanentDeleteWord(id);

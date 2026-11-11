@@ -72,6 +72,60 @@ public class AuthServiceClient {
     }
 
     /**
+     * Lấy vai trò của người dùng từ auth-service để kiểm tra Admin Protection
+     */
+    public String getUserRole(Long userId) {
+        if (userId == null) {
+            return null;
+        }
+
+        String primaryUrl = authServiceUrl + "/admin/users/" + userId;
+        String fallbackUrl = "http://localhost:8081/admin/users/" + userId;
+
+        String role = fetchUserRoleFromUrl(primaryUrl);
+        if (role == null && !primaryUrl.startsWith("http://localhost")) {
+            role = fetchUserRoleFromUrl(fallbackUrl);
+        }
+        return role;
+    }
+
+    private String fetchUserRoleFromUrl(String url) {
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(4))
+                    .header("Content-Type", "application/json")
+                    .header("X-Internal-Service", internalSecret)
+                    .GET()
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                JsonNode root = objectMapper.readTree(response.body());
+                JsonNode dataNode = root.path("data");
+                if (!dataNode.isMissingNode() && dataNode.has("role")) {
+                    return dataNode.get("role").asText();
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[AuthServiceClient] Không thể lấy vai trò người dùng từ URL {}: {}", url, e.getMessage());
+        }
+        return null;
+    }
+
+    /**
+     * Kiểm tra người dùng có phải là Quản trị viên (ADMIN) hay không
+     */
+    public boolean isUserAdmin(Long userId) {
+        String role = getUserRole(userId);
+        return role != null && (
+                role.equalsIgnoreCase("admin") ||
+                role.equalsIgnoreCase("role_admin") ||
+                role.equalsIgnoreCase("super_admin")
+        );
+    }
+
+    /**
      * Khóa tài khoản người dùng tại auth-service (set isActive = false trong PostgreSQL).
      */
     public boolean lockUser(Long userId) {

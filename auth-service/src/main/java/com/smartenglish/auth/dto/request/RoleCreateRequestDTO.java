@@ -23,5 +23,7 @@ public class RoleCreateRequestDTO {
 
     private String cloneFromRole; // 'teacher', 'student', 'admin', hoặc id của role khác
 
+    private String dataScope;
+
     private Map<String, Boolean> permissions;
 }

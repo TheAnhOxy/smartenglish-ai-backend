@@ -212,7 +212,7 @@ public class NotificationController {
                 ("AUTH_OTP".equalsIgnoreCase(request.getTemplateType()) || "PASSWORD_RESET".equalsIgnoreCase(request.getTemplateType()));
 
         if (!isOtpAuth) {
-            jwtIdentityService.requireUserOrInternalService(authorization, internalKey, "ADMIN", "SYSTEM");
+            jwtIdentityService.requireUserOrInternalService(authorization, internalKey, "ADMIN", "TEACHER", "SYSTEM");
         }
 
         if (request.getTo() == null || !request.getTo().contains("@")) {
@@ -301,23 +301,11 @@ public class NotificationController {
             @RequestParam(value = "userId", required = false) Long queryUserId
     ) {
         String token = (authorization != null && !authorization.isBlank()) ? authorization : tokenParam;
-        Long targetUserId = null;
 
-        if (token != null && !token.isBlank()) {
-            java.util.Optional<AuthenticatedUser> userOpt = jwtIdentityService.resolveUser(token);
-            if (userOpt.isPresent()) {
-                targetUserId = userOpt.get().id();
-            }
-        }
-
-        if (targetUserId == null && queryUserId != null) {
-            targetUserId = queryUserId;
-        }
-
-        if (targetUserId == null) {
-            AuthenticatedUser currentUser = jwtIdentityService.requireUser(token);
-            targetUserId = currentUser.id();
-        }
+        // Bắt buộc token hợp lệ; danh tính lấy từ JWT. Không tin userId trên query
+        // (trước đây chỉ cần ?userId= là nghe được thông báo của người khác).
+        AuthenticatedUser currentUser = jwtIdentityService.requireUser(token);
+        Long targetUserId = resolveTargetUserId(currentUser, queryUserId);
 
         return sseRegistry.register(targetUserId);
     }

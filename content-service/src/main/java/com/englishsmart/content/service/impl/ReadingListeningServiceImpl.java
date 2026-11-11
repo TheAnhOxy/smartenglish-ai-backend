@@ -6,11 +6,13 @@ import com.englishsmart.content.dto.response.ListeningLessonResponseDTO;
 import com.englishsmart.content.dto.response.ReadingPassageResponseDTO;
 import com.englishsmart.content.entity.Lesson;
 import com.englishsmart.content.entity.ListeningLesson;
+import com.englishsmart.content.entity.ReadingPassage;
 import com.englishsmart.content.enums.LessonType;
 import com.englishsmart.content.exception.ResourceNotFoundException;
 import com.englishsmart.content.repository.CourseRepository;
 import com.englishsmart.content.repository.LessonRepository;
 import com.englishsmart.content.repository.ListeningLessonRepository;
+import com.englishsmart.content.repository.ReadingPassageRepository;
 import com.englishsmart.content.service.ReadingListeningService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +20,7 @@ import org.modelmapper.ModelMapper;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,28 +37,38 @@ public class ReadingListeningServiceImpl implements ReadingListeningService {
     private final LessonRepository lessonRepository;
     private final CourseRepository courseRepository;
     private final ListeningLessonRepository listeningLessonRepository;
+    private final ReadingPassageRepository readingPassageRepository;
     private final ModelMapper modelMapper;
 
+    private static final String PUBLISHED = "published";
+
+    /*
+     * Học viên đọc từ kho bài đọc mà admin/giáo viên quản lý (content.reading_passages).
+     * Trước đây đọc từ content.lessons (loại READING) nên bài đọc tạo trong admin không bao giờ tới học viên,
+     * và bài tập giao kèm id bài đọc mở nhầm sang bài giảng trùng id. Không cache vì admin service không evict.
+     */
     @Override
     @Transactional(readOnly = true)
-    @Cacheable(value = "reading_list", key = "{#cefrLevel, #topicId}")
     public List<ReadingPassageResponseDTO> getReadingPassages(String cefrLevel, Long topicId) {
-        List<Lesson> lessons = lessonRepository.findByLessonType(LessonType.READING);
-        List<ReadingPassageResponseDTO> result = new ArrayList<>();
-
-        for (Lesson lesson : lessons) {
-            result.add(mapToReadingPassageDTO(lesson));
-        }
-        return result;
+        String cefr = (cefrLevel != null && !cefrLevel.isBlank()) ? cefrLevel.trim().toUpperCase() : null;
+        return readingPassageRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
+                .filter(this::isVisibleToLearners)
+                .filter(p -> cefr == null || cefr.equalsIgnoreCase(p.getCefrLevel()))
+                .map(p -> modelMapper.map(p, ReadingPassageResponseDTO.class))
+                .toList();
     }
 
     @Override
     @Transactional(readOnly = true)
-    @Cacheable(value = "reading_detail", key = "#id")
     public ReadingPassageResponseDTO getReadingPassageDetail(Long id) {
-        return lessonRepository.findById(id)
-                .map(this::mapToReadingPassageDTO)
+        return readingPassageRepository.findById(id)
+                .filter(this::isVisibleToLearners)
+                .map(p -> modelMapper.map(p, ReadingPassageResponseDTO.class))
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài đọc với ID: " + id));
+    }
+
+    private boolean isVisibleToLearners(ReadingPassage passage) {
+        return passage.getDeletedAt() == null && PUBLISHED.equalsIgnoreCase(passage.getStatus());
     }
 
     @Override

@@ -147,6 +147,12 @@ public class AdminUserServiceImpl implements AdminUserService {
             avatarUrl = "https://ui-avatars.com/api/?name=" + encodedName + "&background=0D8ABC&color=fff";
         }
 
+        // Admin Creation Protection: Tuyệt đối không cho phép tạo tài khoản Admin qua giao diện/API
+        if (request.getRole() == UserRole.ADMIN) {
+            log.warn("Blocked attempt to create Admin user via Admin API: email={}", cleanEmail);
+            throw new InvalidDataException("Tài khoản Quản trị viên (Admin) chỉ được phép khởi tạo bởi Ban Kỹ thuật / Developer qua quy trình bảo mật hạ tầng!");
+        }
+
         // Role & Plan defaults
         UserRole userRole = request.getRole() != null ? request.getRole() : UserRole.STUDENT;
         SubscriptionPlan userPlan = request.getPlan() != null ? request.getPlan() : SubscriptionPlan.FREE;
@@ -225,6 +231,17 @@ public class AdminUserServiceImpl implements AdminUserService {
         if (request.getCefrLevel() != null) request.setCefrLevel(request.getCefrLevel().trim());
         if (request.getTargetGoal() != null) request.setTargetGoal(request.getTargetGoal().trim());
 
+        // Admin Protection: Không cho phép vô hiệu hóa tài khoản Quản trị viên
+        if (user.getRole() == UserRole.ADMIN && Boolean.FALSE.equals(request.getIsActive())) {
+            throw new InvalidDataException("Không thể vô hiệu hóa tài khoản Quản trị viên hệ thống (Admin Protection)!");
+        }
+
+        // Admin Elevation Protection: Không cho phép tự ý nâng cấp người dùng lên Quản trị viên qua giao diện
+        if (user.getRole() != UserRole.ADMIN && request.getRole() == UserRole.ADMIN) {
+            log.warn("Blocked attempt to elevate user ID {} to ADMIN via Admin API", id);
+            throw new InvalidDataException("Không thể tự ý nâng cấp vai trò Quản trị viên qua giao diện. Vui lòng liên hệ Ban Kỹ thuật!");
+        }
+
         // Map non-null fields from request into existing user entity via ModelMapper
         modelMapper.map(request, user);
 
@@ -243,6 +260,12 @@ public class AdminUserServiceImpl implements AdminUserService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với ID: " + id));
 
+        // Admin Protection: Tuyệt đối không cho phép khóa tài khoản Quản trị viên
+        if (lock && user.getRole() == UserRole.ADMIN) {
+            log.warn("Blocked attempt to lock Admin account ID: {}", id);
+            throw new InvalidDataException("Không thể khóa tài khoản có vai trò Quản trị viên (Admin Protection)!");
+        }
+
         user.setIsActive(!lock);
         User updated = userRepository.save(user);
         log.info("Admin {} user ID: {}", lock ? "locked" : "unlocked", id);
@@ -258,6 +281,13 @@ public class AdminUserServiceImpl implements AdminUserService {
     public void deleteUser(Long id) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với ID: " + id));
+
+        // Admin Protection: Tuyệt đối không cho phép xóa tài khoản Quản trị viên
+        if (user.getRole() == UserRole.ADMIN) {
+            log.warn("Blocked attempt to delete Admin account ID: {}", id);
+            throw new InvalidDataException("Không thể xóa tài khoản có vai trò Quản trị viên (Admin Protection)!");
+        }
+
         userRepository.delete(user);
         log.info("Admin deleted user ID: {}", id);
     }

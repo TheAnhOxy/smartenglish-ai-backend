@@ -237,11 +237,30 @@ public class SubscriptionPlanController {
         if (request.getPlanId() != null && request.getPlanId() <= 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Gói Starter được tự động áp dụng khi gói trả phí hết hạn, không hỗ trợ mua hoặc chuyển thủ công");
         }
-        SubscriptionStatusResponseDTO response = subscriptionService.subscribePlan(actor.id(), request);
+        SubscriptionStatusResponseDTO response = subscriptionService.subscribePlan(actor.id(), actor.role(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.builder()
                 .status(HttpStatus.CREATED.value())
                 .message("Đăng ký gói Premium thành công")
                 .data(response)
+                .build());
+    }
+
+    @Operation(summary = "Hủy gói đang dùng và yêu cầu hoàn tiền", description = "Hủy ngay, gửi email xác nhận; admin duyệt hoàn tiền thủ công")
+    @PostMapping({"/payment/subscriptions/cancel-and-refund", "/subscriptions/cancel-and-refund"})
+    public ResponseEntity<ApiResponse> cancelAndRequestRefund(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody(required = false) Map<String, Object> body
+    ) {
+        AuthenticatedUser actor = identityService.requireUser(authorization);
+        java.util.function.Function<String, String> field = key ->
+                body != null && body.get(key) != null ? body.get(key).toString() : null;
+        SubscriptionStatusResponseDTO status = subscriptionService.cancelAndRequestRefund(
+                actor.id(), field.apply("reason"), field.apply("bankName"),
+                field.apply("accountNumber"), field.apply("accountHolderName"));
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã hủy gói. Yêu cầu hoàn tiền đang chờ xử lý")
+                .data(status)
                 .build());
     }
 

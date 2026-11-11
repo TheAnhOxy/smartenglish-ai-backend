@@ -26,8 +26,8 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: true
-    clean-disabled: false
-    clean-on-validation-error: true
+    clean-disabled: true
+    clean-on-validation-error: false
     schemas: auth
     locations: classpath:db/migration
 

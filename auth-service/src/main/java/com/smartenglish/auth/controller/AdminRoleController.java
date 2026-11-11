@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/admin/roles")
+@RequestMapping({"/admin/roles", "/auth/roles"})
 @RequiredArgsConstructor
 @Tag(name = "Admin Role & Permission Management", description = "APIs quản trị viên quản lý vai trò và phân quyền hệ thống")
 public class AdminRoleController {

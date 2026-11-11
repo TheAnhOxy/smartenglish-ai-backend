@@ -1,5 +1,6 @@
 package com.englishsmart.teacher.enums;
 
 public enum AssignmentType {
-    QUIZ, VOCAB_DECK, WRITING, ROLEPLAY, READING
+    HOMEWORK, QUIZ, VOCAB_DECK, WRITING, ESSAY, ROLEPLAY, SPEAKING, READING, LISTENING, GRAMMAR, EXAM, DOCUMENT
 }
+

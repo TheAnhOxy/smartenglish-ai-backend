@@ -20,6 +20,7 @@ public class RoleResponseDTO {
     private Long userCount;
     private String status;
     private Boolean isSystem;
+    private String dataScope;
     private Map<String, Boolean> permissions;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;

@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 public enum UserRole {
-    ADMIN, TEACHER, STUDENT;
+    ADMIN, TEACHER, STUDENT, GUEST;
 
     @JsonValue
     public String toValue() {
@@ -13,11 +13,11 @@ public enum UserRole {
 
     @JsonCreator
     public static UserRole fromValue(String value) {
-        if (value == null || value.trim().isEmpty()) return STUDENT;
+        if (value == null || value.trim().isEmpty()) return GUEST;
         try {
             return UserRole.valueOf(value.trim().toUpperCase());
         } catch (IllegalArgumentException e) {
-            return STUDENT;
+            return GUEST;
         }
     }
 }

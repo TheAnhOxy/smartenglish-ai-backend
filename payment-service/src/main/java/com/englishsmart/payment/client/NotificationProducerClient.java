@@ -92,6 +92,43 @@ public class NotificationProducerClient {
         dispatchAsync(intent);
     }
 
+    public void sendSubscriptionCancelledRefundPending(Long userId, String userEmail, String customerName,
+                                                       String planName, BigDecimal refundAmount) {
+        String plan = planName != null ? planName : "Premium";
+        String amountText = refundAmount != null && refundAmount.signum() > 0
+                ? NumberFormat.getInstance(new Locale("vi", "VN")).format(refundAmount) + " VNĐ"
+                : null;
+        String message = "Gói " + plan + " của bạn đã được hủy theo yêu cầu."
+                + (amountText != null
+                    ? " Toàn bộ " + amountText + " sẽ được hoàn về tài khoản của bạn trong thời gian sớm nhất sau khi bộ phận kế toán xác nhận."
+                    : "");
+
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("planName", plan);
+        payload.put("message", message);
+        payload.put("customerName", customerName != null ? customerName : "Quý khách hàng");
+        payload.put("email", userEmail != null ? userEmail : "");
+        payload.put("recipientEmail", userEmail != null ? userEmail : "");
+        if (amountText != null) payload.put("amount", amountText);
+
+        Map<String, Object> intent = new HashMap<>();
+        intent.put("eventId", "evt-pay-cancel-refund-" + userId + "-" + System.currentTimeMillis());
+        intent.put("producer", "PAYMENT");
+        intent.put("notificationType", "PAYMENT_CANCELLED_REFUND_PENDING");
+        intent.put("recipientId", userId);
+        intent.put("templateKey", "payment_cancelled_refund_pending");
+        intent.put("title", "Đã hủy gói " + plan);
+        intent.put("body", message);
+        intent.put("payload", payload);
+        intent.put("recipientEmail", userEmail != null ? userEmail : "");
+        intent.put("targetLink", "/app/giao-dich");
+        intent.put("channels", List.of("IN_APP", "WEB", "PUSH", "EMAIL"));
+        intent.put("priority", "HIGH");
+        intent.put("isMandatory", true);
+
+        dispatchAsync(intent);
+    }
+
     private void dispatchAsync(Map<String, Object> intent) {
         try {
             String json = objectMapper.writeValueAsString(intent);
