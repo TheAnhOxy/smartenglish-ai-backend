@@ -1,0 +1,67 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "GitHubOidcProvider",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateOpenIDConnectProvider",
+        "iam:GetOpenIDConnectProvider",
+        "iam:ListOpenIDConnectProviders"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "GitHubBuildRoleOnly",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole",
+        "iam:GetRole",
+        "iam:PutRolePolicy",
+        "iam:GetRolePolicy",
+        "iam:UpdateAssumeRolePolicy"
+      ],
+      "Resource": "arn:aws:iam::318986393220:role/smartenglish-github-ecr-push"
+    },
+    {
+      "Sid": "SmartEnglishInstanceOnly",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:ModifyInstanceMetadataOptions",
+        "ec2:AssociateAddress"
+      ],
+      "Resource": [
+        "arn:aws:ec2:ap-southeast-2:318986393220:instance/i-0ebcf5d8b8e09853d",
+        "arn:aws:ec2:ap-southeast-2:318986393220:elastic-ip/*",
+        "arn:aws:ec2:ap-southeast-2:318986393220:network-interface/*"
+      ]
+    },
+    {
+      "Sid": "ElasticIp",
+      "Effect": "Allow",
+      "Action": ["ec2:AllocateAddress", "ec2:CreateTags"],
+      "Resource": "arn:aws:ec2:ap-southeast-2:318986393220:elastic-ip/*"
+    },
+    {
+      "Sid": "SshRuleOnSmartEnglishSg",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:AuthorizeSecurityGroupIngress",
+        "ec2:RevokeSecurityGroupIngress"
+      ],
+      "Resource": "arn:aws:ec2:ap-southeast-2:318986393220:security-group/sg-04033f4622c96a91e"
+    },
+    {
+      "Sid": "ReadOnlyChecks",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeAddresses",
+        "ec2:DescribeInstanceStatus",
+        "ec2:DescribeVolumes",
+        "ecr:DescribeImages",
+        "ecr:ListImages"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
