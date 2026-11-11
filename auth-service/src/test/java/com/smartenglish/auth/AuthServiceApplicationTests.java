@@ -33,6 +33,12 @@ class AuthServiceApplicationTests {
     private AdminAuditLogRepository adminAuditLogRepository;
 
     @MockBean
+    private VerificationTokenRepository verificationTokenRepository;
+
+    @MockBean
+    private OAuthAccountRepository oAuthAccountRepository;
+
+    @MockBean
     private RedisConnectionFactory redisConnectionFactory;
 
     @Test

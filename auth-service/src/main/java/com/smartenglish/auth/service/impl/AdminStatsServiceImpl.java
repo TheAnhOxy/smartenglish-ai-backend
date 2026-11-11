@@ -35,7 +35,7 @@ public class AdminStatsServiceImpl implements AdminStatsService {
     @Value("${PAYMENT_SERVICE_URL:http://smartenglish-payment-service:8085}")
     private String paymentServiceUrl;
 
-    @Value("${app.internal.secret:SmartEnglishInternalSecretKey2026}")
+    @Value("${app.internal.secret}")
     private String internalSecret;
 
     @Override

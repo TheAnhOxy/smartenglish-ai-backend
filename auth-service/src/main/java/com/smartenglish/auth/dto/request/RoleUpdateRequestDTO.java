@@ -19,5 +19,7 @@ public class RoleUpdateRequestDTO {
 
     private String status;
 
+    private String dataScope;
+
     private Map<String, Boolean> permissions;
 }
