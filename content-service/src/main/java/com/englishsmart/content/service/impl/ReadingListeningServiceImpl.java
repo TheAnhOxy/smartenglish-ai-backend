@@ -150,7 +150,7 @@ public class ReadingListeningServiceImpl implements ReadingListeningService {
         List<ListeningLesson> lessons = listeningLessonRepository.findPublishedLessons(cefrLevel, null);
         return lessons.stream()
                 .map(this::mapToListeningLessonDTO)
-                .toList();
+                .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
     }
 
     @Override

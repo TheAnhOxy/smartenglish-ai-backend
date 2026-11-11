@@ -58,6 +58,7 @@ public class CourseServiceImpl implements CourseService {
                     .titleVi(course.getTitleVi())
                     .titleEn(course.getTitleEn())
                     .descriptionVi(course.getDescriptionVi())
+                    .thumbnailUrl(course.getThumbnailUrl())
                     .cefrLevelMin(course.getCefrLevelMin())
                     .cefrLevelMax(course.getCefrLevelMax())
                     .isPremium(Boolean.TRUE.equals(course.getIsPremium()))

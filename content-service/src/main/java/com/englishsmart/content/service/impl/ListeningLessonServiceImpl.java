@@ -283,7 +283,7 @@ public class ListeningLessonServiceImpl implements ListeningLessonService {
 
         return repository.findPublishedLessons(cefr, top).stream()
                 .map(this::mapToDTO)
-                .toList();
+                .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
     }
 
     // ─── Private helpers ──────────────────────────────────────────────────────

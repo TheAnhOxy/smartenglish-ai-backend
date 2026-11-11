@@ -15,6 +15,7 @@ public class CourseTreeDTO {
     private String titleVi;
     private String titleEn;
     private String descriptionVi;
+    private String thumbnailUrl; // Ảnh bìa khóa học (giáo viên tải lên)
     private String cefrLevelMin;
     private String cefrLevelMax;
     private Boolean isPremium;
