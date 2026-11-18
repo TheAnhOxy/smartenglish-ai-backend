@@ -13,4 +13,7 @@ public interface PlacementTestService {
     PlacementTestResultDTO submitPlacementTest(Long userId, PlacementSubmitRequestDTO request);
 
     PlacementTestResultDTO getPlacementResult(Long userId, Long attemptId);
+
+    /** Người dùng đã làm bài kiểm tra đầu vào chưa, và trình độ gần nhất là gì. */
+    com.englishsmart.learning.dto.response.PlacementStatusDTO getPlacementStatus(Long userId);
 }

@@ -133,7 +133,34 @@ public class PlacementTestServiceImpl implements PlacementTestService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public com.englishsmart.learning.dto.response.PlacementStatusDTO getPlacementStatus(Long userId) {
+        if (userId == null || userId <= 0) {
+            return com.englishsmart.learning.dto.response.PlacementStatusDTO.builder().completed(false).build();
+        }
+        return examAttemptRepository
+                .findFirstByUserIdAndStatusAndCefrLevelIsNotNullOrderBySubmittedAtDesc(userId, ExamAttemptStatus.SUBMITTED)
+                .map(a -> com.englishsmart.learning.dto.response.PlacementStatusDTO.builder()
+                        .completed(true)
+                        .cefrLevel(a.getCefrLevel())
+                        .attemptId(a.getId())
+                        .completedAt(a.getSubmittedAt())
+                        .recommendedGoal(CefrEvaluationRule.recommendGoal(a.getCefrLevel()))
+                        .build())
+                .orElseGet(() -> com.englishsmart.learning.dto.response.PlacementStatusDTO.builder().completed(false).build());
+    }
+
+    /** Mở phiên Placement mới (đề lấy từ content-service, đáp án nằm trong snapshot của máy chủ) để chấm bài khách nộp sau khi đăng nhập. */
+    private ExamAttempt openAttemptForSubmission(Long userId) {
+        Long attemptId = startPlacementSession(userId).getAttemptId();
+        return examAttemptRepository.findById(attemptId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên làm bài Placement Test vừa tạo"));
+    }
+
+    @Override
     @Transactional
+    // Kết quả đầu vào quyết định điểm bắt đầu của lộ trình → xóa lộ trình đã lưu đệm
+    @org.springframework.cache.annotation.CacheEvict(value = "learning_path", key = "#userId", condition = "#userId != null")
     public PlacementTestResultDTO submitPlacementTest(Long userId, PlacementSubmitRequestDTO request) {
         log.info("[PlacementTest] Nộp bài thi Placement Test cho userId={}, attemptId={}", userId, request.getAttemptId());
 
@@ -143,13 +170,14 @@ public class PlacementTestServiceImpl implements PlacementTestService {
             attempt = examAttemptRepository.findById(request.getAttemptId())
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lượt thi với ID: " + request.getAttemptId()));
         } else if (request.getExamId() != null) {
+            // Khách làm bài trước khi đăng nhập không có phiên trên máy chủ → tạo phiên mới rồi chấm như bình thường
             attempt = examAttemptRepository.findFirstByUserIdAndExamIdAndStatusOrderByStartedAtDesc(userId, request.getExamId(), ExamAttemptStatus.IN_PROGRESS)
-                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên làm bài thi đang diễn ra với examId: " + request.getExamId()));
+                    .orElseGet(() -> openAttemptForSubmission(userId));
         } else {
             Map<String, Object> examSnapshot = fetchPlacementExamSnapshot();
             Long examId = extractLong(examSnapshot.get("id"), 2L);
             attempt = examAttemptRepository.findFirstByUserIdAndExamIdAndStatusOrderByStartedAtDesc(userId, examId, ExamAttemptStatus.IN_PROGRESS)
-                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên làm bài Placement Test đang diễn ra"));
+                    .orElseGet(() -> openAttemptForSubmission(userId));
         }
 
         // 2. Kiểm tra quyền sở hữu bài thi (Security Check: Chống truy cập chéo giữa các user)

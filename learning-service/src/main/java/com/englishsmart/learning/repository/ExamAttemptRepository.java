@@ -26,5 +26,8 @@ public interface ExamAttemptRepository extends JpaRepository<ExamAttempt, Long> 
     List<ExamAttempt> findByUserIdAndExamId(Long userId, Long examId);
     List<ExamAttempt> findByUserIdAndStatusOrderBySubmittedAtDesc(Long userId, ExamAttemptStatus status);
 
+    /** Lượt kiểm tra đầu vào gần nhất đã chấm (chỉ bài đầu vào mới có cefrLevel). */
+    Optional<ExamAttempt> findFirstByUserIdAndStatusAndCefrLevelIsNotNullOrderBySubmittedAtDesc(Long userId, ExamAttemptStatus status);
+
     long countByUserIdAndSubmittedAtGreaterThanEqual(Long userId, java.time.OffsetDateTime since);
 }
