@@ -49,4 +49,6 @@ public interface ExamRepository extends JpaRepository<Exam, Long> {
     List<String> findDistinctPublishedCategories();
 
     Optional<Exam> findFirstByTitleAndDeletedAtIsNull(String title);
+
+    List<Exam> findByDeletedAtIsNull();
 }

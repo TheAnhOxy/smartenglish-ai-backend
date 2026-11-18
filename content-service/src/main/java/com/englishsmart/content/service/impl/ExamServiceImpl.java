@@ -4,6 +4,7 @@ import com.englishsmart.content.dto.request.ExamFilterDTO;
 import com.englishsmart.content.dto.request.ExamRequestDTO;
 import com.englishsmart.content.dto.request.PublicExamFilterDTO;
 import com.englishsmart.content.dto.response.ExamResponseDTO;
+import com.englishsmart.content.dto.response.ExamValidationResponseDTO;
 import com.englishsmart.content.dto.response.PageResponseDTO;
 import com.englishsmart.content.dto.response.PublicExamDetailResponseDTO;
 import com.englishsmart.content.dto.response.PublicExamSectionResponseDTO;
@@ -12,6 +13,8 @@ import com.englishsmart.content.entity.Exam;
 import com.englishsmart.content.exception.ResourceNotFoundException;
 import com.englishsmart.content.repository.ExamRepository;
 import com.englishsmart.content.service.ExamService;
+import com.englishsmart.content.service.exam.ExamQuestionNormalizer;
+import com.englishsmart.content.service.exam.ToeicExamValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
@@ -22,14 +25,19 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -233,6 +241,83 @@ public class ExamServiceImpl implements ExamService {
         return sanitized;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public ExamValidationResponseDTO validateExam(ExamRequestDTO request, Long excludeId) {
+        List<Map<String, Object>> questions = ExamQuestionNormalizer.normalize(request.getQuestions(), request.getCategory());
+        ToeicExamValidator.Report report = ToeicExamValidator.validate(request.getCategory(), questions);
+        return ExamValidationResponseDTO.builder()
+                .valid(!report.hasErrors())
+                .totalQuestions(report.totalQuestions())
+                .errors(report.errors())
+                .warnings(report.warnings())
+                .partCounts(report.partCounts())
+                .answerCounts(report.answerCounts())
+                .duplicates(findOverlappingExams(questions, excludeId))
+                .questions(questions)
+                .build();
+    }
+
+    /** Đề khác có từ 10 câu trùng nội dung (cùng câu hỏi, lời thoại, đoạn văn và đáp án) trở lên. */
+    private List<ExamValidationResponseDTO.DuplicateExam> findOverlappingExams(List<Map<String, Object>> questions, Long excludeId) {
+        Set<String> mine = questionSignatures(questions);
+        if (mine.size() < 10) return List.of();
+        List<ExamValidationResponseDTO.DuplicateExam> out = new ArrayList<>();
+        for (Exam other : repository.findByDeletedAtIsNull()) {
+            if (other.getId() != null && other.getId().equals(excludeId)) continue;
+            Set<String> shared = questionSignatures(ExamQuestionNormalizer.normalize(other.getQuestions(), other.getCategory()));
+            shared.retainAll(mine);
+            if (shared.size() >= 10) {
+                out.add(ExamValidationResponseDTO.DuplicateExam.builder()
+                        .id(other.getId())
+                        .title(other.getTitle())
+                        .status(other.getStatus())
+                        .sharedQuestions(shared.size())
+                        .build());
+            }
+        }
+        out.sort((a, b) -> Integer.compare(b.getSharedQuestions(), a.getSharedQuestions()));
+        return out;
+    }
+
+    private Set<String> questionSignatures(List<Map<String, Object>> questions) {
+        Set<String> out = new HashSet<>();
+        if (questions == null) return out;
+        for (Map<String, Object> q : questions) {
+            StringBuilder sig = new StringBuilder();
+            for (String field : List.of("questionText", "audioScript", "passageText")) {
+                Object v = q.get(field);
+                sig.append(v == null ? "" : String.valueOf(v).strip().toLowerCase(Locale.ROOT)).append('#');
+            }
+            if (q.get("options") instanceof List<?> options) {
+                for (Object o : options) {
+                    Object text = o instanceof Map<?, ?> m ? m.get("text") : o;
+                    sig.append(text == null ? "" : String.valueOf(text).strip().toLowerCase(Locale.ROOT)).append('|');
+                }
+            }
+            if (sig.toString().replaceAll("[#|]", "").isBlank()) continue;
+            out.add(sig.toString());
+        }
+        return out;
+    }
+
+    /** Chuẩn hoá câu hỏi; nếu đề sẽ ở trạng thái xuất bản thì chặn khi còn lỗi. Bản nháp được lưu dù chưa hoàn chỉnh. */
+    private List<Map<String, Object>> prepareQuestions(List<Map<String, Object>> raw, String category, String targetStatus) {
+        List<Map<String, Object>> questions = ExamQuestionNormalizer.normalize(raw, category);
+        if ("published".equalsIgnoreCase(targetStatus)) {
+            assertPublishable(category, questions);
+        }
+        return questions;
+    }
+
+    private void assertPublishable(String category, List<Map<String, Object>> questions) {
+        ToeicExamValidator.Report report = ToeicExamValidator.validate(category, questions);
+        if (report.hasErrors()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Đề chưa thể xuất bản (" + report.errors().size() + " lỗi): " + report.summary(5));
+        }
+    }
+
     // ─── Write Operations ─────────────────────────────────────────────────────
 
     @Override
@@ -252,17 +337,14 @@ public class ExamServiceImpl implements ExamService {
         if (request.getSections() != null) {
             entity.setSections(request.getSections());
         }
-        if (request.getQuestions() != null) {
-            entity.setQuestions(request.getQuestions());
-        }
+        // Đề mới mặc định là bản nháp: quản trị viên xem lại rồi mới xuất bản
+        entity.setStatus(request.getStatus() == null || request.getStatus().isBlank() ? "draft" : request.getStatus());
+        entity.setQuestions(prepareQuestions(request.getQuestions(), request.getCategory(), entity.getStatus()));
 
-        // Đếm số câu hỏi nếu chưa nhập
-        if (entity.getTotalQuestions() == null || entity.getTotalQuestions() <= 0) {
-            entity.setTotalQuestions(entity.getQuestions() != null ? entity.getQuestions().size() : 0);
-        }
-
-        if (entity.getStatus() == null || entity.getStatus().isBlank()) {
-            entity.setStatus("published");
+        // Số câu lấy theo dữ liệu thật để không lệch với con số nhập tay
+        int actualCount = entity.getQuestions().size();
+        if (actualCount > 0 || entity.getTotalQuestions() == null || entity.getTotalQuestions() <= 0) {
+            entity.setTotalQuestions(actualCount);
         }
 
         Exam saved = repository.save(entity);
@@ -293,14 +375,14 @@ public class ExamServiceImpl implements ExamService {
         entity.setPassingScore(request.getPassingScore());
         entity.setXpReward(request.getXpReward());
         entity.setSections(request.getSections());
-        entity.setQuestions(request.getQuestions());
-
-        int calculatedTotal = request.getQuestions() != null ? request.getQuestions().size() : 0;
-        entity.setTotalQuestions(request.getTotalQuestions() != null && request.getTotalQuestions() > 0 ? request.getTotalQuestions() : calculatedTotal);
-
         if (request.getStatus() != null && !request.getStatus().isBlank()) {
             entity.setStatus(request.getStatus());
         }
+        entity.setQuestions(prepareQuestions(request.getQuestions(), request.getCategory(), entity.getStatus()));
+
+        int calculatedTotal = entity.getQuestions().size();
+        entity.setTotalQuestions(calculatedTotal > 0 ? calculatedTotal
+                : (request.getTotalQuestions() != null && request.getTotalQuestions() > 0 ? request.getTotalQuestions() : 0));
 
         Exam updated = repository.save(entity);
         log.info("Đã cập nhật bài thi: ID={}, Title='{}'", updated.getId(), updated.getTitle());
@@ -320,6 +402,9 @@ public class ExamServiceImpl implements ExamService {
     public ExamResponseDTO togglePublish(Long id) {
         Exam entity = findOrThrow(id);
         String nextStatus = "published".equalsIgnoreCase(entity.getStatus()) ? "draft" : "published";
+        if ("published".equals(nextStatus)) {
+            assertPublishable(entity.getCategory(), ExamQuestionNormalizer.normalize(entity.getQuestions(), entity.getCategory()));
+        }
         entity.setStatus(nextStatus);
         Exam saved = repository.save(entity);
         log.info("Đã đổi trạng thái bài thi ID={} sang '{}'", id, nextStatus);

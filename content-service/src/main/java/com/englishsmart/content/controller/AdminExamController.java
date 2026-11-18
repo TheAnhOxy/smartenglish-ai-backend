@@ -4,6 +4,7 @@ import com.englishsmart.content.dto.request.ExamFilterDTO;
 import com.englishsmart.content.dto.request.ExamRequestDTO;
 import com.englishsmart.content.dto.response.ApiResponse;
 import com.englishsmart.content.dto.response.ExamResponseDTO;
+import com.englishsmart.content.dto.response.ExamValidationResponseDTO;
 import com.englishsmart.content.dto.response.PageResponseDTO;
 import com.englishsmart.content.service.ExamService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -123,6 +124,19 @@ public class AdminExamController {
     }
 
     // ─── Create / Update ──────────────────────────────────────────────────────
+
+    @Operation(summary = "Kiểm tra đề trước khi nhập: chuẩn hoá câu hỏi, báo lỗi cấu trúc TOEIC và đề trùng")
+    @PostMapping("/validate")
+    public ResponseEntity<ApiResponse<ExamValidationResponseDTO>> validateExam(
+            @RequestBody ExamRequestDTO request,
+            @RequestParam(required = false) Long excludeId
+    ) {
+        return ResponseEntity.ok(ApiResponse.<ExamValidationResponseDTO>builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã kiểm tra đề")
+                .data(examService.validateExam(request, excludeId))
+                .build());
+    }
 
     @Operation(summary = "Tạo bài thi / bài kiểm tra mới")
     @PostMapping
