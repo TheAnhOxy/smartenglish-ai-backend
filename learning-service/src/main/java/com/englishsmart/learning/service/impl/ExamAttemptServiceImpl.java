@@ -396,7 +396,10 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
                 readingScore = 5; // Mức sàn chuẩn ETS TOEIC Reading
             }
 
-            totalScore = listeningScore + readingScore; // Thang điểm TOEIC chuẩn 10 - 990
+            // Bảng ETS có mức sàn 5 điểm/phần; không làm đúng câu nào thì tính 0 để học viên không thấy "10 điểm" khi bỏ trống
+            if (listeningCorrect == 0) listeningScore = 0;
+            if (readingCorrect == 0) readingScore = 0;
+            totalScore = listeningScore + readingScore;
         } else {
             listeningScore = 0;
             readingScore = 0;
