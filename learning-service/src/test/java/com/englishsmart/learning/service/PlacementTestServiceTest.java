@@ -103,6 +103,37 @@ class PlacementTestServiceTest {
     }
 
     @Test
+    @DisplayName("Khách làm bài trước khi đăng nhập: không có phiên trên máy chủ vẫn được chấm và lưu kết quả")
+    void guestSubmissionWithoutServerAttemptIsGraded() {
+        Long userId = 101L;
+        ClientApiResponse<Map<String, Object>> feignResponse = new ClientApiResponse<>(200, "OK", mockExamSnapshot);
+        when(contentServiceClient.getPlacementExamInternal()).thenReturn(feignResponse);
+        when(examAttemptRepository.findFirstByUserIdAndExamIdAndStatusOrderByStartedAtDesc(eq(userId), any(), eq(ExamAttemptStatus.IN_PROGRESS)))
+                .thenReturn(Optional.empty());
+        java.util.concurrent.atomic.AtomicReference<ExamAttempt> saved = new java.util.concurrent.atomic.AtomicReference<>();
+        when(examAttemptRepository.save(any(ExamAttempt.class))).thenAnswer(invocation -> {
+            ExamAttempt a = invocation.getArgument(0);
+            a.setId(777L);
+            saved.set(a);
+            return a;
+        });
+        when(examAttemptRepository.findById(777L)).thenAnswer(invocation -> Optional.ofNullable(saved.get()));
+        when(examAttemptRepository.saveAndFlush(any(ExamAttempt.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PlacementSubmitRequestDTO guestRequest = PlacementSubmitRequestDTO.builder()
+                .examId(25L)
+                .answers(Map.of("q1", "A", "q2", "B", "q3", "C", "q4", "X"))
+                .build();
+
+        PlacementTestResultDTO result = placementTestService.submitPlacementTest(userId, guestRequest);
+
+        assertThat(result.getCorrectCount()).isEqualTo(3);
+        assertThat(result.getCefrLevel()).isEqualTo("B1");
+        assertThat(saved.get().getStatus()).isEqualTo(ExamAttemptStatus.SUBMITTED);
+        verify(authServiceClient).updateUserCefrLevel(eq(userId), eq("B1"), any());
+    }
+
+    @Test
     @DisplayName("2. Client sửa score hoặc CEFR không có tác dụng - Server tự chấm dựa trên đáp án thật")
     void clientTamperedScoreIsIgnored() {
         Long userId = 100L;

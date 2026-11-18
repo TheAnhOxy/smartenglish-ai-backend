@@ -6,6 +6,7 @@ import com.englishsmart.notification.entity.ProcessedEvent;
 import com.englishsmart.notification.event.LearningEventEnvelope;
 import com.englishsmart.notification.event.LearningKafkaTopics;
 import com.englishsmart.notification.event.LessonCompletedPayload;
+import com.englishsmart.notification.event.SrsDueReminderPayload;
 import com.englishsmart.notification.event.SrsReviewCompletedPayload;
 import com.englishsmart.notification.repository.ProcessedEventRepository;
 import com.englishsmart.notification.service.ActivityLogService;
@@ -216,8 +217,70 @@ public class LearningEventConsumer {
         }
     }
 
+    /**
+     * Nhắc ôn flashcard hằng ngày: tạo thông báo trong ứng dụng và thông báo đẩy. eventId do learning-service đặt cố định
+     * theo (người học, ngày) nên mỗi người chỉ nhận một lời nhắc mỗi ngày dù sự kiện bị gửi lại.
+     */
+    @Transactional
     @KafkaListener(
-            topics = {LearningKafkaTopics.LESSON_COMPLETED_V1_DLT, LearningKafkaTopics.SRS_REVIEW_COMPLETED_V1_DLT},
+            topics = LearningKafkaTopics.SRS_DUE_REMINDER_V1,
+            groupId = CONSUMER_GROUP,
+            containerFactory = "kafkaListenerContainerFactory"
+    )
+    public void handleSrsDueReminder(
+            @Payload String rawMessage,
+            @Header(value = KafkaHeaders.RECEIVED_TOPIC, required = false) String topic,
+            @Header(value = KafkaHeaders.RECEIVED_KEY, required = false) String key
+    ) {
+        LearningEventEnvelope<SrsDueReminderPayload> envelope;
+        try {
+            envelope = objectMapper.readValue(rawMessage, new TypeReference<>() {});
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Invalid JSON format for SRS due reminder event", e);
+        }
+        if (envelope == null || envelope.getEventId() == null || envelope.getUserId() == null) {
+            log.warn("Skipping malformed SRS due reminder event");
+            return;
+        }
+        if (envelope.getVersion() == null || envelope.getVersion() != 1) {
+            log.warn("Skipping unsupported SRS due reminder version: eventId={}", envelope.getEventId());
+            return;
+        }
+        if (processedEventRepository.existsByEventId(envelope.getEventId())) {
+            log.info("Duplicate SRS due reminder skipped: eventId={}", envelope.getEventId());
+            return;
+        }
+        long due = envelope.getPayload() != null && envelope.getPayload().getDueCount() != null
+                ? envelope.getPayload().getDueCount() : 0L;
+        if (due > 0) {
+            String metadata;
+            try {
+                metadata = objectMapper.writeValueAsString(envelope.getPayload());
+            } catch (Exception e) {
+                metadata = "{}";
+            }
+            notificationService.createNotification(CreateNotificationRequest.builder()
+                    .userId(envelope.getUserId())
+                    .title("Đến giờ ôn từ vựng")
+                    .content("Bạn có " + due + " thẻ từ vựng cần ôn hôm nay. Ôn ngay để không quên nhé!")
+                    .type("REMINDER")
+                    .channel("IN_APP,PUSH")
+                    .targetLink("/(student)/review/due")
+                    .metadata(metadata)
+                    .build());
+        }
+        processedEventRepository.save(ProcessedEvent.builder()
+                .eventId(envelope.getEventId())
+                .eventType(envelope.getEventType() != null ? envelope.getEventType() : "SRS_DUE_REMINDER")
+                .consumerGroup(CONSUMER_GROUP)
+                .processedAt(OffsetDateTime.now())
+                .build());
+        log.info("Processed SRS due reminder: eventId={}, userId={}, due={}", envelope.getEventId(), envelope.getUserId(), due);
+    }
+
+    @KafkaListener(
+            topics = {LearningKafkaTopics.LESSON_COMPLETED_V1_DLT, LearningKafkaTopics.SRS_REVIEW_COMPLETED_V1_DLT,
+                    LearningKafkaTopics.SRS_DUE_REMINDER_V1_DLT},
             groupId = DLT_CONSUMER_GROUP,
             containerFactory = "kafkaListenerContainerFactory"
     )

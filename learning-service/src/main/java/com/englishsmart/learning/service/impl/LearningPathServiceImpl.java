@@ -32,6 +32,7 @@ import com.englishsmart.learning.publisher.LearningEventPublisher;
 import com.englishsmart.learning.event.LessonCompletedPayload;
 import com.englishsmart.learning.dto.request.PlacementSubmitRequestDTO;
 import com.englishsmart.learning.service.PlacementTestService;
+import com.englishsmart.learning.util.CefrLevels;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -103,14 +104,23 @@ public class LearningPathServiceImpl implements LearningPathService {
         List<LearningPathMilestoneDTO> milestones = new ArrayList<>();
         boolean foundCurrentActiveNode = false;
 
-        for (CourseTreeClientDTO course : courseTree) {
-            // Chỉ hiển thị các khóa học của hệ thống trên lộ trình Duolingo, khóa học của giáo viên hiển thị ở lớp học
-            if ("TEACHER".equalsIgnoreCase(course.getSource()) || "TEACHER".equalsIgnoreCase(course.getOwnership())) {
-                continue;
-            }
-            if (course.getCreatedBy() != null && course.getCreatedBy() > 1L) {
-                continue;
-            }
+        // Chỉ hiển thị các khóa học của hệ thống trên lộ trình, khóa học của giáo viên hiển thị ở lớp học
+        List<CourseTreeClientDTO> systemCourses = courseTree.stream()
+                .filter(c -> !"TEACHER".equalsIgnoreCase(c.getSource()) && !"TEACHER".equalsIgnoreCase(c.getOwnership()))
+                .filter(c -> c.getCreatedBy() == null || c.getCreatedBy() <= 1L)
+                .toList();
+
+        // 3.1 Cá nhân hóa theo bài kiểm tra đầu vào: bắt đầu từ khóa học gần nhất với trình độ đã kiểm tra
+        // (thứ tự chương không nhất thiết tăng dần theo CEFR nên phải chọn theo cấp độ, không theo vị trí)
+        String placementLevel = resolvePlacementLevel(userId);
+        int placementRank = CefrLevels.rank(placementLevel);
+        Long startCourseId = placementRank >= 0 ? selectStartCourseId(systemCourses, placementRank) : null;
+        String startMilestoneId = startCourseId != null ? "course-" + startCourseId : null;
+
+        for (CourseTreeClientDTO course : systemCourses) {
+            int courseRank = CefrLevels.rank(course.getCefrLevelMin());
+            boolean isStartCourse = startCourseId != null && startCourseId.equals(course.getId());
+            boolean belowLevel = startCourseId != null && !isStartCourse && courseRank >= 0 && courseRank < placementRank;
 
             List<UnitDTO> units = new ArrayList<>();
             List<Map<String, Object>> modules = new ArrayList<>();
@@ -123,8 +133,8 @@ public class LearningPathServiceImpl implements LearningPathService {
 
                 if (isDone) {
                     unitStatus = "completed";
-                } else if (!foundCurrentActiveNode) {
-                    // Bài học đầu tiên chưa hoàn thành sẽ là vị trí hiện tại của người học (Callout "Bắt đầu ở đây!")
+                } else if (startCourseId == null && !foundCurrentActiveNode) {
+                    // Chưa có kết quả đầu vào: bài chưa học đầu tiên là vị trí hiện tại (Callout "Bắt đầu ở đây!")
                     unitStatus = "current";
                     foundCurrentActiveNode = true;
                 } else {
@@ -181,10 +191,66 @@ public class LearningPathServiceImpl implements LearningPathService {
                     .totalXpReward(course.getTotalLessons() != null ? course.getTotalLessons() * 35 : 150)
                     .units(units)
                     .modules(modules)
+                    .placementStart(isStartCourse)
+                    .belowPlacementLevel(belowLevel)
+                    .placementCefrLevel(placementLevel)
                     .build());
         }
 
+        // Có kết quả đầu vào: vị trí hiện tại ưu tiên khóa bắt đầu → các khóa không thấp hơn trình độ → khóa thấp hơn
+        if (!foundCurrentActiveNode) {
+            List<LearningPathMilestoneDTO> priority = new ArrayList<>();
+            milestones.stream().filter(m -> m.getId().equals(startMilestoneId)).forEach(priority::add);
+            milestones.stream().filter(m -> !m.getId().equals(startMilestoneId) && !Boolean.TRUE.equals(m.getBelowPlacementLevel())).forEach(priority::add);
+            milestones.stream().filter(m -> Boolean.TRUE.equals(m.getBelowPlacementLevel())).forEach(priority::add);
+            outer:
+            for (LearningPathMilestoneDTO m : priority) {
+                for (UnitDTO u : m.getUnits()) {
+                    if ("unlocked".equals(u.getStatus())) {
+                        u.setStatus("current");
+                        u.setIconType("star");
+                        break outer;
+                    }
+                }
+            }
+        }
+
         return milestones;
+    }
+
+    /**
+     * Khóa bắt đầu theo trình độ: khóa có cấp độ thấp nhất mà vẫn >= trình độ người học (gần trình độ nhất);
+     * nếu không có (vd. C1 nhưng khóa cao nhất là B2) thì lấy khóa có cấp độ cao nhất. Hòa nhau thì lấy khóa đứng trước.
+     */
+    public static Long selectStartCourseId(List<CourseTreeClientDTO> courses, int placementRank) {
+        CourseTreeClientDTO atOrAbove = null;
+        CourseTreeClientDTO highest = null;
+        for (CourseTreeClientDTO c : courses) {
+            int r = CefrLevels.rank(c.getCefrLevelMin());
+            if (r < 0) continue;
+            if (r >= placementRank && (atOrAbove == null || r < CefrLevels.rank(atOrAbove.getCefrLevelMin()))) {
+                atOrAbove = c;
+            }
+            if (highest == null || r > CefrLevels.rank(highest.getCefrLevelMin())) {
+                highest = c;
+            }
+        }
+        CourseTreeClientDTO chosen = atOrAbove != null ? atOrAbove : highest;
+        return chosen != null ? chosen.getId() : null;
+    }
+
+    /** Trình độ CEFR từ bài kiểm tra đầu vào gần nhất; null nếu chưa làm hoặc là khách. */
+    private String resolvePlacementLevel(Long userId) {
+        if (userId == null || userId <= 0) return null;
+        try {
+            return examAttemptRepository
+                    .findFirstByUserIdAndStatusAndCefrLevelIsNotNullOrderBySubmittedAtDesc(userId, ExamAttemptStatus.SUBMITTED)
+                    .map(ExamAttempt::getCefrLevel)
+                    .orElse(null);
+        } catch (Exception e) {
+            log.warn("Không đọc được kết quả kiểm tra đầu vào của user {}: {}", userId, e.getMessage());
+            return null;
+        }
     }
 
     @Override

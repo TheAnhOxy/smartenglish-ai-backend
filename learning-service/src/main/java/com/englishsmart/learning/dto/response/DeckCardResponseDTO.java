@@ -30,4 +30,8 @@ public class DeckCardResponseDTO {
     private Integer repetitions;
     private LocalDate dueDate;
     private String srsStage;
+    /** Hệ số dễ SM-2 hiện tại (để app hiển thị khoảng ôn tiếp theo cho từng mức). */
+    private Double easeFactor;
+    /** true nếu người học chưa ôn thẻ này lần nào (dùng trong hàng đợi ôn tập). */
+    private Boolean isNew;
 }

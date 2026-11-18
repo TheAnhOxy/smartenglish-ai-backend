@@ -48,6 +48,21 @@ public class PlacementTestController {
         );
     }
 
+    @Operation(summary = "Người dùng đã làm bài kiểm tra đầu vào chưa (dùng để nhắc làm bài và xếp lộ trình)")
+    @GetMapping("/status")
+    public ResponseEntity<ApiResponse> getPlacementStatus(
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        Long userId = resolveUserId(authorization);
+        return ResponseEntity.ok(
+                ApiResponse.builder()
+                        .status(HttpStatus.OK.value())
+                        .message("Lấy trạng thái bài kiểm tra đầu vào thành công")
+                        .data(placementTestService.getPlacementStatus(userId))
+                        .build()
+        );
+    }
+
     @Operation(summary = "Lấy phiên làm bài kiểm tra đầu vào hiện tại")
     @GetMapping({"/session", "/current"})
     public ResponseEntity<ApiResponse> getActiveSession(

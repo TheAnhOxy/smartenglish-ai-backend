@@ -118,6 +118,22 @@ public class KafkaConsumerConfig {
     }
 
     @Bean
+    public NewTopic srsDueReminderTopic() {
+        return TopicBuilder.name(LearningKafkaTopics.SRS_DUE_REMINDER_V1)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
+    public NewTopic srsDueReminderDltTopic() {
+        return TopicBuilder.name(LearningKafkaTopics.SRS_DUE_REMINDER_V1_DLT)
+                .partitions(1)
+                .replicas(1)
+                .build();
+    }
+
+    @Bean
     public NewTopic srsReviewCompletedDltTopic() {
         return TopicBuilder.name(LearningKafkaTopics.SRS_REVIEW_COMPLETED_V1_DLT)
                 .partitions(1)
