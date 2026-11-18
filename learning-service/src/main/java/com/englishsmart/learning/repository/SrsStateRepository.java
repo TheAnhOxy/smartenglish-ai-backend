@@ -26,6 +26,14 @@ public interface SrsStateRepository extends JpaRepository<SrsState, Long> {
 
     long countByUserId(Long userId);
 
+    /** Toàn bộ trạng thái ôn tập của một người học trong một bộ thẻ. */
+    @Query("SELECT s FROM SrsState s JOIN FETCH s.deckCard c WHERE s.userId = :userId AND c.deck.id = :deckId")
+    List<SrsState> findByUserIdAndDeckId(@Param("userId") Long userId, @Param("deckId") Long deckId);
+
+    /** Số thẻ đến hạn ôn (dueDate <= hôm nay) theo từng học viên: [userId, count]. */
+    @Query("SELECT s.userId, COUNT(s) FROM SrsState s WHERE s.dueDate IS NULL OR s.dueDate <= :today GROUP BY s.userId")
+    List<Object[]> countDueCardsByUser(@Param("today") LocalDate today);
+
     long countByUserIdAndSrsStage(Long userId, com.englishsmart.learning.enums.SrsStage srsStage);
 
     List<SrsState> findTop15ByUserIdOrderByLapsesDesc(Long userId);

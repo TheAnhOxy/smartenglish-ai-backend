@@ -76,7 +76,7 @@ public class SrsPracticeServiceImpl implements SrsPracticeService {
         List<SrsState> dueStates = srsStateRepository.findDueCardsForUser(userId, deckId, LocalDate.now());
 
         List<DeckCardResponseDTO> dueCardDTOs = dueStates.stream()
-                .map(state -> deckConverter.toCardResponse(state.getDeckCard()))
+                .map(state -> deckConverter.toCardResponse(state.getDeckCard(), state))
                 .collect(Collectors.toList());
 
         FlashcardStudyResponseDTO result = FlashcardStudyResponseDTO.builder()
@@ -91,6 +91,71 @@ public class SrsPracticeServiceImpl implements SrsPracticeService {
         }
 
         return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public com.englishsmart.learning.dto.response.StudyQueueResponseDTO getStudyQueue(Long userId, Long deckId, int newLimit) {
+        LocalDate today = LocalDate.now();
+        int limit = Math.max(0, Math.min(newLimit, 100));
+
+        if (deckId == null) {
+            List<SrsState> due = srsStateRepository.findDueCardsForUser(userId, null, today);
+            List<DeckCardResponseDTO> cards = due.stream()
+                    .map(s -> deckConverter.toCardResponse(s.getDeckCard(), s))
+                    .peek(c -> c.setIsNew(false))
+                    .collect(Collectors.toList());
+            return com.englishsmart.learning.dto.response.StudyQueueResponseDTO.builder()
+                    .dueCount(cards.size()).newCount(0).cards(cards).build();
+        }
+
+        Deck deck = deckRepository.findById(deckId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bộ thẻ với ID: " + deckId));
+        boolean isOwner = deck.getUserId() != null && deck.getUserId().equals(userId);
+        boolean isPublic = Boolean.TRUE.equals(deck.getIsPublic());
+        boolean isSystem = deck.getSource() == com.englishsmart.learning.enums.DeckSource.SYSTEM_TOPIC;
+        if (!isOwner && !isPublic && !isSystem) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập bộ thẻ này");
+        }
+
+        List<SrsState> states = srsStateRepository.findByUserIdAndDeckId(userId, deckId);
+        java.util.Map<Long, SrsState> stateByCard = new java.util.HashMap<>();
+        for (SrsState s : states) {
+            stateByCard.put(s.getDeckCard().getId(), s);
+        }
+
+        List<DeckCardResponseDTO> dueCards = states.stream()
+                .filter(s -> s.getDueDate() == null || !s.getDueDate().isAfter(today))
+                .sorted(java.util.Comparator.comparing(SrsState::getDueDate, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .map(s -> deckConverter.toCardResponse(s.getDeckCard(), s))
+                .peek(c -> c.setIsNew(false))
+                .collect(Collectors.toList());
+
+        List<DeckCardResponseDTO> newCards = deckCardRepository.findByDeckOrderByPositionAsc(deck).stream()
+                .filter(c -> !Boolean.TRUE.equals(c.getIsSuspended()))
+                .filter(c -> !stateByCard.containsKey(c.getId()))
+                .limit(limit)
+                .map(c -> deckConverter.toCardResponse(c, null))
+                .peek(c -> c.setIsNew(true))
+                .collect(Collectors.toList());
+
+        LocalDate nextDue = states.stream()
+                .map(SrsState::getDueDate)
+                .filter(d -> d != null && d.isAfter(today))
+                .min(LocalDate::compareTo)
+                .orElse(null);
+
+        List<DeckCardResponseDTO> queue = new java.util.ArrayList<>(dueCards);
+        queue.addAll(newCards);
+        return com.englishsmart.learning.dto.response.StudyQueueResponseDTO.builder()
+                .deckId(deckId)
+                .deckName(deck.getName())
+                .dueCount(dueCards.size())
+                .newCount(newCards.size())
+                .nextDueDate(nextDue)
+                .cards(queue)
+                .build();
     }
 
     @Override

@@ -39,6 +39,21 @@ public class SrsPracticeController {
                 .build());
     }
 
+    @Operation(summary = "Hàng đợi ôn tập hôm nay: thẻ đến hạn của người học rồi đến thẻ mới (tối đa newLimit)")
+    @GetMapping("/study-queue")
+    public ResponseEntity<ApiResponse> getStudyQueue(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestParam(value = "deckId", required = false) Long deckId,
+            @RequestParam(value = "newLimit", defaultValue = "20") int newLimit
+    ) {
+        Long userId = identityService.requireUser(authorization).id();
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy hàng đợi ôn tập thành công")
+                .data(srsPracticeService.getStudyQueue(userId, deckId, newLimit))
+                .build());
+    }
+
     @Operation(summary = "Đánh giá mức độ ghi nhớ sau mỗi lượt ôn thẻ (0=Again, 1=Hard, 2=Good, 3=Easy)")
     @PostMapping("/review")
     public ResponseEntity<ApiResponse> submitSrsReview(

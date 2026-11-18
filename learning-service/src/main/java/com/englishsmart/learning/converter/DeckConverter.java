@@ -87,13 +87,34 @@ public class DeckConverter {
         if (card.getDeck() != null) {
             dto.setDeckId(card.getDeck().getId());
         }
-        if (card.getSrsStates() != null && !card.getSrsStates().isEmpty()) {
-            var state = card.getSrsStates().get(0);
-            dto.setIntervalDays(state.getIntervalDays());
-            dto.setRepetitions(state.getRepetitions());
-            dto.setDueDate(state.getDueDate());
-            dto.setSrsStage(state.getSrsStage() != null ? state.getSrsStage().name() : null);
+        // Trạng thái ôn tập là của từng người: chỉ hiển thị trạng thái của chủ bộ thẻ, không lấy của người dùng khác
+        if (card.getSrsStates() != null && card.getDeck() != null && card.getDeck().getUserId() != null) {
+            Long ownerId = card.getDeck().getUserId();
+            card.getSrsStates().stream()
+                    .filter(s -> ownerId.equals(s.getUserId()))
+                    .findFirst()
+                    .ifPresent(state -> applyState(dto, state));
         }
         return dto;
+    }
+
+    /** Thẻ kèm trạng thái ôn tập của đúng người học (null nếu là thẻ mới với người đó). */
+    public DeckCardResponseDTO toCardResponse(DeckCard card, com.englishsmart.learning.entity.SrsState userState) {
+        DeckCardResponseDTO dto = modelMapper.map(card, DeckCardResponseDTO.class);
+        if (card.getDeck() != null) {
+            dto.setDeckId(card.getDeck().getId());
+        }
+        if (userState != null) {
+            applyState(dto, userState);
+        }
+        return dto;
+    }
+
+    private void applyState(DeckCardResponseDTO dto, com.englishsmart.learning.entity.SrsState state) {
+        dto.setIntervalDays(state.getIntervalDays());
+        dto.setRepetitions(state.getRepetitions());
+        dto.setEaseFactor(state.getEaseFactor() != null ? state.getEaseFactor().doubleValue() : null);
+        dto.setDueDate(state.getDueDate());
+        dto.setSrsStage(state.getSrsStage() != null ? state.getSrsStage().name() : null);
     }
 }
