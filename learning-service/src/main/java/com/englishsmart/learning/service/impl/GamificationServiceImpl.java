@@ -36,9 +36,7 @@ public class GamificationServiceImpl implements GamificationService {
     private final com.englishsmart.learning.client.NotificationProducerClient notificationProducerClient;
     private final AuthServiceClient authServiceClient;
     private final SocialServiceClient socialServiceClient;
-    private final com.englishsmart.learning.repository.ReviewLogRepository reviewLogRepository;
-    private final com.englishsmart.learning.repository.SrsStateRepository srsStateRepository;
-    private final com.englishsmart.learning.repository.ExamAttemptRepository examAttemptRepository;
+    private final DailyTaskPlanner dailyTaskPlanner;
 
     @Override
     @Transactional
@@ -342,31 +340,6 @@ public class GamificationServiceImpl implements GamificationService {
     }
 
     private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-    private static final int DAILY_QUEST_XP = 50;
-
-    /** Nhiệm vụ ngày tính từ hoạt động thật trong ngày (giờ Việt Nam). */
-    private List<Map<String, Object>> buildDailyTasks(Long userId) {
-        OffsetDateTime startOfDay = LocalDate.now(VN_ZONE).atStartOfDay(VN_ZONE).toOffsetDateTime();
-        long reviewed = reviewLogRepository.countByUserSince(userId, startOfDay);
-        long learned = srsStateRepository.countByUserIdAndLearnedAtGreaterThanEqual(userId, startOfDay);
-        long exams = examAttemptRepository.countByUserIdAndSubmittedAtGreaterThanEqual(userId, startOfDay);
-        List<Map<String, Object>> tasks = new ArrayList<>();
-        tasks.add(dailyTask(1, "Ôn tập 10 thẻ từ vựng Flashcard", 10, reviewed));
-        tasks.add(dailyTask(2, "Học 5 từ vựng mới", 5, learned));
-        tasks.add(dailyTask(3, "Hoàn thành 1 bài kiểm tra (Quiz)", 1, exams));
-        return tasks;
-    }
-
-    private static Map<String, Object> dailyTask(int id, String description, int target, long current) {
-        Map<String, Object> t = new HashMap<>();
-        t.put("taskId", id);
-        t.put("descriptionVi", description);
-        t.put("targetCount", target);
-        t.put("currentCount", (int) Math.min(current, target));
-        t.put("isCompleted", current >= target);
-        return t;
-    }
-
     private static boolean claimedToday(UserStat stat) {
         return stat != null && LocalDate.now(VN_ZONE).equals(stat.getDailyQuestClaimedDate());
     }
@@ -375,14 +348,18 @@ public class GamificationServiceImpl implements GamificationService {
     @Transactional(readOnly = true)
     public DailyQuestResponseDTO getDailyQuest(Long userId) {
         UserStat stat = userStatRepository.findById(userId).orElse(null);
+        DailyTaskPlanner.DailyPlan plan = dailyTaskPlanner.planFor(userId);
         return DailyQuestResponseDTO.builder()
                 .id(1L)
                 .challengeDate(LocalDate.now(VN_ZONE))
-                .theme("Nhiệm vụ hằng ngày")
-                .difficulty("MEDIUM")
-                .totalXpReward(DAILY_QUEST_XP)
+                .theme(plan.level().level() != null ? "Nhiệm vụ trình độ " + plan.level().level() : "Nhiệm vụ hằng ngày")
+                .difficulty(plan.level().level() != null ? plan.level().level() : "MEDIUM")
+                .cefrLevel(plan.level().level())
+                .estimatedMinutes(plan.level().minutes())
+                .totalXpReward(plan.level().xpReward())
+                .gemReward(plan.level().gemReward())
                 .isClaimed(claimedToday(stat))
-                .tasks(buildDailyTasks(userId))
+                .tasks(plan.tasks())
                 .build();
     }
 
@@ -396,8 +373,8 @@ public class GamificationServiceImpl implements GamificationService {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST, "Bạn đã nhận thưởng nhiệm vụ hôm nay");
         }
-        boolean allDone = buildDailyTasks(userId).stream().allMatch(t -> Boolean.TRUE.equals(t.get("isCompleted")));
-        if (!allDone) {
+        DailyTaskPlanner.DailyPlan plan = dailyTaskPlanner.planFor(userId);
+        if (!plan.allCompleted()) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST, "Hoàn thành tất cả nhiệm vụ hôm nay để nhận thưởng");
         }
@@ -405,10 +382,11 @@ public class GamificationServiceImpl implements GamificationService {
         long currentXp = stat.getXpTotal() != null ? stat.getXpTotal() : 0L;
         int currentGems = stat.getGems() != null ? stat.getGems() : 0;
 
-        long newXp = currentXp + DAILY_QUEST_XP;
+        int xpReward = plan.level().xpReward();
+        long newXp = currentXp + xpReward;
         stat.setXpTotal(newXp);
-        stat.setXpThisWeek((stat.getXpThisWeek() != null ? stat.getXpThisWeek() : 0) + DAILY_QUEST_XP);
-        stat.setGems(currentGems + 10);
+        stat.setXpThisWeek((stat.getXpThisWeek() != null ? stat.getXpThisWeek() : 0) + xpReward);
+        stat.setGems(currentGems + plan.level().gemReward());
         stat.setDailyQuestClaimedDate(LocalDate.now(VN_ZONE));
         userStatRepository.save(stat);
 
@@ -421,7 +399,7 @@ public class GamificationServiceImpl implements GamificationService {
             if (newLevel > oldLevel) {
                 notificationProducerClient.sendLevelUp(userId, newLevel, newXp);
             }
-            notificationProducerClient.sendDailyGoalAchieved(userId, DAILY_QUEST_XP);
+            notificationProducerClient.sendDailyGoalAchieved(userId, xpReward);
         } catch (Exception e) {
             log.warn("Lỗi phát notification quest reward: {}", e.getMessage());
         }
