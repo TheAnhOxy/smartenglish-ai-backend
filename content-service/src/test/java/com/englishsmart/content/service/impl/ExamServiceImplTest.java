@@ -162,6 +162,61 @@ class ExamServiceImplTest {
     }
 
     @Test
+    void createExamDefaultsToDraftAndNormalizesQuestions() {
+        var request = com.englishsmart.content.dto.request.ExamRequestDTO.builder()
+                .title("Imported").category("TOEIC_FULL").durationMinutes(120)
+                .questions(List.of(Map.of("number", "7", "optionA", "Yes", "optionB", "No", "optionC", "Maybe", "answer", "b")))
+                .build();
+        Exam mapped = new Exam();
+        when(modelMapper.map(request, Exam.class)).thenReturn(mapped);
+        when(repository.save(any(Exam.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.createExam(request);
+
+        assertThat(mapped.getStatus()).isEqualTo("draft");
+        assertThat(mapped.getTotalQuestions()).isEqualTo(1);
+        assertThat(mapped.getQuestions().get(0)).containsEntry("part", 2).containsEntry("correctAnswer", "B");
+    }
+
+    @Test
+    void createExamRefusesToPublishInvalidToeicExam() {
+        var request = com.englishsmart.content.dto.request.ExamRequestDTO.builder()
+                .title("Broken").category("TOEIC_FULL").durationMinutes(120).status("published")
+                .questions(List.of(Map.of("questionNumber", 1, "part", 1, "options", List.of("a", "b", "c", "d"), "correctAnswer", "A")))
+                .build();
+        when(modelMapper.map(request, Exam.class)).thenReturn(new Exam());
+
+        assertThatThrownBy(() -> service.createExam(request))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("chưa thể xuất bản");
+    }
+
+    @Test
+    void togglePublishBlocksExamWithErrors() {
+        Exam draft = Exam.builder().id(5L).category("TOEIC_FULL").status("draft").questions(List.of()).build();
+        when(repository.findById(5L)).thenReturn(Optional.of(draft));
+
+        assertThatThrownBy(() -> service.togglePublish(5L))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    @Test
+    void validateReportsOverlapWithExistingExam() {
+        var questions = com.englishsmart.content.service.exam.ToeicExamValidatorTest.validFullExam();
+        Exam existing = Exam.builder().id(21L).title("TOEIC Test 3").status("published").category("TOEIC_FULL")
+                .questions(questions).build();
+        when(repository.findByDeletedAtIsNull()).thenReturn(List.of(existing));
+        var request = com.englishsmart.content.dto.request.ExamRequestDTO.builder()
+                .title("Copy").category("TOEIC_FULL").durationMinutes(120).questions(questions).build();
+
+        var result = service.validateExam(request, null);
+
+        assertThat(result.isValid()).isTrue();
+        assertThat(result.getDuplicates()).singleElement()
+                .satisfies(d -> assertThat(d.getSharedQuestions()).isEqualTo(200));
+    }
+
+    @Test
     void publicDetailRejectsExamThatIsNotPublishedOrWasDeleted() {
         when(repository.findByIdAndStatusIgnoreCaseAndDeletedAtIsNull(99L, "published"))
                 .thenReturn(Optional.empty());

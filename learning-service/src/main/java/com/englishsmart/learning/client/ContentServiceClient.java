@@ -26,6 +26,15 @@ public interface ContentServiceClient {
             @RequestParam(value = "size", defaultValue = "100") int size
     );
 
+    /** Danh sách đề đã xuất bản (phân trang từ 1), dùng để giao bài cụ thể trong nhiệm vụ ngày. */
+    @GetMapping("/content/exams")
+    ClientApiResponse<PageClientDTO<java.util.Map<String, Object>>> listPublishedExams(
+            @RequestParam("category") String category,
+            @RequestParam(value = "cefrLevel", required = false) String cefrLevel,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
     @GetMapping("/content/exams/{id}")
     ClientApiResponse<java.util.Map<String, Object>> getExamById(@PathVariable("id") Long id);
 
