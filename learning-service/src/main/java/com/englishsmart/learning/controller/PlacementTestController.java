@@ -5,6 +5,7 @@ import com.englishsmart.learning.dto.response.ApiResponse;
 import com.englishsmart.learning.dto.response.PlacementSessionResponseDTO;
 import com.englishsmart.learning.dto.response.PlacementTestResultDTO;
 import com.englishsmart.learning.security.JwtIdentityService;
+import com.englishsmart.learning.service.LearningPlanService;
 import com.englishsmart.learning.service.PlacementTestService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,6 +25,7 @@ public class PlacementTestController {
 
     private final PlacementTestService placementTestService;
     private final JwtIdentityService identityService;
+    private final LearningPlanService learningPlanService;
 
     private Long resolveUserId(String authorization) {
         if (authorization != null && authorization.startsWith("Bearer ")) {
@@ -59,6 +61,21 @@ public class PlacementTestController {
                         .status(HttpStatus.OK.value())
                         .message("Lấy trạng thái bài kiểm tra đầu vào thành công")
                         .data(placementTestService.getPlacementStatus(userId))
+                        .build()
+        );
+    }
+
+    @Operation(summary = "Kế hoạch học sau bài kiểm tra đầu vào: điểm kỹ năng, kỹ năng cần cải thiện, mục tiêu tuần")
+    @GetMapping("/plan")
+    public ResponseEntity<ApiResponse> getLearningPlan(
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        Long userId = resolveUserId(authorization);
+        return ResponseEntity.ok(
+                ApiResponse.builder()
+                        .status(HttpStatus.OK.value())
+                        .message("Lấy kế hoạch học thành công")
+                        .data(learningPlanService.getLearningPlan(userId))
                         .build()
         );
     }

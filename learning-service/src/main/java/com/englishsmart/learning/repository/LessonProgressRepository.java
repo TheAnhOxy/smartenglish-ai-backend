@@ -17,4 +17,11 @@ public interface LessonProgressRepository extends JpaRepository<LessonProgress, 
     List<LessonProgress> findByUserId(Long userId);
 
     List<LessonProgress> findByUserIdAndStatus(Long userId, LessonProgressStatus status);
+
+    /** Số bài học đã hoàn thành kể từ một thời điểm (dùng cho mục tiêu tuần). */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT COUNT(lp) FROM LessonProgress lp WHERE lp.userId = :userId AND lp.status = :status AND lp.completedAt >= :since")
+    long countCompletedSince(@org.springframework.data.repository.query.Param("userId") Long userId,
+                             @org.springframework.data.repository.query.Param("status") LessonProgressStatus status,
+                             @org.springframework.data.repository.query.Param("since") java.time.OffsetDateTime since);
 }

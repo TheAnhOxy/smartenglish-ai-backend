@@ -7,6 +7,8 @@ import com.englishsmart.learning.exception.ForBiddenException;
 import com.englishsmart.learning.exception.GlobalExceptionHandling;
 import com.englishsmart.learning.security.AuthenticatedUser;
 import com.englishsmart.learning.security.JwtIdentityService;
+import com.englishsmart.learning.dto.response.LearningPlanDTO;
+import com.englishsmart.learning.service.LearningPlanService;
 import com.englishsmart.learning.service.PlacementTestService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +45,9 @@ class PlacementTestControllerTest {
     @Mock
     private JwtIdentityService identityService;
 
+    @Mock
+    private LearningPlanService learningPlanService;
+
     @InjectMocks
     private PlacementTestController placementTestController;
 
@@ -55,6 +60,26 @@ class PlacementTestControllerTest {
         mockMvc = MockMvcBuilders.standaloneSetup(placementTestController)
                 .setControllerAdvice(new GlobalExceptionHandling())
                 .build();
+    }
+
+    @Test
+    @DisplayName("GET /learning/placement/plan trả kỹ năng cần cải thiện và mục tiêu tuần của người đăng nhập")
+    void getLearningPlan_returnsWeakSkillsAndWeeklyGoal() throws Exception {
+        when(identityService.requireUser(any())).thenReturn(mockUser);
+        when(learningPlanService.getLearningPlan(100L)).thenReturn(LearningPlanDTO.builder()
+                .placementCompleted(true)
+                .cefrLevel("B1")
+                .skills(Map.of("listening", 20))
+                .weakSkills(List.of("listening"))
+                .weeklyGoal(LearningPlanDTO.WeeklyGoal.builder().lessonsTarget(4).cardsTarget(80).cardsReviewed(12).build())
+                .build());
+
+        mockMvc.perform(get("/learning/placement/plan").header("Authorization", "Bearer valid-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.cefrLevel").value("B1"))
+                .andExpect(jsonPath("$.data.weakSkills[0]").value("listening"))
+                .andExpect(jsonPath("$.data.weeklyGoal.cardsTarget").value(80))
+                .andExpect(jsonPath("$.data.weeklyGoal.cardsReviewed").value(12));
     }
 
     @Test
