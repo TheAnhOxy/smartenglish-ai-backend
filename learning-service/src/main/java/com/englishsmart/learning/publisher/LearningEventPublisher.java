@@ -46,6 +46,23 @@ public class LearningEventPublisher {
         publishSrsReviewEvent(userId, payload, null);
     }
 
+    /**
+     * Nhắc ôn thẻ đến hạn. eventId cố định theo (người dùng, ngày) để chạy lại tác vụ hay nhiều bản sao dịch vụ
+     * cũng chỉ tạo một thông báo mỗi ngày (notification-service chống trùng theo eventId).
+     */
+    public void publishSrsDueReminder(Long userId, long dueCount, java.time.LocalDate reminderDate) {
+        LearningEventEnvelope<SrsDueReminderPayload> envelope = LearningEventEnvelope.<SrsDueReminderPayload>builder()
+                .eventId("srs-due-" + userId + "-" + reminderDate)
+                .eventType("SRS_DUE_REMINDER")
+                .version(1)
+                .occurredAt(Instant.now())
+                .userId(userId)
+                .correlationId(UUID.randomUUID().toString())
+                .payload(SrsDueReminderPayload.builder().dueCount(dueCount).reminderDate(reminderDate.toString()).build())
+                .build();
+        applicationEventPublisher.publishEvent(new SrsDueReminderDomainEvent(envelope));
+    }
+
     public void publishSrsReviewEvent(Long userId, SrsReviewCompletedPayload payload, String correlationId) {
         LearningEventEnvelope<SrsReviewCompletedPayload> envelope = LearningEventEnvelope.<SrsReviewCompletedPayload>builder()
                 .eventId(UUID.randomUUID().toString())
