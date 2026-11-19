@@ -283,57 +283,57 @@ public class AdminRoleServiceImpl implements AdminRoleService {
         return List.of(
                 Map.of(
                         "key", "mobile_learning",
-                        "title", "Học tập & Trải nghiệm trên Mobile (Học viên & Khách)",
+                        "title", "Học tập",
                         "icon", "Smartphone",
                         "items", List.of(
-                                Map.of("key", "learn_flashcard", "label", "Học từ vựng & Thẻ ghi nhớ (Flashcard SRS)"),
-                                Map.of("key", "learn_courses", "label", "Học bài giảng Khóa học (Ngữ pháp, Đọc, Nghe, Phát âm)"),
-                                Map.of("key", "take_quiz_exam", "label", "Làm bài tập trắc nghiệm (Quiz) & Thi thử"),
-                                Map.of("key", "use_ai_scan", "label", "Quét ảnh nhận diện từ vựng AI (AI Camera Scan)"),
-                                Map.of("key", "join_class_submit", "label", "Tham gia lớp học, xem và nộp bài tập về nhà"),
-                                Map.of("key", "use_community", "label", "Tham gia Cộng đồng, Bảng xếp hạng & Nhắn tin")
+                                Map.of("key", "learn_flashcard", "label", "Học từ vựng bằng flashcard"),
+                                Map.of("key", "learn_courses", "label", "Học khóa học"),
+                                Map.of("key", "take_quiz_exam", "label", "Làm bài kiểm tra và thi thử"),
+                                Map.of("key", "use_ai_scan", "label", "Chụp ảnh nhận diện từ vựng"),
+                                Map.of("key", "join_class_submit", "label", "Tham gia lớp học và nộp bài"),
+                                Map.of("key", "use_community", "label", "Dùng cộng đồng và nhắn tin")
                         )
                 ),
                 Map.of(
                         "key", "classes",
-                        "title", "Quản lý Lớp học & Học viên",
+                        "title", "Lớp học",
                         "icon", "GraduationCap",
                         "items", List.of(
-                                Map.of("key", "view_students", "label", "Xem danh sách học viên trong lớp"),
-                                Map.of("key", "edit_students", "label", "Thêm, duyệt và cập nhật học viên"),
-                                Map.of("key", "delete_students", "label", "Xóa học viên khỏi lớp học"),
-                                Map.of("key", "create_classes", "label", "Tạo và quản lý lớp học"),
-                                Map.of("key", "assign_homework", "label", "Giao bài tập và chấm điểm")
+                                Map.of("key", "view_students", "label", "Xem học viên trong lớp"),
+                                Map.of("key", "edit_students", "label", "Duyệt và cập nhật học viên"),
+                                Map.of("key", "delete_students", "label", "Xóa học viên khỏi lớp"),
+                                Map.of("key", "create_classes", "label", "Quản lý lớp học"),
+                                Map.of("key", "assign_homework", "label", "Giao bài và chấm điểm")
                         )
                 ),
                 Map.of(
                         "key", "content_ai",
-                        "title", "Học liệu, Khóa học & Trợ lý AI",
+                        "title", "Học liệu và AI",
                         "icon", "BookOpen",
                         "items", List.of(
-                                Map.of("key", "access_ai_tools", "label", "Sử dụng Trợ lý AI (Luyện nói Mascot, Chấm điểm & Tạo nội dung AI)"),
-                                Map.of("key", "create_lessons", "label", "Quản lý khóa học và bài giảng (Từ vựng, Ngữ pháp, Đọc, Nghe, Phát âm)"),
-                                Map.of("key", "publish_exams", "label", "Quản lý ngân hàng đề thi và bài kiểm tra"),
-                                Map.of("key", "approve_public_content", "label", "Phê duyệt học liệu và nội dung công khai")
+                                Map.of("key", "access_ai_tools", "label", "Sử dụng trợ lý AI"),
+                                Map.of("key", "create_lessons", "label", "Quản lý khóa học và bài giảng"),
+                                Map.of("key", "publish_exams", "label", "Quản lý đề thi"),
+                                Map.of("key", "approve_public_content", "label", "Phê duyệt nội dung")
                         )
                 ),
                 Map.of(
                         "key", "business",
-                        "title", "Doanh thu & Gói dịch vụ",
+                        "title", "Doanh thu",
                         "icon", "CreditCard",
                         "items", List.of(
-                                Map.of("key", "view_revenue", "label", "Xem báo cáo doanh thu và hóa đơn giao dịch"),
-                                Map.of("key", "manage_pricing", "label", "Quản lý gói cước và mã giảm giá")
+                                Map.of("key", "view_revenue", "label", "Xem doanh thu và giao dịch"),
+                                Map.of("key", "manage_pricing", "label", "Quản lý gói Premium và mã giảm giá")
                         )
                 ),
                 Map.of(
                         "key", "system",
-                        "title", "Hệ thống & Kiểm duyệt",
+                        "title", "Hệ thống",
                         "icon", "Shield",
                         "items", List.of(
-                                Map.of("key", "manage_reports", "label", "Kiểm duyệt cộng đồng và xử lý báo cáo vi phạm"),
-                                Map.of("key", "manage_settings", "label", "Cấu hình cài đặt hệ thống và phân quyền"),
-                                Map.of("key", "view_audit_logs", "label", "Xem nhật ký hoạt động hệ thống")
+                                Map.of("key", "manage_reports", "label", "Xử lý báo cáo vi phạm"),
+                                Map.of("key", "manage_settings", "label", "Quản lý người dùng và cài đặt"),
+                                Map.of("key", "view_audit_logs", "label", "Xem nhật ký hoạt động")
                         )
                 )
         );
