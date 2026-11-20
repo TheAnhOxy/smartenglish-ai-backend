@@ -13,6 +13,7 @@ import com.englishsmart.learning.repository.BadgeDefinitionRepository;
 import com.englishsmart.learning.repository.UserBadgeRepository;
 import com.englishsmart.learning.repository.UserStatRepository;
 import com.englishsmart.learning.service.GamificationService;
+import com.englishsmart.learning.util.BadgeRules;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -382,7 +383,29 @@ public class GamificationServiceImpl implements GamificationService {
         long currentXp = stat.getXpTotal() != null ? stat.getXpTotal() : 0L;
         int currentGems = stat.getGems() != null ? stat.getGems() : 0;
 
-        int xpReward = plan.level().xpReward();
+        int questsCompleted = (stat.getDailyQuestsCompleted() != null ? stat.getDailyQuestsCompleted() : 0) + 1;
+        stat.setDailyQuestsCompleted(questsCompleted);
+
+        // Huy hiệu đạt được sau lần hoàn thành này (nhiệm vụ, chuỗi ngày học)
+        Set<Long> owned = userBadgeRepository.findByUserId(userId).stream()
+                .map(UserBadge::getBadgeId)
+                .collect(Collectors.toSet());
+        List<BadgeDefinition> earned = BadgeRules.newlyEarned(
+                badgeDefinitionRepository.findAll(),
+                owned,
+                Map.of(BadgeRules.DAILY_QUESTS_COMPLETED, questsCompleted,
+                        BadgeRules.STREAK_DAYS, stat.getStreakCurrent() != null ? stat.getStreakCurrent() : 0));
+        OffsetDateTime now = OffsetDateTime.now(VN_ZONE);
+        for (BadgeDefinition badge : earned) {
+            userBadgeRepository.save(UserBadge.builder()
+                    .userId(userId)
+                    .badgeId(badge.getId())
+                    .earnedAt(now)
+                    .isFeatured(false)
+                    .build());
+        }
+
+        int xpReward = plan.level().xpReward() + BadgeRules.xpOf(earned);
         long newXp = currentXp + xpReward;
         stat.setXpTotal(newXp);
         stat.setXpThisWeek((stat.getXpThisWeek() != null ? stat.getXpThisWeek() : 0) + xpReward);
@@ -404,7 +427,21 @@ public class GamificationServiceImpl implements GamificationService {
             log.warn("Lỗi phát notification quest reward: {}", e.getMessage());
         }
 
-        return getDashboard(userId);
+        GamificationDashboardDTO dashboard = getDashboard(userId);
+        dashboard.setNewBadges(earned.stream()
+                .map(b -> BadgeResponseDTO.builder()
+                        .id(b.getId())
+                        .slug(b.getSlug())
+                        .nameVi(b.getNameVi())
+                        .descriptionVi(b.getDescriptionVi())
+                        .category(b.getCategory() != null ? b.getCategory().name() : "GENERAL")
+                        .rarity(b.getRarity() != null ? b.getRarity().name() : "COMMON")
+                        .xpReward(b.getXpReward())
+                        .isEarned(true)
+                        .earnedAt(now)
+                        .build())
+                .toList());
+        return dashboard;
     }
 
     /** Vật phẩm thật sự có tác dụng trong hệ thống; giá tính bằng Coin (người học kiếm Coin khi hoàn thành bài học). */

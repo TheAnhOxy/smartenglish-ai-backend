@@ -43,4 +43,6 @@ public class UserStat {
     private java.time.LocalDate lastStudyDate; // Ngày học gần nhất để tính streak
 
     private java.time.LocalDate dailyQuestClaimedDate; // Ngày gần nhất đã nhận thưởng nhiệm vụ hằng ngày
+
+    private Integer dailyQuestsCompleted; // Số lần đã hoàn thành và nhận thưởng nhiệm vụ hằng ngày (xét huy hiệu)
 }
