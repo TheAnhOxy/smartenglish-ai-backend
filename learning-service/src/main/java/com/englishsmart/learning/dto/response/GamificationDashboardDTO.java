@@ -25,4 +25,6 @@ public class GamificationDashboardDTO {
     private Integer totalWordsLearned;
     private Integer totalStudyDays;
     private Integer longestSessionMin;
+    /** Huy hiệu vừa nhận trong thao tác này (chỉ có khi nhận thưởng nhiệm vụ). */
+    private java.util.List<BadgeResponseDTO> newBadges;
 }
