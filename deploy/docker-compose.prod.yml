@@ -24,6 +24,8 @@ x-common-env: &common-env
   KAFKA_BOOTSTRAP_SERVERS: smartenglish-kafka:9092
   SPRING_KAFKA_BOOTSTRAP_SERVERS: smartenglish-kafka:9092
   EUREKA_DEFAULT_ZONE: http://smartenglish-discovery-service:8761/eureka/
+  # auth/learning/teacher-service mặc định gọi localhost:8086 (sai trong container) -> OTP và thông báo không gửi được
+  APP_SERVICES_NOTIFICATION_URL: http://smartenglish-notification-service:8086
   JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
   INTERNAL_SECRET: ${INTERNAL_SECRET:?INTERNAL_SECRET is required}
   SPRING_DATASOURCE_USERNAME: ${DB_USERNAME:?DB_USERNAME is required}

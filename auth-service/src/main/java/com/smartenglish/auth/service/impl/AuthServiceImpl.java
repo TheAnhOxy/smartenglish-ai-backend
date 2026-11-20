@@ -87,8 +87,24 @@ public class AuthServiceImpl implements AuthService {
     public RegisterResponseDTO register(RegisterRequestDTO request) {
         String cleanEmail = request.getEmail().trim().toLowerCase();
         log.info("Xử lý đăng ký tài khoản cho email: {}", cleanEmail);
-        if (userRepository.existsByEmail(cleanEmail)) {
-            throw new InvalidDataException("Email đã được sử dụng trong hệ thống");
+        Optional<User> existing = userRepository.findByEmail(cleanEmail);
+        if (existing.isPresent()) {
+            User pending = existing.get();
+            if (Boolean.TRUE.equals(pending.getIsEmailVerified())) {
+                throw new InvalidDataException("Email đã được sử dụng trong hệ thống");
+            }
+            // Email đã đăng ký nhưng chưa xác thực (VD: lần trước mail OTP không tới): cập nhật mật khẩu mới
+            // và gửi lại OTP thay vì báo trùng. Vẫn an toàn vì phải nhập đúng OTP gửi tới email mới đăng nhập được.
+            pending.setPasswordHash(passwordEncoder.encode(request.getPassword()));
+            userRepository.save(pending);
+            resendOtp(ResendOtpRequestDTO.builder().email(cleanEmail).build());
+            return RegisterResponseDTO.builder()
+                    .email(pending.getEmail())
+                    .displayName(pending.getDisplayName())
+                    .requireOtp(true)
+                    .expiresInSec(300L)
+                    .message("Email này đã đăng ký nhưng chưa xác thực. Mã OTP mới đã được gửi về email của bạn.")
+                    .build();
         }
         if (request.getUsername() != null && !request.getUsername().isBlank() && userRepository.existsByUsername(request.getUsername().trim())) {
             throw new InvalidDataException("Tên người dùng (username) đã được sử dụng");
