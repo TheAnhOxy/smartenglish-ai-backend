@@ -45,7 +45,8 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
             "x-forwarded-user",
             "x-gateway-user-id",
             "x-gateway-user-role",
-            "x-gateway-user-email"
+            "x-gateway-user-email",
+            "x-gateway-user-plan"
     );
 
     @Override
@@ -238,6 +239,10 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
         }
         if (claims.getEmail() != null) {
             builder.header("X-Gateway-User-Email", claims.getEmail());
+        }
+        if (claims.getPlan() != null) {
+            // Gói hiệu lực (auth-service ghi FREE khi gói đã hết hạn) để service kiểm tra nội dung Premium
+            builder.header("X-Gateway-User-Plan", claims.getPlan());
         }
     }
 }

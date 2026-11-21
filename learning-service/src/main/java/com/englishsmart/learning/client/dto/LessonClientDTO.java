@@ -28,4 +28,5 @@ public class LessonClientDTO {
     private Long prerequisiteLessonId;
     private Short estimatedMin;
     private Boolean isFreePreview;
+    private Boolean coursePremium;
 }

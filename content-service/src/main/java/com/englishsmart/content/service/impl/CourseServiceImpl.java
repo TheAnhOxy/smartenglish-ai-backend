@@ -161,6 +161,7 @@ public class CourseServiceImpl implements CourseService {
             dto.setCourseId(course.getId());
             dto.setCourseTitleVi(course.getTitleVi());
             dto.setCourseTitleEn(course.getTitleEn());
+            dto.setCoursePremium(Boolean.TRUE.equals(course.getIsPremium()));
         }
         if (l.getPrerequisiteLesson() != null) {
             dto.setPrerequisiteLessonId(l.getPrerequisiteLesson().getId());

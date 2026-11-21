@@ -27,7 +27,8 @@ public class JwtIdentityService {
             return new AuthenticatedUser(
                     Long.valueOf(claims.getSubject()),
                     String.valueOf(claims.getOrDefault("role", "STUDENT")).toUpperCase(),
-                    String.valueOf(claims.getOrDefault("displayName", "Người dùng"))
+                    String.valueOf(claims.getOrDefault("displayName", "Người dùng")),
+                    String.valueOf(claims.getOrDefault("plan", "FREE")).toUpperCase()
             );
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Phiên đăng nhập không hợp lệ hoặc đã hết hạn");
