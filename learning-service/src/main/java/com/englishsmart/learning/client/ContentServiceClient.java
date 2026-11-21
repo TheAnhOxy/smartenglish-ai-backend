@@ -14,7 +14,7 @@ public interface ContentServiceClient {
     @GetMapping("/content/courses/tree")
     ClientApiResponse<List<CourseTreeClientDTO>> getCourseCurriculumTree();
 
-    @GetMapping("/content/lessons/{id}")
+    @GetMapping("/content/lessons/{id}/internal")
     ClientApiResponse<LessonClientDTO> getLessonById(@PathVariable("id") Long id);
 
     @GetMapping("/content/topics")

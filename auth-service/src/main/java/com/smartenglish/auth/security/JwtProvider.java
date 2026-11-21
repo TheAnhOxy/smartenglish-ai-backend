@@ -1,6 +1,7 @@
 package com.smartenglish.auth.security;
 
 import com.smartenglish.auth.entity.User;
+import com.smartenglish.auth.util.EffectivePlan;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -58,7 +59,8 @@ public class JwtProvider {
                 .claim("email", user.getEmail())
                 .claim("role", user.getRole() != null ? user.getRole().name() : "STUDENT")
                 .claim("displayName", user.getDisplayName())
-                .claim("plan", user.getPlan() != null ? user.getPlan().name() : "FREE")
+                // Gói hết hạn ghi FREE ngay, không chờ job hạ gói định kỳ
+                .claim("plan", EffectivePlan.of(user.getPlan(), user.getPlanExpiresAt(), java.time.OffsetDateTime.now()).name())
                 .claim("sid", sessionId)
                 .issuedAt(now)
                 .expiration(expiryDate)

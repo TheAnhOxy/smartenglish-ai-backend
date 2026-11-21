@@ -18,7 +18,8 @@ public interface LearningPathService {
 
     SkillsAnalysisDTO getSkillsAnalysis(Long userId);
 
-    LessonDetailResponseDTO getLessonDetail(Long userId, String lessonId);
+    /** canAccessPremium: người gọi được xem bài của khóa Premium (xem LessonAccessPolicy). */
+    LessonDetailResponseDTO getLessonDetail(Long userId, String lessonId, boolean canAccessPremium);
 
     LessonCompletionResponseDTO completeLesson(Long userId, String lessonId);
 }

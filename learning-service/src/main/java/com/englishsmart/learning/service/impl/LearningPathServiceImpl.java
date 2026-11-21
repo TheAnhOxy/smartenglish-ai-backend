@@ -1,5 +1,8 @@
 package com.englishsmart.learning.service.impl;
 
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
+import com.englishsmart.learning.util.LessonAccessPolicy;
 import com.englishsmart.learning.client.ContentServiceClient;
 import com.englishsmart.learning.client.dto.ClientApiResponse;
 import com.englishsmart.learning.client.dto.CourseTreeClientDTO;
@@ -357,7 +360,7 @@ public class LearningPathServiceImpl implements LearningPathService {
 
     @Override
     @Transactional(readOnly = true)
-    public LessonDetailResponseDTO getLessonDetail(Long userId, String lessonId) {
+    public LessonDetailResponseDTO getLessonDetail(Long userId, String lessonId, boolean canAccessPremium) {
         long numericId = parseLessonNumber(lessonId);
         log.info("Lấy chi tiết bài học userId={}, lessonId={} qua OpenFeign", userId, numericId);
 
@@ -377,6 +380,12 @@ public class LearningPathServiceImpl implements LearningPathService {
             }
         } catch (Exception e) {
             log.warn("Lỗi gọi OpenFeign getLessonById({}): {}", numericId, e.getMessage());
+        }
+
+        if (lessonData != null
+                && LessonAccessPolicy.isLocked(lessonData.getCoursePremium(), lessonData.getIsFreePreview())
+                && !canAccessPremium) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, LessonAccessPolicy.LOCKED_MESSAGE);
         }
 
         if (lessonData != null) {

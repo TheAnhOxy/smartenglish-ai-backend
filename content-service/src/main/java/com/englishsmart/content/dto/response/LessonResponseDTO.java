@@ -24,4 +24,5 @@ public class LessonResponseDTO {
     private Long prerequisiteLessonId;
     private Short estimatedMin;
     private Boolean isFreePreview;
+    private Boolean coursePremium; // Khóa học chứa bài là Premium (khoá các bài không phải học thử)
 }

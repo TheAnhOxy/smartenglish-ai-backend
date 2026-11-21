@@ -267,3 +267,27 @@ async def reserve_daily_writing_check(user_id: int, limit: int):
         return key, used + 1
     allowed, used = await _redis_client.eval(_RESERVE_CHAT, 1, key, limit, _chat_ttl())
     return (key if allowed else None), int(used)
+
+
+def _scan_quota_key(user_id: int) -> str:
+    return f"scan:quota:{user_id}:{datetime.datetime.now(_CHAT_TZ).date().isoformat()}"
+
+
+async def get_daily_scans(user_id: int) -> int:
+    key = _scan_quota_key(user_id)
+    if _redis_client is None:
+        return _FALLBACK_COUNTS.get(key, 0)
+    return int(await _redis_client.get(key) or 0)
+
+
+async def reserve_daily_scan(user_id: int, limit: int):
+    """Giữ chỗ 1 lượt quét ảnh trong ngày (atomic); hoàn lại bằng refund_daily_chat_message(key) nếu quét lỗi."""
+    key = _scan_quota_key(user_id)
+    if _redis_client is None:
+        used = _FALLBACK_COUNTS.get(key, 0)
+        if used >= limit:
+            return None, used
+        _FALLBACK_COUNTS[key] = used + 1
+        return key, used + 1
+    allowed, used = await _redis_client.eval(_RESERVE_CHAT, 1, key, limit, _chat_ttl())
+    return (key if allowed else None), int(used)

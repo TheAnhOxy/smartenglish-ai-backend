@@ -1,5 +1,6 @@
 package com.englishsmart.learning.controller;
 
+import com.englishsmart.learning.util.LessonAccessPolicy;
 import com.englishsmart.learning.dto.response.ApiResponse;
 import com.englishsmart.learning.security.JwtIdentityService;
 import com.englishsmart.learning.service.LearningPathService;
@@ -26,8 +27,9 @@ public class LessonController {
             @PathVariable("id") String id,
             @RequestHeader(value = "Authorization", required = false) String authorization
     ) {
-        Long userId = identityService.requireUser(authorization).id();
-        var detail = learningPathService.getLessonDetail(userId, id);
+        var user = identityService.requireUser(authorization);
+        var detail = learningPathService.getLessonDetail(user.id(), id,
+                LessonAccessPolicy.canAccessPremium(user.role(), user.plan()));
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
                 .message("Lấy chi tiết bài học thành công")

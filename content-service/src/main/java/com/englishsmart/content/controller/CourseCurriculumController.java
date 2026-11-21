@@ -5,6 +5,8 @@ import com.englishsmart.content.dto.response.CourseTreeDTO;
 import com.englishsmart.content.dto.response.LessonResponseDTO;
 import com.englishsmart.content.service.CourseService;
 import com.englishsmart.content.service.LessonService;
+import com.englishsmart.content.util.LessonAccessPolicy;
+import org.springframework.web.server.ResponseStatusException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -37,9 +39,28 @@ public class CourseCurriculumController {
                 .build());
     }
 
-    @Operation(summary = "Lấy chi tiết bài học theo ID")
+    @Operation(summary = "Lấy chi tiết bài học theo ID (bài của khóa Premium chỉ mở cho tài khoản Premium)")
     @GetMapping("/lessons/{id}")
-    public ResponseEntity<ApiResponse<LessonResponseDTO>> getLessonById(@PathVariable("id") Long id) {
+    public ResponseEntity<ApiResponse<LessonResponseDTO>> getLessonById(
+            @PathVariable("id") Long id,
+            @RequestHeader(value = "X-Gateway-User-Role", required = false) String role,
+            @RequestHeader(value = "X-Gateway-User-Plan", required = false) String plan
+    ) {
+        LessonResponseDTO lesson = lessonService.getLessonById(id);
+        if (LessonAccessPolicy.isLocked(lesson.getCoursePremium(), lesson.getIsFreePreview())
+                && !LessonAccessPolicy.canAccessPremium(role, plan)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, LessonAccessPolicy.LOCKED_MESSAGE);
+        }
+        return ResponseEntity.ok(ApiResponse.<LessonResponseDTO>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy chi tiết bài học thành công")
+                .data(lesson)
+                .build());
+    }
+
+    @Operation(summary = "Chi tiết bài học cho service nội bộ (learning-service tự kiểm tra quyền Premium)")
+    @GetMapping("/lessons/{id}/internal")
+    public ResponseEntity<ApiResponse<LessonResponseDTO>> getInternalLessonById(@PathVariable("id") Long id) {
         LessonResponseDTO lesson = lessonService.getLessonById(id);
         return ResponseEntity.ok(ApiResponse.<LessonResponseDTO>builder()
                 .status(HttpStatus.OK.value())
