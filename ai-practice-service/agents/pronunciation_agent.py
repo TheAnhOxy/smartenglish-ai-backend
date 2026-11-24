@@ -23,6 +23,7 @@ from google.genai import types
 
 from config import config
 from services.gemini_service import gemini_service
+from services import model_health
 
 logger = logging.getLogger(__name__)
 
@@ -151,7 +152,7 @@ def normalize_assessment(raw: Any, transcript: str, target_text: str) -> dict:
 def _ask_gemini(audio: bytes, mime_type: str, prompt: str) -> Optional[dict]:
     # Không dùng system_instruction/JSON mode: request có audio tới gemini-2.5 đi qua API v1 và bị từ chối (400).
     gen_config = types.GenerateContentConfig(temperature=0.1, max_output_tokens=2000)
-    for model in config.GEMINI_MODELS:
+    for model in model_health.available(config.GEMINI_MODELS):
         try:
             response = gemini_service.client.models.generate_content(
                 model=model,
@@ -165,6 +166,7 @@ def _ask_gemini(audio: bytes, mime_type: str, prompt: str) -> Optional[dict]:
             if parsed:
                 return parsed
         except Exception as error:
+            model_health.report_failure(model, error)
             logger.warning("Pronunciation model %s failed: %s", model, type(error).__name__)
     return None
 
@@ -187,7 +189,9 @@ class PronunciationAgent:
 
         # Bước 1: nghe mù — không cho AI biết câu mục tiêu
         from agents.chat_agent import chat_agent
-        transcript = await chat_agent.transcribe_audio(audio, mime, timeout_seconds=20)
+        transcript, ai_failed = await chat_agent.transcribe_audio_detailed(audio, mime, timeout_seconds=25)
+        if ai_failed:
+            raise PronunciationError("AI chấm phát âm đang quá tải. Hãy thử lại sau ít phút.", 503)
         if not transcript or not _words(transcript):
             raise PronunciationError("Không nghe thấy giọng nói. Hãy nói to, rõ và gần micro hơn.")
 

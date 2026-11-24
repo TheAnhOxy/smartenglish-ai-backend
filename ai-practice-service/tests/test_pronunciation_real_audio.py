@@ -86,7 +86,7 @@ class EvaluateEndpointTest(unittest.TestCase):
 
     def test_silence_is_422_and_scoring_is_skipped(self):
         req = speaking.PronunciationEvaluateRequest(targetText=TARGET, audioBase64=AUDIO)
-        with mock.patch.object(speaking.chat_agent, "transcribe_audio", new=mock.AsyncMock(return_value=None)),                 mock.patch.object(pa, "_ask_gemini") as ask:
+        with mock.patch.object(speaking.chat_agent, "transcribe_audio_detailed", new=mock.AsyncMock(return_value=(None, False))),                 mock.patch.object(pa, "_ask_gemini") as ask:
             with self.assertRaises(HTTPException) as ctx:
                 run(speaking.evaluate_pronunciation(req, USER))
         self.assertEqual(ctx.exception.status_code, 422)
@@ -94,7 +94,7 @@ class EvaluateEndpointTest(unittest.TestCase):
 
     def test_blind_transcript_then_scoring(self):
         req = speaking.PronunciationEvaluateRequest(targetText=TARGET, audioBase64=AUDIO, audioMimeType="audio/x-m4a")
-        with mock.patch.object(speaking.chat_agent, "transcribe_audio", new=mock.AsyncMock(return_value=TARGET)) as tr,                 mock.patch.object(pa, "_ask_gemini", return_value=GOOD) as ask,                 mock.patch.object(pa.PronunciationAgent, "_record_activity", new=mock.AsyncMock()):
+        with mock.patch.object(speaking.chat_agent, "transcribe_audio_detailed", new=mock.AsyncMock(return_value=(TARGET, False))) as tr,                 mock.patch.object(pa, "_ask_gemini", return_value=GOOD) as ask,                 mock.patch.object(pa.PronunciationAgent, "_record_activity", new=mock.AsyncMock()):
             res = run(speaking.evaluate_pronunciation(req, USER))
         self.assertEqual(tr.call_args.args[1], "audio/mp4")
         audio, mime, prompt = ask.call_args.args
@@ -105,25 +105,98 @@ class EvaluateEndpointTest(unittest.TestCase):
 
     def test_gemini_down_returns_503(self):
         req = speaking.PronunciationEvaluateRequest(targetText="hello", audioBase64=AUDIO)
-        with mock.patch.object(speaking.chat_agent, "transcribe_audio", new=mock.AsyncMock(return_value="hello")),                 mock.patch.object(pa, "_ask_gemini", return_value=None):
+        with mock.patch.object(speaking.chat_agent, "transcribe_audio_detailed", new=mock.AsyncMock(return_value=("hello", False))),                 mock.patch.object(pa, "_ask_gemini", return_value=None):
             with self.assertRaises(HTTPException) as ctx:
                 run(speaking.evaluate_pronunciation(req, USER))
         self.assertEqual(ctx.exception.status_code, 503)
 
 
 class TranscribeEndpointTest(unittest.TestCase):
+    def test_ai_down_is_503_not_speak_louder(self):
+        with mock.patch.object(speaking.chat_agent, "transcribe_audio_detailed", new=mock.AsyncMock(return_value=(None, True))):
+            with self.assertRaises(HTTPException) as ctx:
+                run(speaking.transcribe_speech(speaking.TranscribeRequest(audioBase64=AUDIO), USER))
+        self.assertEqual(ctx.exception.status_code, 503)
+        self.assertIn("quá tải", ctx.exception.detail)
+
+    def test_pronunciation_ai_down_is_503(self):
+        req = speaking.PronunciationEvaluateRequest(targetText="hello", audioBase64=AUDIO)
+        with mock.patch.object(speaking.chat_agent, "transcribe_audio_detailed", new=mock.AsyncMock(return_value=(None, True))):
+            with self.assertRaises(HTTPException) as ctx:
+                run(speaking.evaluate_pronunciation(req, USER))
+        self.assertEqual(ctx.exception.status_code, 503)
+
     def test_returns_transcript(self):
-        with mock.patch.object(speaking.chat_agent, "transcribe_audio", new=mock.AsyncMock(return_value="I have a reservation")) as tr:
+        with mock.patch.object(speaking.chat_agent, "transcribe_audio_detailed", new=mock.AsyncMock(return_value=("I have a reservation", False))) as tr:
             res = run(speaking.transcribe_speech(speaking.TranscribeRequest(audioBase64=AUDIO, audioMimeType="audio/m4a"), USER))
         self.assertEqual(res["data"]["transcript"], "I have a reservation")
         self.assertEqual(tr.call_args.args[1], "audio/mp4")
-        self.assertEqual(tr.call_args.kwargs["timeout_seconds"], 20)
+        self.assertEqual(tr.call_args.kwargs["timeout_seconds"], 25)
 
     def test_unintelligible_is_422(self):
-        with mock.patch.object(speaking.chat_agent, "transcribe_audio", new=mock.AsyncMock(return_value=None)):
+        with mock.patch.object(speaking.chat_agent, "transcribe_audio_detailed", new=mock.AsyncMock(return_value=(None, False))):
             with self.assertRaises(HTTPException) as ctx:
                 run(speaking.transcribe_speech(speaking.TranscribeRequest(audioBase64=AUDIO), USER))
         self.assertEqual(ctx.exception.status_code, 422)
+
+
+
+class ModelHealthTest(unittest.TestCase):
+    def setUp(self):
+        from services import model_health
+        self.mh = model_health
+        model_health.reset()
+
+    def tearDown(self):
+        self.mh.reset()
+
+    def _err(self, code):
+        e = Exception("x")
+        e.code = code
+        return e
+
+    def test_quota_and_missing_models_are_skipped(self):
+        self.mh.report_failure("a", self._err(429))
+        self.mh.report_failure("b", self._err(404))
+        self.mh.report_failure("c", self._err(504))
+        self.assertEqual(self.mh.available(["a", "b", "c", "d"]), ["c", "d"])
+
+    def test_all_blocked_still_returns_list(self):
+        self.mh.report_failure("a", self._err(429))
+        self.assertEqual(self.mh.available(["a"]), ["a"])
+
+
+class TranscribeDetailedTest(unittest.TestCase):
+    def setUp(self):
+        from services import model_health
+        model_health.reset()
+
+    def _agent_with(self, responses):
+        from agents.chat_agent import ChatAgent
+        agent = ChatAgent.__new__(ChatAgent)
+        calls = iter(responses)
+
+        async def gen(**kwargs):
+            item = next(calls)
+            if isinstance(item, Exception):
+                raise item
+            return mock.Mock(text=item)
+
+        agent.client = mock.Mock()
+        agent.client.aio.models.generate_content = gen
+        return agent
+
+    def test_falls_back_to_next_model(self):
+        err = Exception("quota"); err.code = 429
+        agent = self._agent_with([err, "Hello there"])
+        with mock.patch("agents.chat_agent.config.GEMINI_MODELS", ["m1", "m2"]):
+            self.assertEqual(run(agent.transcribe_audio_detailed(b"x", "audio/mp4")), ("Hello there", False))
+
+    def test_no_speech_vs_ai_failure(self):
+        from agents.chat_agent import NO_SPEECH
+        with mock.patch("agents.chat_agent.config.GEMINI_MODELS", ["m1"]):
+            self.assertEqual(run(self._agent_with([NO_SPEECH]).transcribe_audio_detailed(b"x", "audio/mp4")), (None, False))
+            self.assertEqual(run(self._agent_with([Exception("down")]).transcribe_audio_detailed(b"x", "audio/mp4")), (None, True))
 
 
 if __name__ == "__main__":
