@@ -127,7 +127,7 @@ Generate a complete, production-ready roleplay scenario now.
         from google.genai import types
         import json
 
-        client = genai.Client(api_key=config.GEMINI_API_KEY)
+        client = genai.Client(api_key=config.GEMINI_API_KEY, http_options=types.HttpOptions(api_version="v1beta"))
 
         for model in config.GEMINI_MODELS:
             try:

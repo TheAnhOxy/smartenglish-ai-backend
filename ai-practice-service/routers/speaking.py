@@ -16,7 +16,11 @@ from fastapi import APIRouter, Depends, Query, HTTPException, status
 from pydantic import BaseModel, Field
 
 from database import execute_query
-from agents.pronunciation_agent import pronunciation_agent
+import base64
+import binascii
+
+from agents.chat_agent import chat_agent
+from agents.pronunciation_agent import PronunciationError, pronunciation_agent
 from agents.roleplay_agent import roleplay_agent
 import services.redis_service as redis_svc
 from middleware.auth_middleware import CurrentIdentity, get_current_identity
@@ -30,7 +34,13 @@ class PronunciationEvaluateRequest(BaseModel):
     sessionType: Optional[str] = Field(default="SINGLE_WORD", max_length=32)
     targetText: str = Field(min_length=1, max_length=2000)
     targetIpa: Optional[str] = Field(default=None, max_length=4000)
-    audioBase64: Optional[str] = Field(default=None, max_length=20_000_000)
+    audioBase64: Optional[str] = Field(default=None, max_length=5_000_000)
+    audioMimeType: Optional[str] = Field(default="audio/mp4", max_length=40)
+
+
+class TranscribeRequest(BaseModel):
+    audioBase64: str = Field(min_length=100, max_length=5_000_000)
+    audioMimeType: Optional[str] = Field(default="audio/mp4", max_length=40)
 
 
 class RoleplayChatRequest(BaseModel):
@@ -48,19 +58,45 @@ class RoleplayChatRequest(BaseModel):
 async def evaluate_pronunciation(request: PronunciationEvaluateRequest, identity: CurrentIdentity = Depends(get_current_identity)):
     logger.info("[Pronunciation] userId=%s type=%s", identity.user_id, request.sessionType)
 
-    result = await pronunciation_agent.evaluate(
-        target_text=request.targetText,
-        target_ipa=request.targetIpa,
-        audio_base64=request.audioBase64,
-        session_type=request.sessionType or "SINGLE_WORD",
-        user_id=identity.user_id
-    )
+    try:
+        result = await pronunciation_agent.evaluate(
+            target_text=request.targetText,
+            target_ipa=request.targetIpa,
+            audio_base64=request.audioBase64,
+            session_type=request.sessionType or "SINGLE_WORD",
+            user_id=identity.user_id,
+            audio_mime_type=request.audioMimeType or "audio/mp4",
+        )
+    except PronunciationError as error:
+        raise HTTPException(status_code=error.status, detail=str(error))
 
     return {
         "status": 201,
         "message": "Chấm điểm kết quả phát âm thành công",
         "data": result
     }
+
+
+# ---------------------------------------------------------------------------
+# POST /transcribe — Giọng nói → chữ cho micro ở Hội thoại AI (iOS/Android không có Web Speech API)
+# ---------------------------------------------------------------------------
+
+@router.post("/transcribe")
+async def transcribe_speech(request: TranscribeRequest, identity: CurrentIdentity = Depends(get_current_identity)):
+    try:
+        audio = base64.b64decode(request.audioBase64.split(",", 1)[-1], validate=False)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=422, detail="Bản ghi âm bị lỗi. Hãy ghi âm lại.")
+    if len(audio) > 3_000_000:
+        raise HTTPException(status_code=422, detail="Bản ghi âm quá dài. Hãy nói ngắn gọn hơn.")
+    mime = request.audioMimeType or "audio/mp4"
+    if mime in ("audio/m4a", "audio/x-m4a"):
+        mime = "audio/mp4"
+    transcript = await chat_agent.transcribe_audio(audio, mime, timeout_seconds=20)
+    if not transcript:
+        raise HTTPException(status_code=422, detail="Không nghe rõ giọng nói. Hãy nói to và rõ hơn.")
+    logger.info("[Transcribe] userId=%s chars=%s", identity.user_id, len(transcript))
+    return {"status": 200, "message": "OK", "data": {"transcript": transcript}}
 
 
 # ---------------------------------------------------------------------------

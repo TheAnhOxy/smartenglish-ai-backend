@@ -28,10 +28,11 @@ class Config:
     _redis_port = os.getenv("SPRING_DATA_REDIS_PORT", "6379").strip()
     REDIS_URL: str = os.getenv("REDIS_URL", f"redis://{_redis_host}:{_redis_port}").strip()
 
-    # Priority models for Gemini (gemini-2.5-flash is ultra fast and stable)
+    # Thứ tự model Gemini: gemini-2.5-flash ổn định & nhanh nhất (đo thực tế trên prod);
+    # 3.5-flash-lite đang lỗi nên để cuối, tránh tốn vài giây mỗi lần gọi.
     _models_env = os.getenv(
         "GEMINI_MODELS",
-        "gemini-3.5-flash-lite,gemini-3.5-flash,gemini-2.5-flash",
+        "gemini-2.5-flash,gemini-2.5-flash-lite,gemini-3.5-flash,gemini-3.5-flash-lite",
     )
     GEMINI_MODELS: list[str] = [m.strip() for m in _models_env.split(",") if m.strip()]
 
