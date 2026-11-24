@@ -92,7 +92,9 @@ async def transcribe_speech(request: TranscribeRequest, identity: CurrentIdentit
     mime = request.audioMimeType or "audio/mp4"
     if mime in ("audio/m4a", "audio/x-m4a"):
         mime = "audio/mp4"
-    transcript = await chat_agent.transcribe_audio(audio, mime, timeout_seconds=20)
+    transcript, ai_failed = await chat_agent.transcribe_audio_detailed(audio, mime, timeout_seconds=25)
+    if ai_failed:
+        raise HTTPException(status_code=503, detail="AI nhận dạng giọng nói đang quá tải. Hãy thử lại sau ít phút.")
     if not transcript:
         raise HTTPException(status_code=422, detail="Không nghe rõ giọng nói. Hãy nói to và rõ hơn.")
     logger.info("[Transcribe] userId=%s chars=%s", identity.user_id, len(transcript))

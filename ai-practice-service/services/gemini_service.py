@@ -6,6 +6,7 @@ from typing import List, Optional, Dict, Any
 from google import genai
 from google.genai import types
 from config import config
+from services import model_health
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +156,7 @@ class GeminiService:
             response_mime_type="application/json",
             system_instruction=system_instruction,
         )
-        for model in config.GEMINI_MODELS:
+        for model in model_health.available(config.GEMINI_MODELS):
             try:
                 response = self.client.models.generate_content(
                     model=model,
@@ -165,6 +166,7 @@ class GeminiService:
                 if response and response.text:
                     return json.loads(response.text)
             except Exception as e:
+                model_health.report_failure(model, e)
                 logger.warning(f"Model '{model}' generate_json failed: {e}")
         return None
 
