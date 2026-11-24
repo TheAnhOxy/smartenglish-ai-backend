@@ -40,7 +40,7 @@ class GeminiService:
         # 12s timeout per call to avoid hanging
         self.client = genai.Client(
             api_key=self.api_key,
-            http_options=types.HttpOptions(timeout=12000)
+            http_options=types.HttpOptions(timeout=12000, api_version="v1beta")
         )
 
     def analyze_image_vision(self, base64_image_str: str) -> Optional[ImageVisionResponse]:
