@@ -152,7 +152,7 @@ def normalize_assessment(raw: Any, transcript: str, target_text: str) -> dict:
 def _ask_gemini(audio: bytes, mime_type: str, prompt: str) -> Optional[dict]:
     # Không dùng system_instruction/JSON mode: request có audio tới gemini-2.5 đi qua API v1 và bị từ chối (400).
     gen_config = types.GenerateContentConfig(temperature=0.1, max_output_tokens=2000)
-    for model in model_health.available(config.GEMINI_MODELS):
+    for model in model_health.available(config.GEMINI_MULTIMODAL_MODELS):
         try:
             response = gemini_service.client.models.generate_content(
                 model=model,

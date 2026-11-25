@@ -133,7 +133,7 @@ class ChatAgent:
         contents = self._build_contents(history[-6:], user_message)
 
         # Thử function calling với từng model
-        for model in config.GEMINI_MODELS:
+        for model in config.GEMINI_MULTIMODAL_MODELS:
             try:
                 remaining = deadline - asyncio.get_running_loop().time()
                 if remaining <= 0:
@@ -179,7 +179,7 @@ class ChatAgent:
         """(transcript, ai_failed): transcript None + ai_failed False = im lặng/không nghe rõ;
         ai_failed True = mọi model lỗi (hết quota, quá tải…) → nên báo "thử lại sau" chứ không phải "nói to hơn"."""
         deadline = asyncio.get_running_loop().time() + timeout_seconds
-        for model in model_health.available(config.GEMINI_MODELS):
+        for model in model_health.available(config.GEMINI_MULTIMODAL_MODELS):
             remaining = deadline - asyncio.get_running_loop().time()
             if remaining <= 0:
                 break
