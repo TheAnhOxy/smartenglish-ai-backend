@@ -638,9 +638,19 @@ public class ClassServiceImpl implements ClassService {
         submission.setSubmissionText(hasText ? request.getSubmissionText().trim() : null);
         submission.setAttachmentUrl(hasFile ? request.getAttachmentUrl().trim() : null);
         submission.setAttachmentName(hasFile ? request.getAttachmentName() : null);
-        // Điểm client gửi (quiz tự chấm) chỉ để giáo viên tham khảo; học viên không được tự đặt trạng thái GRADED
-        submission.setScore(request.getScore());
-        submission.setStatus(SubmissionStatus.SUBMITTED);
+        // Bài giao từ kho học liệu hệ thống (đề thi, bài đọc, bài nghe…) đã được hệ thống chấm khi học viên làm:
+        // lưu luôn điểm và chuyển "Đã chấm", giáo viên không phải chấm tay. Bài tự luận / tải file vẫn chờ giáo viên chấm.
+        boolean systemGraded = assignment.getReferenceId() != null && request.getScore() != null;
+        if (systemGraded) {
+            BigDecimal score = request.getScore().max(BigDecimal.ZERO).min(BigDecimal.TEN);
+            submission.setScore(score);
+            submission.setStatus(SubmissionStatus.GRADED);
+            submission.setGradedBy(null);
+            submission.setGradedAt(now);
+        } else {
+            submission.setScore(request.getScore());
+            submission.setStatus(SubmissionStatus.SUBMITTED);
+        }
 
         AssignmentSubmission saved = assignmentSubmissionRepository.save(submission);
         log.info("Học viên ID={} nộp bài tập ID={} thành công (score={})", studentId, assignmentId, saved.getScore());
