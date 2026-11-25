@@ -57,12 +57,14 @@ public class ContentChangeService {
         OffsetDateTime now = OffsetDateTime.now();
         String payload = body == null || body.length == 0 ? null : Base64.getEncoder().encodeToString(body);
         String title = extractTitle(contentType, body);
+        if (title == null) title = queryParam(query, "word");
 
         if (change.resourceId() == null && "CREATE".equals(change.action())) {
             // Gửi lại đúng nội dung đang chờ (bấm lưu nhiều lần) thì gộp, không tạo yêu cầu trùng
             for (ContentChangeRequest existing : repository.findByRequestedByAndStatusAndRequestPathAndResourceIdIsNull(
                     teacherId, ContentChangeRequest.PENDING, path)) {
-                if (java.util.Objects.equals(existing.getPayloadBase64(), payload)) {
+                if (java.util.Objects.equals(existing.getPayloadBase64(), payload)
+                        && java.util.Objects.equals(existing.getQueryString(), query)) {
                     existing.setRevision(existing.getRevision() + 1);
                     existing.setUpdatedAt(now);
                     return repository.save(existing);
@@ -240,6 +242,19 @@ public class ContentChangeService {
         return req;
     }
 
+    /** Tiêu đề lấy từ tham số query (VD: thêm một từ vựng qua /auto-import?word=...). */
+    static String queryParam(String query, String key) {
+        if (query == null || query.isBlank()) return null;
+        for (String pair : query.split("&")) {
+            int i = pair.indexOf('=');
+            if (i > 0 && key.equals(pair.substring(0, i))) {
+                String v = java.net.URLDecoder.decode(pair.substring(i + 1), StandardCharsets.UTF_8).trim();
+                return v.isEmpty() ? null : v;
+            }
+        }
+        return null;
+    }
+
     private static boolean isJson(String contentType) {
         return contentType != null && contentType.toLowerCase().contains("json");
     }
@@ -248,7 +263,7 @@ public class ContentChangeService {
         if (body == null || body.length == 0 || !isJson(contentType)) return null;
         try {
             JsonNode node = objectMapper.readTree(body);
-            for (String key : List.of("title", "name", "word", "topic", "titleVi")) {
+            for (String key : List.of("title", "titleEn", "name", "word", "titleVi", "topic")) {
                 JsonNode v = node.get(key);
                 if (v != null && v.isTextual() && !v.asText().isBlank()) {
                     String t = v.asText().trim();

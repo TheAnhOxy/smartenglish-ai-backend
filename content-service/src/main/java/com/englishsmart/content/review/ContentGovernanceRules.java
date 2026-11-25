@@ -102,7 +102,7 @@ public final class ContentGovernanceRules {
             String sub = parts.length > 1 ? parts[parts.length - 1] : (id == null && parts.length == 1 ? parts[0] : null);
             String action = switch (m) {
                 case "DELETE" -> "DELETE";
-                case "POST" -> sub == null ? "CREATE"
+                case "POST" -> sub == null || "auto-import".equals(sub) ? "CREATE"
                         : sub.contains("import") ? "IMPORT"
                         : "duplicate".equals(sub) ? "CREATE"
                         : "UPDATE";
