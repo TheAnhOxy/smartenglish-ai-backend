@@ -33,6 +33,9 @@ class ContentGovernanceTest {
         assertThat(classify("PATCH", "/admin/listening-lessons/5/publish")).isEqualTo(new ContentGovernanceRules.Change("LISTENING_LESSON", "5", "PUBLISH"));
         assertThat(classify("POST", "/admin/exams/7/duplicate")).isEqualTo(new ContentGovernanceRules.Change("EXAM", "7", "CREATE"));
         assertThat(classify("POST", "/admin/words/import")).isEqualTo(new ContentGovernanceRules.Change("WORD", null, "IMPORT"));
+        assertThat(classify("POST", "/admin/words/auto-import")).isEqualTo(new ContentGovernanceRules.Change("WORD", null, "CREATE"));
+        assertThat(ContentChangeService.queryParam("word=serendipity&x=1", "word")).isEqualTo("serendipity");
+        assertThat(ContentChangeService.queryParam("x=1", "word")).isNull();
     }
 
     @Test
