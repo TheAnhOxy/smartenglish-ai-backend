@@ -1,4 +1,5 @@
 import logging
+import time
 import base64
 import json
 from pydantic import BaseModel, Field
@@ -156,18 +157,26 @@ class GeminiService:
             response_mime_type="application/json",
             system_instruction=system_instruction,
         )
-        for model in model_health.available(config.GEMINI_MODELS):
-            try:
-                response = self.client.models.generate_content(
-                    model=model,
-                    contents=[types.Content(role="user", parts=[types.Part.from_text(text=prompt)])],
-                    config=gen_config,
-                )
-                if response and response.text:
-                    return json.loads(response.text)
-            except Exception as e:
-                model_health.report_failure(model, e)
-                logger.warning(f"Model '{model}' generate_json failed: {e}")
+        # Lỗi 503 "high demand" là tạm thời (đo trên prod khi chỉ còn 1 model còn quota): đợi rồi thử thêm 1 vòng
+        for attempt in range(2):
+            overloaded = False
+            for model in model_health.available(config.GEMINI_MODELS):
+                try:
+                    response = self.client.models.generate_content(
+                        model=model,
+                        contents=[types.Content(role="user", parts=[types.Part.from_text(text=prompt)])],
+                        config=gen_config,
+                    )
+                    if response and response.text:
+                        return json.loads(response.text)
+                except Exception as e:
+                    model_health.report_failure(model, e)
+                    if model_health.error_code(e) == 503 or "UNAVAILABLE" in str(e):
+                        overloaded = True
+                    logger.warning(f"Model '{model}' generate_json failed: {e}")
+            if not overloaded or attempt == 1:
+                break
+            time.sleep(1.5)
         return None
 
 gemini_service = GeminiService()
