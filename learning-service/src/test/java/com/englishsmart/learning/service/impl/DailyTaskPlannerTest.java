@@ -8,6 +8,7 @@ import com.englishsmart.learning.enums.ExamAttemptStatus;
 import com.englishsmart.learning.repository.ExamAttemptRepository;
 import com.englishsmart.learning.repository.ReviewLogRepository;
 import com.englishsmart.learning.repository.SrsStateRepository;
+import com.englishsmart.learning.repository.StudySessionRepository;
 import com.englishsmart.learning.util.DailyTaskRules;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,11 +41,12 @@ class DailyTaskPlannerTest {
     @Mock private ReviewLogRepository reviewLogRepository;
     @Mock private SrsStateRepository srsStateRepository;
     @Mock private ContentServiceClient contentServiceClient;
+    @Mock private StudySessionRepository studySessionRepository;
 
     private static final long USER = 7L;
 
     private DailyTaskPlanner planner() {
-        DailyTaskPlanner p = new DailyTaskPlanner(examAttemptRepository, reviewLogRepository, srsStateRepository, contentServiceClient);
+        DailyTaskPlanner p = new DailyTaskPlanner(examAttemptRepository, reviewLogRepository, srsStateRepository, contentServiceClient, studySessionRepository);
         p.clock = Clock.fixed(Instant.parse("2026-11-18T03:00:00Z"), DailyTaskPlanner.ZONE);
         return p;
     }
@@ -141,6 +143,35 @@ class DailyTaskPlannerTest {
         assertThat(tasks.get(1)).containsEntry("targetCount", 10).containsEntry("currentCount", 3).containsEntry("isCompleted", false);
         assertThat(tasks.get(2)).containsEntry("skill", "listening").containsEntry("examId", 11).containsEntry("isCompleted", true);
         assertThat(tasks.get(3)).containsEntry("skill", "reading").containsEntry("examId", 21).containsEntry("isCompleted", false);
+        assertThat(plan.allCompleted()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Bài đọc học xong hôm nay (học liệu riêng) được tính cho nhiệm vụ đọc hiểu")
+    void readingLessonCountsForReadingTask() {
+        when(examAttemptRepository.findFirstByUserIdAndStatusAndCefrLevelIsNotNullOrderBySubmittedAtDesc(USER, ExamAttemptStatus.SUBMITTED))
+                .thenReturn(Optional.of(placement("B1", Map.of("listening", 40, "reading", 70, "grammar", 80, "vocabulary", 90))));
+        when(examAttemptRepository.findByUserIdAndSubmittedAtGreaterThanEqual(eq(USER), any())).thenReturn(List.of());
+        com.englishsmart.learning.entity.StudySession reading = new com.englishsmart.learning.entity.StudySession();
+        reading.setActivities(Map.of("kind", "READING", "contentId", "14"));
+        when(studySessionRepository.findByUserIdAndEndedAtGreaterThanEqual(eq(USER), any())).thenReturn(List.of(reading));
+
+        List<Map<String, Object>> tasks = planner().planFor(USER).tasks();
+
+        assertThat(tasks.get(2)).containsEntry("skill", "listening").containsEntry("isCompleted", false);
+        assertThat(tasks.get(3)).containsEntry("skill", "reading").containsEntry("currentCount", 1).containsEntry("isCompleted", true);
+    }
+
+    @Test
+    @DisplayName("Đăng nhập mới, chưa học gì: không nhiệm vụ nào hoàn thành")
+    void nothingDoneYet() {
+        when(examAttemptRepository.findFirstByUserIdAndStatusAndCefrLevelIsNotNullOrderBySubmittedAtDesc(USER, ExamAttemptStatus.SUBMITTED))
+                .thenReturn(Optional.of(placement("A2", Map.of())));
+        when(examAttemptRepository.findByUserIdAndSubmittedAtGreaterThanEqual(eq(USER), any())).thenReturn(List.of());
+
+        DailyTaskPlanner.DailyPlan plan = planner().planFor(USER);
+
+        assertThat(plan.tasks()).allSatisfy(t -> assertThat(t).containsEntry("isCompleted", false).containsEntry("currentCount", 0));
         assertThat(plan.allCompleted()).isFalse();
     }
 

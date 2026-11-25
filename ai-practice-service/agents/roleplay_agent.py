@@ -18,8 +18,32 @@ from database import execute_query
 
 logger = logging.getLogger(__name__)
 
-# Grammar check chỉ bật khi user đã dùng >= 3 lượt (để không làm gián đoạn lượt đầu)
-GRAMMAR_CHECK_MIN_TURNS = 3
+# Chấm ngữ pháp mọi lượt có từ 3 từ trở lên: học viên cần nhận xét ngay sau mỗi câu nói
+GRAMMAR_CHECK_MIN_WORDS = 3
+_CEFR = {"A1", "A2", "B1", "B2", "C1", "C2"}
+
+
+def normalize_history(history: Optional[List[Dict[str, Any]]], max_turns: int = 12) -> List[Dict[str, str]]:
+    """Chuẩn hoá lịch sử từ client cho Gemini: bỏ lượt rỗng, gộp hai lượt liền nhau cùng vai,
+    và mở đầu bằng lượt user (câu chào của AI là lượt đầu tiên của hội thoại)."""
+    turns: List[Dict[str, str]] = []
+    for item in (history or [])[-max_turns:]:
+        if not isinstance(item, dict):
+            continue
+        role = "user" if item.get("role") == "user" else "model"
+        content = str(item.get("content") or "").strip()[:1500]
+        if not content:
+            continue
+        if turns and turns[-1]["role"] == role:
+            turns[-1]["content"] += " " + content
+        else:
+            turns.append({"role": role, "content": content})
+    if turns and turns[0]["role"] == "model":
+        turns.insert(0, {"role": "user", "content": "Let's start the role-play."})
+    # Lượt hiện tại của học viên được gửi riêng nên lịch sử phải kết thúc bằng lượt AI
+    if turns and turns[-1]["role"] == "user":
+        turns.pop()
+    return turns
 
 
 class RoleplayAgent:
@@ -36,6 +60,7 @@ class RoleplayAgent:
         is_premium: bool,
         history: List[Dict[str, Any]],
         user_text: Optional[str] = None,
+        learner_level: Optional[str] = None,
     ) -> dict:
         """
         Xử lý một lượt hội thoại.
@@ -54,27 +79,31 @@ class RoleplayAgent:
         scenario = await self._load_scenario(scenario_id)
         system_prompt_text = scenario.get("system_prompt", "You are a friendly English conversation partner.")
         ai_persona = scenario.get("ai_persona", "AI Partner")
-        cefr_level = scenario.get("cefr_level", "B1")
+        # Trình độ thật của học viên (bài kiểm tra đầu vào) quyết định độ khó câu trả lời và gợi ý
+        level_hint = (learner_level or "").strip().upper()
+        cefr_level = level_hint if level_hint in _CEFR else scenario.get("cefr_level", "B1")
 
         # 3. Build system instruction với persona
         system_instruction = (
             f"You are playing the role of: {ai_persona}.\n"
             f"Roleplay Instructions: {system_prompt_text}\n"
             f"Learner CEFR Level: {cefr_level}\n"
+            f"Use vocabulary and sentence length a {cefr_level} learner can understand. "
             "Keep your response natural, short (2-4 sentences), engaging, and in character. "
             "Always end with a question or statement that prompts the learner to reply. "
             "If the learner makes a significant grammar mistake, subtly model the correct form "
             "in your response without explicitly pointing it out.\n"
             "IMPORTANT: At the very end of your response on a new line, add exactly:\n"
             "[SUGGESTIONS]: Option 1 | Option 2 | Option 3 | Option 4\n"
-            "where each option is a short, natural expression or phrase the learner could use to reply to your question."
+            "where each option is a short, natural, complete reply (one sentence) the learner could say next, "
+            f"written at {cefr_level} level and directly answering your last question."
         )
         # 4. Gọi Gemini chat
         msg_to_send = user_text or user_message
         reply = gemini_service.chat(
             user_message=msg_to_send,
             system_instruction=system_instruction,
-            history=history
+            history=normalize_history(history)
         )
 
         # Tách các gợi ý trả lời mà Gemini trả về ở dòng cuối: [SUGGESTIONS]: a | b | c
@@ -88,7 +117,7 @@ class RoleplayAgent:
         grammar_correction = None
         better_phrasing = None
 
-        if len(history) >= GRAMMAR_CHECK_MIN_TURNS and msg_to_send and len(msg_to_send) > 5:
+        if msg_to_send and len(msg_to_send.split()) >= GRAMMAR_CHECK_MIN_WORDS:
             grammar_correction, better_phrasing = await self._run_grammar_tools(
                 text=msg_to_send,
                 cefr_level=cefr_level,
@@ -157,7 +186,7 @@ class RoleplayAgent:
             grammar_result = handle_check_grammar(
                 text=text, cefrLevel=cefr_level, context=context
             )
-            if grammar_result.get("hasError") and grammar_result.get("severity") in ("moderate", "major"):
+            if grammar_result.get("hasError"):
                 corrected = grammar_result.get("correctedText")
                 explanation = grammar_result.get("explanation", "")
                 if corrected:

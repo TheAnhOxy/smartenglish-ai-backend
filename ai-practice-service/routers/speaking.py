@@ -48,6 +48,7 @@ class RoleplayChatRequest(BaseModel):
     userMessage: Optional[str] = Field(default=None, max_length=4000)
     userText: Optional[str] = Field(default=None, max_length=4000)
     history: List[Dict[str, Any]] = Field(default_factory=list, max_length=20)
+    learnerLevel: Optional[str] = Field(default=None, pattern="^(A1|A2|B1|B2|C1|C2)$")
 
 
 # ---------------------------------------------------------------------------
@@ -227,6 +228,8 @@ def get_roleplay_scenarios(
 @router.post("/roleplay/chat")
 async def chat_roleplay_turn(request: RoleplayChatRequest, identity: CurrentIdentity = Depends(get_current_identity)):
     logger.info("[Roleplay] scenarioId=%s userId=%s", request.scenarioId, identity.user_id)
+    if not (request.userMessage or request.userText or "").strip():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Chưa nghe rõ, hãy nói lại.")
 
     try:
         result = await roleplay_agent.chat_turn(
@@ -235,7 +238,8 @@ async def chat_roleplay_turn(request: RoleplayChatRequest, identity: CurrentIden
             user_id=identity.user_id,
             is_premium=identity.is_premium,
             history=request.history or [],
-            user_text=request.userText
+            user_text=request.userText,
+            learner_level=request.learnerLevel,
         )
         return {"status": 200, "message": "Phản hồi hội thoại AI Roleplay thành công", "data": result}
 

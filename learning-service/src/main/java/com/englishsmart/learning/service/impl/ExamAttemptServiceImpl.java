@@ -353,7 +353,7 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
                 }
 
                 if (given != null && !given.trim().isEmpty()) {
-                    if (!expected.isEmpty() && given.trim().equalsIgnoreCase(expected)) {
+                    if (!expected.isEmpty() && answerMatches(given, expected, q.get("options"))) {
                         correct++;
                         if (isToeic) {
                             if (isListening) listeningCorrect++;
@@ -535,10 +535,62 @@ public class ExamAttemptServiceImpl implements ExamAttemptService {
             if (selected == null && number != null && answers != null) selected = answers.get("q" + number);
             String correct = question.get("correctAnswer") != null ? String.valueOf(question.get("correctAnswer")) : null;
             question.put("selectedAnswer", selected);
-            question.put("isCorrect", selected != null && correct != null && selected.equalsIgnoreCase(correct));
+            question.put("isCorrect", selected != null && correct != null && answerMatches(selected, correct, question.get("options")));
             result.add(question);
         }
         return result;
+    }
+
+    /**
+     * So khớp đáp án: học viên gửi khoá (A/B/C/D) còn đề soạn trên web có thể lưu đáp án đúng là chữ ("whom"),
+     * và lựa chọn có thể là chuỗi thuần hoặc đối tượng {key, text}.
+     */
+    static boolean answerMatches(String given, String expected, Object rawOptions) {
+        if (given == null || expected == null) return false;
+        String g = given.trim();
+        String e = expected.trim();
+        if (g.isEmpty() || e.isEmpty()) return false;
+        if (!(rawOptions instanceof List<?> options) || options.isEmpty()) return g.equalsIgnoreCase(e);
+        // Đáp án đúng có thể là khoá (A/B/C/D) hoặc chính chữ của lựa chọn ("a", "whom").
+        // Chữ của lựa chọn được ưu tiên: câu về mạo từ có đáp án "a" không được hiểu là khoá A.
+        String expectedText = isOptionText(options, e) ? e : optionText(options, e);
+        String givenText = isOptionText(options, g) && optionText(options, g) == null ? g : optionText(options, g);
+        if (givenText == null) givenText = g;
+        if (expectedText == null) return g.equalsIgnoreCase(e);
+        return givenText.equalsIgnoreCase(expectedText);
+    }
+
+    private static boolean isOptionText(List<?> options, String value) {
+        for (int i = 0; i < options.size(); i++) {
+            Object option = options.get(i);
+            Object text = option instanceof Map<?, ?> map
+                    ? (map.get("text") != null ? map.get("text") : map.get("content"))
+                    : option;
+            if (text != null && String.valueOf(text).trim().equalsIgnoreCase(value)) return true;
+        }
+        return false;
+    }
+
+    /** Nội dung của lựa chọn có khoá A/B/C/D…; null nếu khoá không hợp lệ. */
+    private static String optionText(List<?> options, String key) {
+        if (key.length() != 1) return null;
+        int index = Character.toUpperCase(key.charAt(0)) - 'A';
+        for (Object option : options) {
+            if (option instanceof Map<?, ?> map) {
+                Object k = map.get("key") != null ? map.get("key") : map.get("id");
+                if (k != null && String.valueOf(k).equalsIgnoreCase(key)) {
+                    Object text = map.get("text") != null ? map.get("text") : map.get("content");
+                    return text != null ? String.valueOf(text).trim() : null;
+                }
+            }
+        }
+        if (index < 0 || index >= options.size()) return null;
+        Object option = options.get(index);
+        if (option instanceof Map<?, ?> map) {
+            Object text = map.get("text") != null ? map.get("text") : map.get("content");
+            return text != null ? String.valueOf(text).trim() : null;
+        }
+        return option != null ? String.valueOf(option).trim() : null;
     }
 
     private int toInt(Object value, int fallback) {

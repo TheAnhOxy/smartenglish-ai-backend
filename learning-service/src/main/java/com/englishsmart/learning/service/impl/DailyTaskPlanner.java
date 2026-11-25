@@ -46,6 +46,7 @@ public class DailyTaskPlanner {
     private final ReviewLogRepository reviewLogRepository;
     private final SrsStateRepository srsStateRepository;
     private final ContentServiceClient contentServiceClient;
+    private final com.englishsmart.learning.repository.StudySessionRepository studySessionRepository;
 
     /** Đồng hồ thay được trong kiểm thử để cố định "hôm nay". */
     Clock clock = Clock.system(ZONE);
@@ -74,6 +75,12 @@ public class DailyTaskPlanner {
         long learned = srsStateRepository.countByUserIdAndLearnedAtGreaterThanEqual(userId, startOfDay);
         List<ExamAttempt> submittedToday = examAttemptRepository.findByUserIdAndSubmittedAtGreaterThanEqual(userId, startOfDay)
                 .stream().filter(a -> a.getStatus() == ExamAttemptStatus.SUBMITTED).toList();
+        // Bài nghe / bài đọc đã hoàn thành hôm nay (học liệu riêng, lưu qua /learning/skill-practice/results)
+        Map<String, Long> skillPracticeToday = new HashMap<>();
+        studySessionRepository.findByUserIdAndEndedAtGreaterThanEqual(userId, startOfDay).forEach(s -> {
+            Object kind = s.getActivities() != null ? s.getActivities().get("kind") : null;
+            if (kind != null) skillPracticeToday.merge(String.valueOf(kind).toLowerCase(Locale.ROOT), 1L, Long::sum);
+        });
 
         List<Map<String, Object>> tasks = new ArrayList<>();
         tasks.add(task(1, "REVIEW_CARDS", null, "Ôn tập " + level.reviewCards() + " thẻ từ vựng", level.reviewCards(), reviewed, "thẻ"));
@@ -88,7 +95,8 @@ public class DailyTaskPlanner {
 
         for (String skill : level.skills()) {
             Set<String> categories = DailyTaskRules.examCategories(skill);
-            long done = submittedToday.stream().filter(a -> a.getCefrLevel() == null && matches(a, categories)).count();
+            long done = submittedToday.stream().filter(a -> a.getCefrLevel() == null && matches(a, categories)).count()
+                    + skillPracticeToday.getOrDefault(skill, 0L);
             Map<String, Object> t = task(id++, "SKILL_EXAM", skill,
                     "Làm 1 bài " + DailyTaskRules.skillLabel(skill) + " trình độ " + level.level(), 1, done, "bài");
             Map<String, Object> exam = pickExam(skill, level.level(), userId, today.toEpochDay());
