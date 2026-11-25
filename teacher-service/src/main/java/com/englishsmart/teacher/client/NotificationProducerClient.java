@@ -72,7 +72,7 @@ public class NotificationProducerClient {
         intent.put("recipientId", studentId);
         intent.put("templateKey", "teacher_feedback");
         intent.put("title", "Giáo viên đã nhận xét bài nộp của bạn: " + assignmentTitle);
-        intent.put("body", "Giáo viên " + teacherName + " đã chấm điểm bài tập " + assignmentTitle + ": " + scoreStr + "/100. Hãy mở xem nhận xét!");
+        intent.put("body", "Giáo viên " + teacherName + " đã chấm điểm bài tập " + assignmentTitle + ": " + scoreStr + " điểm. Hãy mở xem nhận xét!");
         intent.put("payload", payload);
         intent.put("targetLink", "/assignments");
         intent.put("channels", List.of("IN_APP", "WEB", "PUSH"));

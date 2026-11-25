@@ -205,6 +205,9 @@ class PronunciationAgent:
         )
         raw = await asyncio.to_thread(_ask_gemini, audio, mime, prompt)
         result = normalize_assessment(raw, transcript, target_text)
+        if (session_type or "").upper() == "SINGLE_WORD":
+            # Đọc một từ đơn: ngữ điệu, trôi chảy không có ý nghĩa → điểm tổng chỉ lấy độ chính xác
+            result["overallScore"] = result["accuracyScore"]
         logger.info("[Pronunciation] user=%s target=%r heard=%r overall=%s",
                     user_id, target_text[:40], transcript[:40], result["overallScore"])
 

@@ -157,7 +157,15 @@ public class AiContentServiceImpl implements AiContentService {
     @Caching(evict = {
             @CacheEvict(value = "aicontent_page", allEntries = true),
             @CacheEvict(value = "aicontent_detail", allEntries = true),
-            @CacheEvict(value = "aicontent_stats", allEntries = true)
+            @CacheEvict(value = "aicontent_stats", allEntries = true),
+            // Duyệt, thu hồi, xóa, khôi phục ghi thẳng vào bảng đề thi: xóa luôn cache đề thi để app thấy ngay
+            @CacheEvict(value = "exam_page", allEntries = true),
+            @CacheEvict(value = "exam_detail", allEntries = true),
+            @CacheEvict(value = "exam_categories", allEntries = true),
+            @CacheEvict(value = "public_exam_page", allEntries = true),
+            @CacheEvict(value = "public_exam_detail", allEntries = true),
+            @CacheEvict(value = "public_exam_placement", allEntries = true),
+            @CacheEvict(value = "public_exam_categories", allEntries = true)
     })
     public AiContentResponseDTO approve(String id, String currentUser) {
         AiContent entity = aiContentRepository.findById(id)
@@ -206,7 +214,15 @@ public class AiContentServiceImpl implements AiContentService {
     @Caching(evict = {
             @CacheEvict(value = "aicontent_page", allEntries = true),
             @CacheEvict(value = "aicontent_detail", allEntries = true),
-            @CacheEvict(value = "aicontent_stats", allEntries = true)
+            @CacheEvict(value = "aicontent_stats", allEntries = true),
+            // Duyệt, thu hồi, xóa, khôi phục ghi thẳng vào bảng đề thi: xóa luôn cache đề thi để app thấy ngay
+            @CacheEvict(value = "exam_page", allEntries = true),
+            @CacheEvict(value = "exam_detail", allEntries = true),
+            @CacheEvict(value = "exam_categories", allEntries = true),
+            @CacheEvict(value = "public_exam_page", allEntries = true),
+            @CacheEvict(value = "public_exam_detail", allEntries = true),
+            @CacheEvict(value = "public_exam_placement", allEntries = true),
+            @CacheEvict(value = "public_exam_categories", allEntries = true)
     })
     public AiContentResponseDTO revoke(String id, String currentUser) {
         AiContent entity = aiContentRepository.findById(id)
@@ -240,7 +256,15 @@ public class AiContentServiceImpl implements AiContentService {
     @Caching(evict = {
             @CacheEvict(value = "aicontent_page", allEntries = true),
             @CacheEvict(value = "aicontent_detail", allEntries = true),
-            @CacheEvict(value = "aicontent_stats", allEntries = true)
+            @CacheEvict(value = "aicontent_stats", allEntries = true),
+            // Duyệt, thu hồi, xóa, khôi phục ghi thẳng vào bảng đề thi: xóa luôn cache đề thi để app thấy ngay
+            @CacheEvict(value = "exam_page", allEntries = true),
+            @CacheEvict(value = "exam_detail", allEntries = true),
+            @CacheEvict(value = "exam_categories", allEntries = true),
+            @CacheEvict(value = "public_exam_page", allEntries = true),
+            @CacheEvict(value = "public_exam_detail", allEntries = true),
+            @CacheEvict(value = "public_exam_placement", allEntries = true),
+            @CacheEvict(value = "public_exam_categories", allEntries = true)
     })
     public void softDelete(String id, String currentUser) {
         AiContent entity = aiContentRepository.findById(id)
@@ -270,7 +294,15 @@ public class AiContentServiceImpl implements AiContentService {
     @Caching(evict = {
             @CacheEvict(value = "aicontent_page", allEntries = true),
             @CacheEvict(value = "aicontent_detail", allEntries = true),
-            @CacheEvict(value = "aicontent_stats", allEntries = true)
+            @CacheEvict(value = "aicontent_stats", allEntries = true),
+            // Duyệt, thu hồi, xóa, khôi phục ghi thẳng vào bảng đề thi: xóa luôn cache đề thi để app thấy ngay
+            @CacheEvict(value = "exam_page", allEntries = true),
+            @CacheEvict(value = "exam_detail", allEntries = true),
+            @CacheEvict(value = "exam_categories", allEntries = true),
+            @CacheEvict(value = "public_exam_page", allEntries = true),
+            @CacheEvict(value = "public_exam_detail", allEntries = true),
+            @CacheEvict(value = "public_exam_placement", allEntries = true),
+            @CacheEvict(value = "public_exam_categories", allEntries = true)
     })
     public AiContentResponseDTO restore(String id) {
         AiContent entity = aiContentRepository.findById(id)
@@ -290,7 +322,15 @@ public class AiContentServiceImpl implements AiContentService {
     @Caching(evict = {
             @CacheEvict(value = "aicontent_page", allEntries = true),
             @CacheEvict(value = "aicontent_detail", allEntries = true),
-            @CacheEvict(value = "aicontent_stats", allEntries = true)
+            @CacheEvict(value = "aicontent_stats", allEntries = true),
+            // Duyệt, thu hồi, xóa, khôi phục ghi thẳng vào bảng đề thi: xóa luôn cache đề thi để app thấy ngay
+            @CacheEvict(value = "exam_page", allEntries = true),
+            @CacheEvict(value = "exam_detail", allEntries = true),
+            @CacheEvict(value = "exam_categories", allEntries = true),
+            @CacheEvict(value = "public_exam_page", allEntries = true),
+            @CacheEvict(value = "public_exam_detail", allEntries = true),
+            @CacheEvict(value = "public_exam_placement", allEntries = true),
+            @CacheEvict(value = "public_exam_categories", allEntries = true)
     })
     public void bulkApprove(List<String> ids, String currentUser) {
         if (ids == null || ids.isEmpty()) return;
