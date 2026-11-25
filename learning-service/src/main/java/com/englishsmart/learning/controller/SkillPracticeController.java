@@ -34,7 +34,15 @@ public class SkillPracticeController {
     private final JwtIdentityService identityService;
 
     public record SkillPracticeResultRequest(String kind, String contentId, String title,
-                                             Integer correct, Integer total, Integer durationSec) {}
+                                             Integer correct, Integer total, Integer durationSec,
+                                             String platform) {}
+
+    /** Cột study_sessions.platform chỉ nhận ANDROID / IOS / WEB; giá trị khác để trống. */
+    static String normalizePlatform(String platform) {
+        if (platform == null) return null;
+        String p = platform.trim().toUpperCase(Locale.ROOT);
+        return Set.of("ANDROID", "IOS", "WEB").contains(p) ? p : null;
+    }
 
     @Operation(summary = "Lưu kết quả một bài nghe hoặc bài đọc")
     @PostMapping("/results")
@@ -68,7 +76,7 @@ public class SkillPracticeController {
                 .activities(activity)
                 .xpEarned(0)
                 .wordsStudied(0)
-                .platform("mobile")
+                .platform(normalizePlatform(request.platform()))
                 .build());
 
         return ResponseEntity.ok(ApiResponse.builder()
