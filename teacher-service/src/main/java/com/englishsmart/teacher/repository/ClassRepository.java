@@ -21,6 +21,12 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Long> {
 
     long countByTeacherIdAndStatus(Long teacherId, ClassStatus status);
 
+    @org.springframework.data.jpa.repository.Query("select c from ClassEntity c where c.status = com.englishsmart.teacher.enums.ClassStatus.PENDING_APPROVAL or c.pendingAction is not null order by c.pendingSince asc nulls last, c.id asc")
+    List<ClassEntity> findPendingReviews();
+
+    @org.springframework.data.jpa.repository.Query("select count(c) from ClassEntity c where c.status = com.englishsmart.teacher.enums.ClassStatus.PENDING_APPROVAL or c.pendingAction is not null")
+    long countPendingReviews();
+
     Optional<ClassEntity> findByJoinCode(String joinCode);
 
     boolean existsByJoinCode(String joinCode);

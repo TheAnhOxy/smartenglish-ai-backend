@@ -44,6 +44,10 @@ public class AuthServiceClient {
      * Gói trọn đời không có ngày hết hạn; các gói còn lại phải còn hạn.
      */
     public boolean hasActivePremium(Long userId) {
+        // Gói vừa mua phải có hiệu lực ngay, nên bỏ qua cache 5 phút của thông tin hiển thị
+        if (userId != null) {
+            userCache.remove(userId);
+        }
         UserInfoDTO info = getUserInfo(userId);
         if (info == null || info.plan() == null) {
             return false;

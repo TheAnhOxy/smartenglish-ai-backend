@@ -157,7 +157,9 @@ public class ClassController {
         ClassResponse created = classService.createClass(user.id(), isAdmin, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.<ClassResponse>builder()
                 .status(HttpStatus.CREATED.value())
-                .message("Tạo lớp học mới thành công")
+                .message(created.isPendingReview()
+                        ? "Đã tạo lớp học. Lớp sẽ mở cho học viên sau khi quản trị viên duyệt."
+                        : "Tạo lớp học mới thành công")
                 .data(created)
                 .build());
     }
@@ -172,25 +174,87 @@ public class ClassController {
         AuthenticatedUser user = identityService.requireTeacher(authorization);
         boolean isAdmin = "ADMIN".equalsIgnoreCase(user.role());
         ClassResponse updated = classService.updateClass(id, user.id(), isAdmin, request);
-        return ResponseEntity.ok(ApiResponse.<ClassResponse>builder()
-                .status(HttpStatus.OK.value())
-                .message("Cập nhật lớp học thành công")
+        boolean pending = updated.isPendingReview() && updated.getPendingAction() != null;
+        HttpStatus status = pending ? HttpStatus.ACCEPTED : HttpStatus.OK;
+        return ResponseEntity.status(status).body(ApiResponse.<ClassResponse>builder()
+                .status(status.value())
+                .message(pending
+                        ? "Đã gửi yêu cầu sửa lớp. Thay đổi sẽ được áp dụng sau khi quản trị viên duyệt."
+                        : "Cập nhật lớp học thành công")
                 .data(updated)
                 .build());
     }
 
     @Operation(summary = "Xóa lớp học theo ID (kiểm tra ownership)")
     @DeleteMapping("/{id}")
-    public ResponseEntity<ApiResponse<Void>> deleteClass(
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> deleteClass(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @PathVariable("id") Long id
     ) {
         AuthenticatedUser user = identityService.requireTeacher(authorization);
         boolean isAdmin = "ADMIN".equalsIgnoreCase(user.role());
-        classService.deleteClass(id, user.id(), isAdmin);
-        return ResponseEntity.ok(ApiResponse.<Void>builder()
+        boolean deleted = classService.deleteClass(id, user.id(), isAdmin);
+        if (!deleted) {
+            return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.<java.util.Map<String, Object>>builder()
+                    .status(HttpStatus.ACCEPTED.value())
+                    .message("Đã gửi yêu cầu xoá lớp. Lớp chỉ bị xoá sau khi quản trị viên duyệt.")
+                    .data(java.util.Map.of("pendingReview", true, "action", "DELETE"))
+                    .build());
+        }
+        return ResponseEntity.ok(ApiResponse.<java.util.Map<String, Object>>builder()
                 .status(HttpStatus.OK.value())
                 .message("Xóa lớp học thành công")
+                .build());
+    }
+
+    @Operation(summary = "[Admin] Lớp mới và thay đổi lớp đang chờ duyệt")
+    @GetMapping("/admin/reviews")
+    public ResponseEntity<ApiResponse<List<ClassResponse>>> getPendingClassReviews(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        identityService.requireAdmin(authorization);
+        return ResponseEntity.ok(ApiResponse.<List<ClassResponse>>builder()
+                .status(HttpStatus.OK.value())
+                .message("OK")
+                .data(classService.getPendingClassReviews())
+                .build());
+    }
+
+    @Operation(summary = "[Admin] Số lớp đang chờ duyệt")
+    @GetMapping("/admin/reviews/count")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Long>>> countPendingClassReviews(
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        identityService.requireAdmin(authorization);
+        return ResponseEntity.ok(ApiResponse.<java.util.Map<String, Long>>builder()
+                .status(HttpStatus.OK.value())
+                .message("OK")
+                .data(java.util.Map.of("total", classService.countPendingClassReviews()))
+                .build());
+    }
+
+    @Operation(summary = "[Admin] Duyệt lớp mới hoặc thay đổi lớp đang chờ")
+    @PutMapping("/admin/reviews/{id}/approve")
+    public ResponseEntity<ApiResponse<ClassResponse>> approveClassReview(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable("id") Long id) {
+        identityService.requireAdmin(authorization);
+        return ResponseEntity.ok(ApiResponse.<ClassResponse>builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã duyệt lớp học")
+                .data(classService.approveClassReview(id))
+                .build());
+    }
+
+    @Operation(summary = "[Admin] Từ chối lớp mới hoặc thay đổi lớp (bắt buộc lý do)")
+    @PutMapping("/admin/reviews/{id}/reject")
+    public ResponseEntity<ApiResponse<ClassResponse>> rejectClassReview(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable("id") Long id,
+            @RequestBody(required = false) java.util.Map<String, String> body) {
+        identityService.requireAdmin(authorization);
+        return ResponseEntity.ok(ApiResponse.<ClassResponse>builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã từ chối")
+                .data(classService.rejectClassReview(id, body == null ? null : body.get("reason")))
                 .build());
     }
 

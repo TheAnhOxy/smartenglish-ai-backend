@@ -29,7 +29,17 @@ public interface ClassService {
 
     ClassResponse updateClass(Long classId, Long teacherId, boolean isAdmin, ClassUpdateRequest request);
 
-    void deleteClass(Long classId, Long teacherId, boolean isAdmin);
+    /** @return true nếu đã xoá ngay, false nếu chỉ gửi yêu cầu xoá chờ quản trị viên duyệt. */
+    boolean deleteClass(Long classId, Long teacherId, boolean isAdmin);
+
+    /** Lớp mới và thay đổi lớp đang chờ quản trị viên duyệt. */
+    List<ClassResponse> getPendingClassReviews();
+
+    long countPendingClassReviews();
+
+    ClassResponse approveClassReview(Long classId);
+
+    ClassResponse rejectClassReview(Long classId, String reason);
 
     List<ClassMemberResponse> getClassMembers(Long classId, AuthenticatedUser user);
 

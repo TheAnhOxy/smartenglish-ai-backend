@@ -13,6 +13,7 @@ import lombok.Setter;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 
@@ -51,6 +52,7 @@ public class GlobalExceptionHandling {
                                             """
                             ))})
     })
+    @ResponseStatus(BAD_REQUEST)
     public ErrorResponse handleValidationException(Exception e, WebRequest request) {
         ErrorResponse errorResponse = new ErrorResponse();
         errorResponse.setTimestamp(new Date());
@@ -107,6 +109,7 @@ public class GlobalExceptionHandling {
                                             """
                             ))})
     })
+    @ResponseStatus(FORBIDDEN)
     public ErrorResponse handleAccessDeniedException(Exception e, WebRequest request) {
         ErrorResponse errorResponse = new ErrorResponse();
         errorResponse.setTimestamp(new Date());
@@ -143,6 +146,7 @@ public class GlobalExceptionHandling {
                                             """
                             ))})
     })
+    @ResponseStatus(NOT_FOUND)
     public ErrorResponse handleResourceNotFoundException(ResourceNotFoundException e, WebRequest request) {
         ErrorResponse errorResponse = new ErrorResponse();
         errorResponse.setTimestamp(new Date());
@@ -179,6 +183,7 @@ public class GlobalExceptionHandling {
                                             """
                             ))})
     })
+    @ResponseStatus(CONFLICT)
     public ErrorResponse handleDuplicateKeyException(InvalidDataException e, WebRequest request) {
         ErrorResponse errorResponse = new ErrorResponse();
         errorResponse.setTimestamp(new Date());
@@ -228,6 +233,7 @@ public class GlobalExceptionHandling {
                                             """
                             ))})
     })
+    @ResponseStatus(INTERNAL_SERVER_ERROR)
     public ErrorResponse handleException(Exception e, WebRequest request) {
         ErrorResponse errorResponse = new ErrorResponse();
         errorResponse.setTimestamp(new Date());

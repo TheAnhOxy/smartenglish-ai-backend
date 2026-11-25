@@ -45,6 +45,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
@@ -163,7 +166,8 @@ public class ClassServiceImpl implements ClassService {
                             "Không thể xác thực hạn mức gói dịch vụ do dịch vụ thanh toán tạm thời không khả dụng. Vui lòng thử lại sau!");
                 }
 
-                long activeCount = classRepository.countByTeacherIdAndStatus(effectiveTeacherId, ClassStatus.ACTIVE);
+                long activeCount = classRepository.countByTeacherIdAndStatus(effectiveTeacherId, ClassStatus.ACTIVE)
+                        + classRepository.countByTeacherIdAndStatus(effectiveTeacherId, ClassStatus.PENDING_APPROVAL);
                 if (activeCount >= quota.getMaxClasses()) {
                     throw new PremiumLimitExceededException(
                             String.format("Bạn đã đạt giới hạn tối đa %d lớp học đang hoạt động của gói %s. Vui lòng nâng cấp gói Giáo Viên (Pro / Advanced / Enterprise) để tạo thêm lớp!",
@@ -196,7 +200,11 @@ public class ClassServiceImpl implements ClassService {
             ClassEntity entity = modelMapper.map(request, ClassEntity.class);
             entity.setTeacherId(effectiveTeacherId);
             entity.setJoinCode(joinCode);
-            if (entity.getStatus() == null) {
+            if (!isAdmin) {
+                // Lớp của giáo viên phải được quản trị viên duyệt trước khi học viên tham gia
+                entity.setStatus(ClassStatus.PENDING_APPROVAL);
+                entity.setPendingSince(OffsetDateTime.now());
+            } else if (entity.getStatus() == null) {
                 entity.setStatus(ClassStatus.ACTIVE);
             }
             if (entity.getMaxStudents() == null) {
@@ -218,7 +226,9 @@ public class ClassServiceImpl implements ClassService {
             ClassEntity saved = classRepository.save(entity);
             log.info("Đã tạo mới lớp học: ID={}, Name={}, TeacherId={}, JoinCode={}, ByAdmin={}",
                     saved.getId(), saved.getName(), effectiveTeacherId, saved.getJoinCode(), isAdmin);
-            return mapToClassResponse(saved);
+            ClassResponse response = mapToClassResponse(saved);
+            response.setPendingReview(saved.getStatus() == ClassStatus.PENDING_APPROVAL);
+            return response;
         }
     }
 
@@ -231,7 +241,28 @@ public class ClassServiceImpl implements ClassService {
     public ClassResponse updateClass(Long classId, Long teacherId, boolean isAdmin, ClassUpdateRequest request) {
         ClassEntity entity = getAndVerifyClassOwner(classId, teacherId, isAdmin);
 
+        // Lớp đã duyệt: giáo viên chủ lớp sửa trực tiếp, không cần duyệt lại
+        if (isApproved(entity)) clearPending(entity);
+        if (!isAdmin && entity.getStatus() == ClassStatus.REJECTED) {
+            // Sửa lớp bị từ chối = gửi duyệt lại
+            entity.setStatus(ClassStatus.PENDING_APPROVAL);
+            entity.setPendingSince(OffsetDateTime.now());
+        }
+        applyUpdate(entity, request);
+        ClassEntity updated = classRepository.save(entity);
+        log.info("Đã cập nhật lớp học ID: {} bởi teacherId={}", updated.getId(), teacherId);
+        ClassResponse response = mapToClassResponse(updated);
+        response.setPendingReview(updated.getStatus() == ClassStatus.PENDING_APPROVAL);
+        return response;
+    }
+
+    private void applyUpdate(ClassEntity entity, ClassUpdateRequest request) {
+        ClassStatus keepStatus = entity.getStatus();
         modelMapper.map(request, entity);
+        if (keepStatus == ClassStatus.PENDING_APPROVAL || keepStatus == ClassStatus.REJECTED) {
+            // Giáo viên không tự đổi trạng thái khi lớp chưa được duyệt
+            entity.setStatus(keepStatus);
+        }
 
         if (request.getName() != null && !request.getName().trim().isEmpty()) {
             entity.setName(request.getName().trim());
@@ -249,9 +280,6 @@ public class ClassServiceImpl implements ClassService {
             }
         }
 
-        ClassEntity updated = classRepository.save(entity);
-        log.info("Đã cập nhật lớp học ID: {} bởi teacherId={}", updated.getId(), teacherId);
-        return mapToClassResponse(updated);
     }
 
     @Override
@@ -262,10 +290,104 @@ public class ClassServiceImpl implements ClassService {
             @CacheEvict(value = "class_members", key = "#classId"),
             @CacheEvict(value = "class_assignments", key = "#classId")
     })
-    public void deleteClass(Long classId, Long teacherId, boolean isAdmin) {
+    public boolean deleteClass(Long classId, Long teacherId, boolean isAdmin) {
         ClassEntity entity = getAndVerifyClassOwner(classId, teacherId, isAdmin);
         classRepository.delete(entity);
         log.info("Đã xóa thành công lớp học ID: {} bởi teacherId={}", classId, teacherId);
+        return true;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ClassResponse> getPendingClassReviews() {
+        return classRepository.findPendingReviews().stream().map(this::mapToClassResponse).collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countPendingClassReviews() {
+        return classRepository.countPendingReviews();
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "classes_list", allEntries = true),
+            @CacheEvict(value = "classes_detail", key = "#classId"),
+            @CacheEvict(value = "class_members", key = "#classId"),
+            @CacheEvict(value = "class_assignments", key = "#classId")
+    })
+    public ClassResponse approveClassReview(Long classId) {
+        ClassEntity entity = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học ID: " + classId));
+        if (entity.getStatus() == ClassStatus.PENDING_APPROVAL) {
+            entity.setStatus(ClassStatus.ACTIVE);
+        } else if ("UPDATE".equals(entity.getPendingAction())) {
+            applyUpdate(entity, readJson(entity.getPendingChange()));
+        } else if ("DELETE".equals(entity.getPendingAction())) {
+            ClassResponse response = mapToClassResponse(entity);
+            classRepository.delete(entity);
+            log.info("Quản trị viên duyệt xoá lớp ID {}", classId);
+            return response;
+        } else {
+            throw new InvalidDataException("Lớp học này không có gì đang chờ duyệt.");
+        }
+        clearPending(entity);
+        entity.setReviewNote(null);
+        log.info("Quản trị viên duyệt lớp ID {}", classId);
+        return mapToClassResponse(classRepository.save(entity));
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "classes_list", allEntries = true),
+            @CacheEvict(value = "classes_detail", key = "#classId")
+    })
+    public ClassResponse rejectClassReview(Long classId, String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new InvalidDataException("Hãy nhập lý do từ chối để giáo viên biết cần sửa gì.");
+        }
+        ClassEntity entity = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học ID: " + classId));
+        if (entity.getStatus() == ClassStatus.PENDING_APPROVAL) {
+            entity.setStatus(ClassStatus.REJECTED);
+        } else if (entity.getPendingAction() == null) {
+            throw new InvalidDataException("Lớp học này không có gì đang chờ duyệt.");
+        }
+        clearPending(entity);
+        entity.setReviewNote(reason.trim());
+        return mapToClassResponse(classRepository.save(entity));
+    }
+
+    private static boolean isApproved(ClassEntity entity) {
+        return entity.getStatus() != ClassStatus.PENDING_APPROVAL && entity.getStatus() != ClassStatus.REJECTED;
+    }
+
+    private static void clearPending(ClassEntity entity) {
+        entity.setPendingAction(null);
+        entity.setPendingChange(null);
+        entity.setPendingSince(null);
+    }
+
+    private static final ObjectMapper JSON = new ObjectMapper()
+            .findAndRegisterModules()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+    private static String writeJson(ClassUpdateRequest request) {
+        try {
+            return JSON.writeValueAsString(request);
+        } catch (Exception e) {
+            throw new InvalidDataException("Không lưu được nội dung sửa lớp học.");
+        }
+    }
+
+    private static ClassUpdateRequest readJson(String json) {
+        try {
+            return JSON.readValue(json, ClassUpdateRequest.class);
+        } catch (Exception e) {
+            throw new InvalidDataException("Nội dung sửa lớp học đang chờ duyệt bị hỏng, hãy từ chối và nhờ giáo viên gửi lại.");
+        }
     }
 
     // Không cache: có kiểm tra quyền + điểm TB/tiến độ thay đổi theo mỗi lần nộp/chấm bài
@@ -638,6 +760,9 @@ public class ClassServiceImpl implements ClassService {
         String code = request.getJoinCode() != null ? request.getJoinCode().trim() : "";
         ClassEntity clazz = classRepository.findByJoinCode(code)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học với mã: " + code));
+        if (clazz.getStatus() == ClassStatus.PENDING_APPROVAL || clazz.getStatus() == ClassStatus.REJECTED) {
+            throw new InvalidDataException("Lớp học này đang chờ quản trị viên duyệt, chưa thể tham gia.");
+        }
 
         Object lock = classCapacityLocks.computeIfAbsent(clazz.getId(), k -> new Object());
         synchronized (lock) {
@@ -715,6 +840,14 @@ public class ClassServiceImpl implements ClassService {
         response.setTeacherName(getTeacherName(entity.getTeacherId()));
         if (response.getCourseTitle() == null && response.getCourseId() != null) {
             response.setCourseTitle(getCourseTitle(response.getCourseId()));
+        }
+        response.setRequestedChanges(null);
+        if (entity.getPendingChange() != null) {
+            try {
+                response.setRequestedChanges(JSON.readValue(entity.getPendingChange(), new TypeReference<java.util.Map<String, Object>>() {}));
+            } catch (Exception ignored) {
+                // nội dung hỏng: quản trị viên vẫn thấy yêu cầu và có thể từ chối
+            }
         }
         return response;
     }

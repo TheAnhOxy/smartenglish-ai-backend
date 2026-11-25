@@ -142,7 +142,7 @@ public class AdminAiContentController {
             @PathVariable("id") String id,
             @RequestParam(value = "reviewer", required = false, defaultValue = "Admin") String reviewer
     ) {
-        AiChatIdentity actor = identityService.requireAdminOrTeacher(authorization, gatewayUserId, gatewayUserRole);
+        AiChatIdentity actor = identityService.requireAdmin(authorization, gatewayUserId, gatewayUserRole);
         AiContentResponseDTO dto = aiContentService.approve(id, String.valueOf(actor.userId()));
         return ResponseEntity.ok(ApiResponse.<AiContentResponseDTO>builder()
                 .status(HttpStatus.OK.value())
@@ -161,7 +161,7 @@ public class AdminAiContentController {
             @RequestParam(value = "reason", required = false) String reason,
             @RequestParam(value = "reviewer", required = false, defaultValue = "Admin") String reviewer
     ) {
-        AiChatIdentity actor = identityService.requireAdminOrTeacher(authorization, gatewayUserId, gatewayUserRole);
+        AiChatIdentity actor = identityService.requireAdmin(authorization, gatewayUserId, gatewayUserRole);
         AiContentResponseDTO dto = aiContentService.reject(id, reason, String.valueOf(actor.userId()));
         return ResponseEntity.ok(ApiResponse.<AiContentResponseDTO>builder()
                 .status(HttpStatus.OK.value())
@@ -179,7 +179,7 @@ public class AdminAiContentController {
             @PathVariable("id") String id,
             @RequestParam(value = "reviewer", required = false, defaultValue = "Admin") String reviewer
     ) {
-        AiChatIdentity actor = identityService.requireAdminOrTeacher(authorization, gatewayUserId, gatewayUserRole);
+        AiChatIdentity actor = identityService.requireAdmin(authorization, gatewayUserId, gatewayUserRole);
         AiContentResponseDTO dto = aiContentService.revoke(id, String.valueOf(actor.userId()));
         return ResponseEntity.ok(ApiResponse.<AiContentResponseDTO>builder()
                 .status(HttpStatus.OK.value())
@@ -229,7 +229,7 @@ public class AdminAiContentController {
             @RequestHeader(value = "X-Gateway-User-Role", required = false) String gatewayUserRole,
             @RequestBody Map<String, Object> request
     ) {
-        AiChatIdentity actor = identityService.requireAdminOrTeacher(authorization, gatewayUserId, gatewayUserRole);
+        AiChatIdentity actor = identityService.requireAdmin(authorization, gatewayUserId, gatewayUserRole);
         @SuppressWarnings("unchecked")
         List<String> ids = (List<String>) request.get("ids");
         if (ids == null || ids.isEmpty()) {

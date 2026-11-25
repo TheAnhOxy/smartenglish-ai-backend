@@ -25,4 +25,12 @@ public class ClassResponse {
     private LocalDate endDate;
     private long studentCount;
     private long assignmentCount;
+    /** UPDATE / DELETE khi lớp có thay đổi đang chờ quản trị viên duyệt. */
+    private String pendingAction;
+    /** Nội dung sửa đang chờ duyệt (để quản trị viên so sánh). */
+    private java.util.Map<String, Object> requestedChanges;
+    private String reviewNote;
+    private java.time.OffsetDateTime pendingSince;
+    /** true: thao tác vừa gửi chưa được áp dụng, đang chờ quản trị viên duyệt. */
+    private boolean pendingReview;
 }
