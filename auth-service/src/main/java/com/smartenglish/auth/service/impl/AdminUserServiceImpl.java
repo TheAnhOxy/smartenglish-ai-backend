@@ -217,7 +217,8 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = "users_page", allEntries = true),
-            @CacheEvict(value = "users_detail", key = "#id")
+            @CacheEvict(value = "users_detail", key = "#id"),
+            @CacheEvict(value = "user_profile", key = "#id")
     })
     public UserResponseDTO updateUser(Long id, UserUpdateRequestDTO request) {
         User user = userRepository.findById(id)

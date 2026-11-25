@@ -39,10 +39,16 @@ Return ONLY a JSON object with this exact shape:
   ],
   "scores": {"task_achievement": 0-9, "coherence_cohesion": 0-9, "lexical_resource": 0-9, "grammatical_range": 0-9},
   "rewritten_text": "<the full text rewritten in natural, correct English, keeping the learner's ideas>",
-  "summary_vi": "<2-3 sentences of overall feedback in Vietnamese>"
+  "summary_vi": "<2-3 sentences of overall feedback in Vietnamese>",
+  "criteria_comments_vi": {"task_achievement": "<1 sentence>", "coherence_cohesion": "<1 sentence>", "lexical_resource": "<1 sentence>", "grammatical_range": "<1 sentence>"},
+  "strengths_vi": ["<what the learner did well, Vietnamese>"],
+  "improvements_vi": ["<concrete next step, Vietnamese>"]
 }
 Rules: "original" must appear verbatim in the learner's text and be as short as possible (a word or phrase).
-Scores use IELTS bands in steps of 0.5. Do not invent errors; if the text is correct return an empty errors list."""
+Scores use IELTS bands in steps of 0.5. Do not invent errors; if the text is correct return an empty errors list.
+Mark like a teacher: "major" for errors that change meaning or break basic grammar (tense, agreement, word order, wrong word),
+"minor" for small slips (articles, prepositions, punctuation, awkward but understandable wording).
+Give 1-3 strengths and 2-3 improvements."""
 
 
 class WritingAnalyzeRequest(BaseModel):
@@ -111,12 +117,20 @@ def normalize_analysis(raw: dict, text: str) -> Optional[dict]:
     if not rewritten:
         return None
     errors.sort(key=lambda e: e["position_start"])
+    comments = raw.get("criteria_comments_vi") if isinstance(raw.get("criteria_comments_vi"), dict) else {}
+
+    def _texts(value, limit=3):
+        return [str(x).strip() for x in (value if isinstance(value, list) else []) if str(x).strip()][:limit]
+
     return {
         "errors": errors,
         "scoring_detail": scoring,
         "overall_band": overall,
         "rewritten_text": rewritten,
         "summary_vi": str(raw.get("summary_vi") or "").strip(),
+        "criteria_comments_vi": {k: str(comments.get(k) or "").strip()[:300] for k in scoring},
+        "strengths_vi": _texts(raw.get("strengths_vi")),
+        "improvements_vi": _texts(raw.get("improvements_vi")),
     }
 
 

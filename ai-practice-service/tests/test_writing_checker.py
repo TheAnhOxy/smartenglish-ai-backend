@@ -58,3 +58,20 @@ class RequestValidationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_detailed_feedback_fields_are_cleaned():
+    text = "Yesterday I go to the market and buy some apple for my family because they like apples very much."
+    result = normalize_analysis({
+        "errors": [{"type": "grammar", "original": "go", "suggestion": "went", "severity": "major"}],
+        "scores": {"task_achievement": 6},
+        "rewritten_text": "Yesterday I went to the market.",
+        "criteria_comments_vi": {"task_achievement": "Đủ ý", "unknown": "x"},
+        "strengths_vi": ["Ý rõ ràng", "", 3],
+        "improvements_vi": "not a list",
+    }, text)
+    assert result["errors"][0]["severity"] == "major"
+    assert set(result["criteria_comments_vi"]) == {"task_achievement", "coherence_cohesion", "lexical_resource", "grammatical_range"}
+    assert result["criteria_comments_vi"]["task_achievement"] == "Đủ ý"
+    assert result["strengths_vi"] == ["Ý rõ ràng", "3"]
+    assert result["improvements_vi"] == []

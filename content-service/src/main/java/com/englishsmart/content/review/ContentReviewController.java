@@ -20,6 +20,16 @@ import java.util.Map;
 public class ContentReviewController {
 
     private final ContentChangeService service;
+    private final ContentOwnershipService ownership;
+
+    @GetMapping("/owned")
+    @Operation(summary = "Id học liệu do giáo viên hiện tại tạo, theo loại (admin nhận danh sách rỗng)")
+    public ResponseEntity<ApiResponse<Map<String, List<String>>>> owned(
+            @RequestHeader(value = "X-Gateway-User-Id", required = false) String userId,
+            @RequestHeader(value = "X-Gateway-User-Role", required = false) String role) {
+        Long teacherId = requireStaff(userId, role);
+        return ResponseEntity.ok(ApiResponse.success(200, "OK", teacherId == null ? Map.of() : ownership.ownedBy(teacherId)));
+    }
 
     @GetMapping
     @Operation(summary = "Danh sách yêu cầu duyệt (giáo viên chỉ thấy yêu cầu của mình)")
