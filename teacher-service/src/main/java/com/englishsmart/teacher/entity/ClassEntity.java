@@ -48,6 +48,21 @@ public class ClassEntity {
 
     private LocalDate endDate; // Ngày bế giảng kết thúc
 
+    /** Thay đổi đang chờ duyệt trên lớp đã hoạt động: UPDATE hoặc DELETE. */
+    @Column(name = "pending_action", length = 20)
+    private String pendingAction;
+
+    /** Nội dung sửa đang chờ duyệt (JSON của ClassUpdateRequest). */
+    @Column(name = "pending_change", columnDefinition = "TEXT")
+    private String pendingChange;
+
+    /** Lý do quản trị viên từ chối gần nhất. */
+    @Column(name = "review_note", columnDefinition = "TEXT")
+    private String reviewNote;
+
+    @Column(name = "pending_since")
+    private java.time.OffsetDateTime pendingSince;
+
     @OneToMany(mappedBy = "clazz", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     private List<ClassMember> members;
 

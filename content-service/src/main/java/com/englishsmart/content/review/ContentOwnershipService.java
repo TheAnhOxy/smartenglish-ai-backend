@@ -1,0 +1,76 @@
+package com.englishsmart.content.review;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+import java.util.*;
+
+/**
+ * Chủ sở hữu học liệu: giáo viên chỉ được thao tác trên học liệu do chính mình tạo.
+ * Quyền sở hữu được ghi khi yêu cầu tạo của giáo viên được duyệt.
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class ContentOwnershipService {
+
+    private final JdbcTemplate jdbc;
+
+    public void record(String resourceType, String resourceId, Long ownerId) {
+        if (resourceType == null || resourceId == null || ownerId == null) return;
+        jdbc.update("""
+                INSERT INTO content.content_owners(resource_type, resource_id, owner_id) VALUES (?, ?, ?)
+                ON CONFLICT (resource_type, resource_id) DO UPDATE SET owner_id = EXCLUDED.owner_id
+                """, resourceType, resourceId, ownerId);
+    }
+
+    public boolean isOwner(String resourceType, String resourceId, Long teacherId, String teacherEmail) {
+        if (resourceId == null || teacherId == null) return false;
+        if (owned(resourceType, resourceId, teacherId)) return true;
+        try {
+            if ("LESSON".equals(resourceType)) {
+                // Bài học thuộc khoá học của giáo viên thì giáo viên đó được sửa
+                List<Long> course = jdbc.queryForList("SELECT course_id FROM content.lessons WHERE id = ?", Long.class, Long.parseLong(resourceId));
+                return !course.isEmpty() && owned("COURSE", String.valueOf(course.get(0)), teacherId);
+            }
+            if ("AI_CONTENT".equals(resourceType)) {
+                List<String> author = jdbc.queryForList("SELECT created_by FROM content.ai_contents WHERE id = ?", String.class, resourceId);
+                return !author.isEmpty() && author.get(0) != null
+                        && (author.get(0).equals(String.valueOf(teacherId)) || author.get(0).equalsIgnoreCase(teacherEmail));
+            }
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+        return false;
+    }
+
+    /** Loại học liệu → danh sách id giáo viên sở hữu (để giao diện ẩn nút sửa/xoá). */
+    public Map<String, List<String>> ownedBy(Long teacherId) {
+        Map<String, List<String>> result = new LinkedHashMap<>();
+        jdbc.query("SELECT resource_type, resource_id FROM content.content_owners WHERE owner_id = ? ORDER BY resource_type",
+                rs -> {
+                    result.computeIfAbsent(rs.getString(1), k -> new ArrayList<>()).add(rs.getString(2));
+                }, teacherId);
+        return result;
+    }
+
+    /** Lấy id học liệu vừa tạo từ phản hồi {data: {id}} hoặc {data: id}. */
+    public static String createdId(JsonNode body) {
+        if (body == null) return null;
+        JsonNode data = body.has("data") ? body.get("data") : body;
+        if (data == null || data.isNull()) return null;
+        if (data.isValueNode()) return data.asText();
+        JsonNode id = data.get("id");
+        return id == null || id.isNull() ? null : id.asText();
+    }
+
+    private boolean owned(String resourceType, String resourceId, Long teacherId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM content.content_owners WHERE resource_type = ? AND resource_id = ? AND owner_id = ?",
+                Integer.class, resourceType, resourceId, teacherId);
+        return n != null && n > 0;
+    }
+}
