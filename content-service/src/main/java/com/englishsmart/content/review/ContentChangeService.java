@@ -195,6 +195,25 @@ public class ContentChangeService {
         return repository.save(req);
     }
 
+    /** Giáo viên sửa nội dung yêu cầu đang chờ của mình (VD: sửa học liệu mới chưa được duyệt). */
+    @Transactional
+    public ContentChangeRequest revise(Long id, Long teacherId, String contentType, byte[] body) {
+        ContentChangeRequest req = requirePending(id);
+        if (!req.getRequestedBy().equals(teacherId)) throw new ForBiddenException("Chỉ người gửi mới sửa được yêu cầu này");
+        if ("DELETE".equals(req.getAction())) throw new InvalidDataException("Yêu cầu xoá không có nội dung để sửa");
+        if (body == null || body.length == 0) throw new InvalidDataException("Nội dung sửa không được để trống");
+        if (body.length > MAX_PAYLOAD_BYTES) {
+            throw new InvalidDataException("Nội dung gửi duyệt quá lớn (tối đa 5MB). Hãy tải tệp lên trước rồi gửi lại.");
+        }
+        req.setPayloadBase64(Base64.getEncoder().encodeToString(body));
+        req.setContentType(contentType);
+        String title = extractTitle(contentType, body);
+        if (title != null) req.setTitle(title);
+        req.setRevision(req.getRevision() + 1);
+        req.setUpdatedAt(OffsetDateTime.now());
+        return repository.save(req);
+    }
+
     @Transactional
     public ContentChangeRequest cancel(Long id, Long teacherId) {
         ContentChangeRequest req = requirePending(id);

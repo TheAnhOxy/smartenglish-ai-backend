@@ -39,10 +39,13 @@ public class ContentReviewController {
             @RequestParam(value = "status", defaultValue = "PENDING") String status,
             @RequestParam(value = "type", required = false) String type,
             @RequestParam(value = "page", defaultValue = "0") int page,
-            @RequestParam(value = "size", defaultValue = "20") int size) {
+            @RequestParam(value = "size", defaultValue = "20") int size,
+            @RequestParam(value = "withPayload", defaultValue = "false") boolean withPayload) {
         Long requesterOnly = requireStaff(userId, role);
+        // withPayload: trang học liệu cần nội dung để hiển thị mục chờ duyệt như mục đã duyệt
+        boolean includePayload = withPayload && type != null && !type.isBlank();
         Page<ContentChangeRequest> result = service.list(status, type, requesterOnly, page, size);
-        List<Map<String, Object>> items = result.getContent().stream().map(r -> service.toView(r, false)).toList();
+        List<Map<String, Object>> items = result.getContent().stream().map(r -> service.toView(r, includePayload)).toList();
         return ResponseEntity.ok(ApiResponse.success(200, "OK", Map.of(
                 "items", items,
                 "total", result.getTotalElements(),
@@ -94,6 +97,21 @@ public class ContentReviewController {
         requireAdmin(role);
         ContentChangeRequest req = service.reject(id, parseId(userId), body == null ? null : body.get("reason"));
         return ResponseEntity.ok(ApiResponse.success(200, "Đã từ chối yêu cầu", service.toView(req, false)));
+    }
+
+    @PutMapping("/{id}")
+    @Operation(summary = "Giáo viên sửa nội dung yêu cầu đang chờ của mình")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> revise(
+            @RequestHeader(value = "X-Gateway-User-Id", required = false) String userId,
+            @RequestHeader(value = "X-Gateway-User-Role", required = false) String role,
+            @RequestHeader(value = "Content-Type", required = false) String contentType,
+            @PathVariable("id") Long id,
+            @RequestBody byte[] body) {
+        if (requireStaff(userId, role) == null) {
+            throw new ForBiddenException("Quản trị viên duyệt hoặc từ chối, không sửa yêu cầu của giáo viên");
+        }
+        ContentChangeRequest req = service.revise(id, parseId(userId), contentType, body);
+        return ResponseEntity.ok(ApiResponse.success(200, "Đã cập nhật nội dung chờ duyệt", service.toView(req, true)));
     }
 
     @DeleteMapping("/{id}")
