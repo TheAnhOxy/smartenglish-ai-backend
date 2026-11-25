@@ -54,6 +54,9 @@ public class Assignment {
 
     private Boolean isGraded; // Cờ đánh dấu có tính điểm vào học bạ
 
+    @Column(name = "allow_retake", nullable = false)
+    private Boolean allowRetake; // Giáo viên cho phép học viên làm lại / nộp lại
+
     @OneToMany(mappedBy = "assignment", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     private List<AssignmentSubmission> submissions;
 }

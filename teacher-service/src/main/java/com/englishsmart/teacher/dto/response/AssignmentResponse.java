@@ -24,6 +24,7 @@ public class AssignmentResponse {
     private OffsetDateTime dueDate;
     private BigDecimal passingScore;
     private Boolean isGraded;
+    private Boolean allowRetake;
     private long submissionCount;
     private long gradedCount;
 

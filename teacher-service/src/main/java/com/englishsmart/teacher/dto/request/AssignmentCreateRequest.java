@@ -41,4 +41,7 @@ public class AssignmentCreateRequest {
     private BigDecimal passingScore;
 
     private Boolean isGraded;
+
+    /** Cho phép học viên làm lại / nộp lại khi còn hạn (mặc định không). */
+    private Boolean allowRetake;
 }

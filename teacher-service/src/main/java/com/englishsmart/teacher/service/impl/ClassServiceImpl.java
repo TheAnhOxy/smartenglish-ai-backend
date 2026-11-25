@@ -568,6 +568,7 @@ public class ClassServiceImpl implements ClassService {
         if (assignment.getIsGraded() == null) {
             assignment.setIsGraded(true);
         }
+        assignment.setAllowRetake(Boolean.TRUE.equals(request.getAllowRetake()));
 
         Assignment saved = assignmentRepository.save(assignment);
         log.info("Đã giao bài tập mới ID={} cho lớp ID={} bởi teacherId={}", saved.getId(), classId, teacherId);
@@ -619,8 +620,17 @@ public class ClassServiceImpl implements ClassService {
                         .studentId(studentId)
                         .build());
 
-        if (submission.getStatus() == SubmissionStatus.GRADED) {
-            throw new InvalidDataException("Bài làm đã được chấm điểm, không thể nộp lại!");
+        boolean alreadySubmitted = submission.getId() != null
+                && submission.getStatus() != null
+                && submission.getStatus() != SubmissionStatus.NOT_SUBMITTED;
+        if (alreadySubmitted && !Boolean.TRUE.equals(assignment.getAllowRetake())) {
+            throw new InvalidDataException("Bài tập này không cho phép làm lại, bạn đã nộp bài rồi!");
+        }
+        if (alreadySubmitted) {
+            // Làm lại: bỏ kết quả chấm của lần trước, lần nộp mới được chấm lại
+            submission.setFeedbackText(null);
+            submission.setGradedBy(null);
+            submission.setGradedAt(null);
         }
 
         boolean hasText = request.getSubmissionText() != null && !request.getSubmissionText().isBlank();
