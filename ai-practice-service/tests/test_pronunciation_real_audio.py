@@ -158,8 +158,9 @@ class ModelHealthTest(unittest.TestCase):
     def test_quota_and_missing_models_are_skipped(self):
         self.mh.report_failure("a", self._err(429))
         self.mh.report_failure("b", self._err(404))
-        self.mh.report_failure("c", self._err(504))
-        self.assertEqual(self.mh.available(["a", "b", "c", "d"]), ["c", "d"])
+        self.mh.report_failure("c", self._err(500))
+        self.mh.report_failure("e", self._err(503))  # quá tải: tạm bỏ qua 1 phút
+        self.assertEqual(self.mh.available(["a", "b", "c", "d", "e"]), ["c", "d"])
 
     def test_all_blocked_still_returns_list(self):
         self.mh.report_failure("a", self._err(429))
