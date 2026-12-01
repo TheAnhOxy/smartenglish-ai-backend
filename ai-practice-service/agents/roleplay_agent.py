@@ -9,6 +9,7 @@ Tính năng:
   - Ghi nhận hoạt động vào learning-service (fire-and-forget)
 """
 
+import asyncio
 import logging
 from typing import Optional, List, Dict, Any
 
@@ -116,9 +117,10 @@ class RoleplayAgent:
         # 5. Tùy chọn: Check grammar (chỉ sau vài lượt đầu, không làm annoying)
         grammar_correction = None
         better_phrasing = None
+        alternatives: list = []
 
         if msg_to_send and len(msg_to_send.split()) >= GRAMMAR_CHECK_MIN_WORDS:
-            grammar_correction, better_phrasing = await self._run_grammar_tools(
+            grammar_correction, better_phrasing, alternatives = await self._run_grammar_tools(
                 text=msg_to_send,
                 cefr_level=cefr_level,
                 context=f"{ai_persona} roleplay"
@@ -143,6 +145,8 @@ class RoleplayAgent:
             "suggestedKeywords": suggested_replies,
             "grammarCorrection": grammar_correction,
             "betterPhrasing": better_phrasing,
+            # Các cách nói khác cho câu của học viên (vd. "how are you" → "How are you doing?")
+            "alternativePhrasings": alternatives,
             "dailyLimit": daily_limit,
             "usedDailyChats": new_used,
             "remainingDailyChats": remaining
@@ -176,36 +180,25 @@ class RoleplayAgent:
     async def _run_grammar_tools(
         self, text: str, cefr_level: str, context: str
     ):
-        """Chạy grammar check và phrasing suggestion song song."""
+        """Một lần gọi Gemini: sửa ngữ pháp (nếu có) + 2 cách nói khác (luôn có, kể cả khi câu đã đúng)."""
         grammar_correction = None
         better_phrasing = None
+        alternatives: list = []
         try:
-            from tools.grammar_tools import handle_check_grammar, handle_suggest_phrasing
+            from tools.grammar_tools import handle_review_utterance
 
-            # Grammar check
-            grammar_result = handle_check_grammar(
-                text=text, cefrLevel=cefr_level, context=context
-            )
-            if grammar_result.get("hasError"):
-                corrected = grammar_result.get("correctedText")
-                explanation = grammar_result.get("explanation", "")
-                if corrected:
-                    grammar_correction = f"{corrected}" + (f" ({explanation})" if explanation else "")
-
-            # Phrasing suggestion (chỉ khi không có lỗi ngữ pháp nghiêm trọng)
-            if not grammar_correction:
-                phrasing_result = handle_suggest_phrasing(
-                    originalText=text, context=context, cefrLevel=cefr_level
-                )
-                better = phrasing_result.get("betterPhrasing")
-                why = phrasing_result.get("whyBetter", "")
-                if better and better.strip().lower() != text.strip().lower():
-                    better_phrasing = better + (f" — {why}" if why else "")
-
+            review = await asyncio.to_thread(handle_review_utterance, text, cefr_level, context)
+            if review.get("hasError") and review.get("correctedText"):
+                explanation = review.get("explanation") or ""
+                grammar_correction = review["correctedText"] + (f" ({explanation})" if explanation else "")
+            alternatives = review.get("alternatives") or []
+            if alternatives:
+                why = review.get("whyBetter") or ""
+                better_phrasing = alternatives[0] + (f" — {why}" if why else "")
         except Exception as e:
-            logger.warning(f"⚠️ Grammar tools failed (non-critical): {e}")
+            logger.warning(f"⚠️ Grammar review failed (non-critical): {e}")
 
-        return grammar_correction, better_phrasing
+        return grammar_correction, better_phrasing, alternatives
 
     async def _record_activity(self, user_id: int, activity_type: str):
         """Fire-and-forget."""

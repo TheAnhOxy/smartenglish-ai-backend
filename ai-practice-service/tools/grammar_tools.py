@@ -133,6 +133,58 @@ def handle_suggest_phrasing(originalText: str, context: str = "", cefrLevel: str
 
 
 # ---------------------------------------------------------------------------
+# review_utterance: sửa ngữ pháp + gợi ý cách nói khác trong MỘT lần gọi Gemini
+# ---------------------------------------------------------------------------
+
+REVIEW_SYSTEM = (
+    "You review one spoken English sentence from a Vietnamese learner in a roleplay. Reply ONLY with JSON, no markdown:\n"
+    "{\n"
+    '  "hasError": true|false,\n'
+    '  "correctedText": "the corrected sentence, or null if no error",\n'
+    '  "explanation": "short Vietnamese explanation of the error, or null",\n'
+    '  "alternatives": ["natural way to say the same thing", "another natural option"],\n'
+    '  "whyBetter": "short Vietnamese note on why the alternatives sound natural"\n'
+    "}\n"
+    "Always give exactly 2 alternatives that keep the learner's meaning, fit the situation and the CEFR level "
+    "(e.g. 'how are you' -> 'How are you doing?', 'How's it going?'). Ignore filler words (uh, um) and "
+    "speech-recognition noise. For A1-B1 only flag errors that change meaning or sound clearly wrong."
+)
+
+
+def _clean_list(value, limit: int) -> list:
+    if not isinstance(value, list):
+        return []
+    out = []
+    for item in value:
+        if isinstance(item, str) and item.strip() and item.strip() not in out:
+            out.append(item.strip()[:200])
+    return out[:limit]
+
+
+def handle_review_utterance(text: str, cefrLevel: str = "B1", context: str = "") -> dict:
+    """Một lần gọi: lỗi ngữ pháp (nếu có) + 2 cách nói khác. Lỗi AI → trả rỗng, không chặn hội thoại."""
+    empty = {"hasError": False, "correctedText": None, "explanation": None, "alternatives": [], "whyBetter": None}
+    prompt = (
+        f"Learner CEFR level: {cefrLevel}\n"
+        f"Situation: {context or 'English conversation practice'}\n"
+        f'Learner said: "{text}"'
+    )
+    data = gemini_service.generate_json(prompt, REVIEW_SYSTEM, 700)
+    if not isinstance(data, dict):
+        return empty
+    corrected = data.get("correctedText")
+    has_error = bool(data.get("hasError")) and isinstance(corrected, str) and corrected.strip() != ""
+    alternatives = [a for a in _clean_list(data.get("alternatives"), 3) if a.lower() != text.strip().lower()]
+    return {
+        "hasError": has_error,
+        "correctedText": corrected.strip() if has_error else None,
+        "explanation": data.get("explanation") if has_error and isinstance(data.get("explanation"), str) else None,
+        "alternatives": alternatives[:2],
+        "whyBetter": data.get("whyBetter") if isinstance(data.get("whyBetter"), str) else None,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Tool: generate_roleplay_scenario (dùng trong admin generate-ai endpoint)
 # ---------------------------------------------------------------------------
 

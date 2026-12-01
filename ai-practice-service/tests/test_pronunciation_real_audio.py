@@ -201,3 +201,44 @@ class TranscribeDetailedTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewUtteranceTest(unittest.TestCase):
+    def test_alternatives_always_given_and_errors_only_when_real(self):
+        from tools import grammar_tools as gt
+        with mock.patch.object(gt.gemini_service, "generate_json", return_value={
+            "hasError": False, "correctedText": None, "explanation": None,
+            "alternatives": ["How are you doing?", "How's it going?", "how are you"], "whyBetter": "Tự nhiên hơn",
+        }):
+            r = gt.handle_review_utterance("how are you")
+        self.assertFalse(r["hasError"])
+        self.assertEqual(r["alternatives"], ["How are you doing?", "How's it going?"])
+
+    def test_ai_down_returns_empty_without_raising(self):
+        from tools import grammar_tools as gt
+        with mock.patch.object(gt.gemini_service, "generate_json", return_value=None):
+            r = gt.handle_review_utterance("I has a car")
+        self.assertEqual(r["alternatives"], [])
+        self.assertFalse(r["hasError"])
+
+
+class GenerateJsonRetryTest(unittest.TestCase):
+    def test_retries_once_on_overload(self):
+        from services import model_health
+        from services.gemini_service import gemini_service as gs
+        model_health.reset()
+        err = Exception("503 UNAVAILABLE high demand"); err.code = 503
+        ok = mock.Mock(text='{"ok": true}')
+        calls = iter([err, ok])
+
+        def gen(**kwargs):
+            item = next(calls)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        with mock.patch("services.gemini_service.config.GEMINI_MODELS", ["m1"]), \
+                mock.patch.object(gs.client.models, "generate_content", side_effect=gen), \
+                mock.patch("services.gemini_service.time.sleep"):
+            self.assertEqual(gs.generate_json("p", "s", 50), {"ok": True})
+        model_health.reset()
