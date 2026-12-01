@@ -52,6 +52,7 @@ import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -222,6 +223,12 @@ public class ClassServiceImpl implements ClassService {
                         ? request.getCourseTitle().trim()
                         : getCourseTitle(request.getCourseId()));
             }
+            List<Long> courseIds = normalizeCourseIds(request.getCourseIds(), request.getCourseId());
+            entity.setLinkedCourseIds(new ArrayList<>(courseIds));
+            if (!courseIds.isEmpty() && !courseIds.get(0).equals(entity.getCourseId())) {
+                entity.setCourseId(courseIds.get(0));
+                entity.setCourseTitle(getCourseTitle(courseIds.get(0)));
+            }
 
             ClassEntity saved = classRepository.save(entity);
             log.info("Đã tạo mới lớp học: ID={}, Name={}, TeacherId={}, JoinCode={}, ByAdmin={}",
@@ -278,6 +285,23 @@ public class ClassServiceImpl implements ClassService {
             } else if (entity.getCourseTitle() == null) {
                 entity.setCourseTitle(getCourseTitle(request.getCourseId()));
             }
+        }
+        if (request.getCourseIds() != null) {
+            List<Long> courseIds = normalizeCourseIds(request.getCourseIds(), null);
+            entity.getLinkedCourseIds().clear();
+            entity.getLinkedCourseIds().addAll(courseIds);
+            if (courseIds.isEmpty()) {
+                entity.setCourseId(null);
+                entity.setCourseTitle(null);
+            } else if (!courseIds.get(0).equals(entity.getCourseId())) {
+                entity.setCourseId(courseIds.get(0));
+                entity.setCourseTitle(request.getCourseTitle() != null && !request.getCourseTitle().isBlank()
+                        ? request.getCourseTitle().trim()
+                        : getCourseTitle(courseIds.get(0)));
+            }
+        } else if (entity.getCourseId() != null && !entity.getLinkedCourseIds().contains(entity.getCourseId())) {
+            // Client cũ chỉ gửi courseId: đưa khóa chính lên đầu danh sách
+            entity.getLinkedCourseIds().add(0, entity.getCourseId());
         }
 
     }
@@ -861,6 +885,11 @@ public class ClassServiceImpl implements ClassService {
         if (response.getCourseTitle() == null && response.getCourseId() != null) {
             response.setCourseTitle(getCourseTitle(response.getCourseId()));
         }
+        List<Long> courseIds = new ArrayList<>(entity.getLinkedCourseIds() == null ? List.of() : entity.getLinkedCourseIds());
+        if (courseIds.isEmpty() && entity.getCourseId() != null) {
+            courseIds.add(entity.getCourseId());
+        }
+        response.setCourseIds(courseIds);
         response.setRequestedChanges(null);
         if (entity.getPendingChange() != null) {
             try {
@@ -901,6 +930,18 @@ public class ClassServiceImpl implements ClassService {
             return info.fullName();
         }
         return "Giáo viên #" + teacherId;
+    }
+
+    /** Bỏ id rỗng/trùng, giữ thứ tự chọn; danh sách trống thì dùng courseId đơn lẻ (client cũ). */
+    private static List<Long> normalizeCourseIds(List<Long> courseIds, Long fallbackCourseId) {
+        java.util.LinkedHashSet<Long> ids = new java.util.LinkedHashSet<>();
+        if (courseIds != null) {
+            courseIds.stream().filter(id -> id != null && id > 0).forEach(ids::add);
+        }
+        if (ids.isEmpty() && fallbackCourseId != null && fallbackCourseId > 0) {
+            ids.add(fallbackCourseId);
+        }
+        return new ArrayList<>(ids);
     }
 
     private String getCourseTitle(Long courseId) {

@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 @Entity
@@ -31,6 +32,14 @@ public class ClassEntity {
 
     @Column(length = 200)
     private String courseTitle; // Tên khóa học giáo trình liên kết
+
+    /** Toàn bộ khóa học gắn với lớp theo thứ tự chọn; phần tử đầu trùng courseId. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "class_courses", schema = "teacher", joinColumns = @JoinColumn(name = "class_id"))
+    @OrderColumn(name = "position")
+    @Column(name = "course_id", nullable = false)
+    @Builder.Default
+    private List<Long> linkedCourseIds = new ArrayList<>();
 
     @Column(length = 10, unique = true)
     private String joinCode; // Mã tham gia lớp học

@@ -17,6 +17,7 @@ public class ClassResponse {
     private String teacherName;
     private Long courseId;
     private String courseTitle;
+    private java.util.List<Long> courseIds;
     private String joinCode;
     private Short maxStudents;
     private String cefrTarget;
