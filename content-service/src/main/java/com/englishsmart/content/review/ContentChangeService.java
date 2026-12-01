@@ -97,6 +97,23 @@ public class ContentChangeService {
                     repository.save(existing);
                 }
             }
+
+            // Sửa lại đúng thay đổi vừa bị từ chối: mở lại chính yêu cầu đó thay vì tạo yêu cầu mới
+            ContentChangeRequest rejected = repository.findByResourceTypeAndResourceIdAndStatus(
+                            change.resourceType(), change.resourceId(), ContentChangeRequest.REJECTED).stream()
+                    .filter(r -> r.getRequestedBy().equals(teacherId)
+                            && r.getAction().equals(change.action())
+                            && r.getRequestPath().equals(path)
+                            && r.getHttpMethod().equalsIgnoreCase(method))
+                    .max(java.util.Comparator.comparing(ContentChangeRequest::getId))
+                    .orElse(null);
+            if (rejected != null) {
+                rejected.setPayloadBase64(payload);
+                rejected.setContentType(contentType);
+                rejected.setQueryString(query);
+                if (title != null) rejected.setTitle(title);
+                return reopen(rejected, now);
+            }
         }
 
         return repository.save(ContentChangeRequest.builder()
@@ -195,10 +212,17 @@ public class ContentChangeService {
         return repository.save(req);
     }
 
-    /** Giáo viên sửa nội dung yêu cầu đang chờ của mình (VD: sửa học liệu mới chưa được duyệt). */
+    /**
+     * Giáo viên sửa nội dung yêu cầu của mình: đang chờ thì cập nhật tại chỗ;
+     * đã bị từ chối thì sửa xong gửi duyệt lại trên chính yêu cầu đó (giữ lý do từ chối lần trước).
+     */
     @Transactional
     public ContentChangeRequest revise(Long id, Long teacherId, String contentType, byte[] body) {
-        ContentChangeRequest req = requirePending(id);
+        ContentChangeRequest req = get(id);
+        boolean wasRejected = ContentChangeRequest.REJECTED.equals(req.getStatus());
+        if (!wasRejected && !ContentChangeRequest.PENDING.equals(req.getStatus())) {
+            throw new InvalidDataException("Yêu cầu này đã được xử lý (" + req.getStatus() + ")");
+        }
         if (!req.getRequestedBy().equals(teacherId)) throw new ForBiddenException("Chỉ người gửi mới sửa được yêu cầu này");
         if ("DELETE".equals(req.getAction())) throw new InvalidDataException("Yêu cầu xoá không có nội dung để sửa");
         if (body == null || body.length == 0) throw new InvalidDataException("Nội dung sửa không được để trống");
@@ -209,8 +233,17 @@ public class ContentChangeService {
         req.setContentType(contentType);
         String title = extractTitle(contentType, body);
         if (title != null) req.setTitle(title);
+        if (wasRejected) return reopen(req, OffsetDateTime.now());
         req.setRevision(req.getRevision() + 1);
         req.setUpdatedAt(OffsetDateTime.now());
+        return repository.save(req);
+    }
+
+    /** Đưa yêu cầu bị từ chối về chờ duyệt; reviewNote giữ lý do từ chối lần trước để quản trị viên đối chiếu. */
+    private ContentChangeRequest reopen(ContentChangeRequest req, OffsetDateTime now) {
+        req.setStatus(ContentChangeRequest.PENDING);
+        req.setRevision(req.getRevision() + 1);
+        req.setUpdatedAt(now);
         return repository.save(req);
     }
 
@@ -238,6 +271,8 @@ public class ContentChangeService {
         m.put("status", r.getStatus());
         m.put("revision", r.getRevision());
         m.put("reviewNote", r.getReviewNote());
+        // Đang chờ mà vẫn còn lý do từ chối → giáo viên đã sửa và gửi lại sau lần bị từ chối
+        m.put("resubmitted", ContentChangeRequest.PENDING.equals(r.getStatus()) && r.getReviewNote() != null);
         m.put("reviewedBy", r.getReviewedBy());
         m.put("createdAt", r.getCreatedAt());
         m.put("updatedAt", r.getUpdatedAt());
