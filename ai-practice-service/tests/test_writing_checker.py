@@ -98,6 +98,14 @@ class AlignmentTest(unittest.TestCase):
         self.assertEqual(fixed, "if teachers are concerned about students")
         self.assertEqual(len(edits), 1)
 
+    def test_llm_listed_duplicate_with_other_anchor_is_dropped(self):
+        """Lỗi tìm ra trên production: LLM liệt kê "and I" → ", and I" trùng với edit "happy" → "happy," → "happy,, and I"."""
+        src = "it make me happy and I meet many friend there."
+        cor = "it makes me happy, and I meet many friends there."
+        items = [{"original": "and I", "suggestion": ", and I", "explanation_vi": "Thêm dấu phẩy", "severity": "minor"}]
+        merged = wp.merge_errors(src, gec_alignment.align(src, cor), items, [])
+        self.assertEqual(wp.apply_edits(src, merged), cor)
+
     def test_identical_text_has_no_edits(self):
         self.assertEqual(gec_alignment.align(TEXT, TEXT), [])
 
