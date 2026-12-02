@@ -10,6 +10,8 @@ import java.util.List;
 
 @Entity
 @Table(name = "classes", schema = "teacher")
+// Lớp trong thùng rác bị ẩn khỏi mọi truy vấn JPA; thùng rác / khôi phục dùng truy vấn SQL riêng
+@org.hibernate.annotations.SQLRestriction("deleted_at IS NULL")
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -71,6 +73,10 @@ public class ClassEntity {
 
     @Column(name = "pending_since")
     private java.time.OffsetDateTime pendingSince;
+
+    /** Thời điểm chuyển vào thùng rác; null = lớp đang dùng. */
+    @Column(name = "deleted_at")
+    private java.time.OffsetDateTime deletedAt;
 
     @OneToMany(mappedBy = "clazz", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     private List<ClassMember> members;

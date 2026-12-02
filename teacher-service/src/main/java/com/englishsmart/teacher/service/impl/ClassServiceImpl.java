@@ -316,9 +316,69 @@ public class ClassServiceImpl implements ClassService {
     })
     public boolean deleteClass(Long classId, Long teacherId, boolean isAdmin) {
         ClassEntity entity = getAndVerifyClassOwner(classId, teacherId, isAdmin);
-        classRepository.delete(entity);
-        log.info("Đã xóa thành công lớp học ID: {} bởi teacherId={}", classId, teacherId);
+        moveToTrash(entity);
+        log.info("Đã chuyển lớp học ID: {} vào thùng rác bởi teacherId={}", classId, teacherId);
         return true;
+    }
+
+    /** Chuyển lớp vào thùng rác: giữ nguyên học viên, bài tập để khôi phục được. */
+    private void moveToTrash(ClassEntity entity) {
+        clearPending(entity);
+        entity.setDeletedAt(OffsetDateTime.now());
+        classRepository.save(entity);
+    }
+
+    private ClassEntity getAndVerifyTrashedClassOwner(Long classId, Long teacherId, boolean isAdmin) {
+        ClassEntity clazz = classRepository.findInTrashById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học ID " + classId + " trong thùng rác"));
+        if (!isAdmin && (clazz.getTeacherId() == null || !clazz.getTeacherId().equals(teacherId))) {
+            throw new ForBiddenException("Bạn không phải giáo viên phụ trách lớp học này!");
+        }
+        return clazz;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ClassResponse> getTrashedClasses(Long teacherId, boolean isAdmin) {
+        List<ClassEntity> trashed = isAdmin
+                ? classRepository.findAllInTrash()
+                : classRepository.findInTrashByTeacherId(teacherId);
+        return trashed.stream().map(this::mapToClassResponse).collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "classes_list", allEntries = true),
+            @CacheEvict(value = "classes_detail", key = "#classId"),
+            @CacheEvict(value = "class_members", key = "#classId"),
+            @CacheEvict(value = "class_assignments", key = "#classId")
+    })
+    public ClassResponse restoreClass(Long classId, Long teacherId, boolean isAdmin) {
+        getAndVerifyTrashedClassOwner(classId, teacherId, isAdmin);
+        classRepository.restoreFromTrash(classId);
+        ClassEntity restored = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học ID: " + classId));
+        log.info("Đã khôi phục lớp học ID: {} bởi teacherId={}", classId, teacherId);
+        return mapToClassResponse(restored);
+    }
+
+    @Override
+    @Transactional
+    @Caching(evict = {
+            @CacheEvict(value = "classes_list", allEntries = true),
+            @CacheEvict(value = "classes_detail", key = "#classId"),
+            @CacheEvict(value = "class_members", key = "#classId"),
+            @CacheEvict(value = "class_assignments", key = "#classId")
+    })
+    public void deleteClassPermanently(Long classId, Long teacherId, boolean isAdmin) {
+        getAndVerifyTrashedClassOwner(classId, teacherId, isAdmin);
+        // Bỏ dấu thùng rác để JPA nạp được lớp, rồi xoá hẳn kèm học viên, bài tập như trước đây
+        classRepository.restoreFromTrash(classId);
+        ClassEntity entity = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lớp học ID: " + classId));
+        classRepository.delete(entity);
+        log.info("Đã xoá vĩnh viễn lớp học ID: {} bởi teacherId={}", classId, teacherId);
     }
 
     @Override
@@ -350,8 +410,8 @@ public class ClassServiceImpl implements ClassService {
             applyUpdate(entity, readJson(entity.getPendingChange()));
         } else if ("DELETE".equals(entity.getPendingAction())) {
             ClassResponse response = mapToClassResponse(entity);
-            classRepository.delete(entity);
-            log.info("Quản trị viên duyệt xoá lớp ID {}", classId);
+            moveToTrash(entity);
+            log.info("Quản trị viên duyệt xoá lớp ID {} (chuyển vào thùng rác)", classId);
             return response;
         } else {
             throw new InvalidDataException("Lớp học này không có gì đang chờ duyệt.");
@@ -826,7 +886,7 @@ public class ClassServiceImpl implements ClassService {
             // Lấy trạng thái gói thật từ auth-service (cờ isPremium do ứng dụng gửi lên có thể sai hoặc bị sửa)
             boolean isStudentPremium = authServiceClient.hasActivePremium(studentId);
             if (!isStudentPremium) {
-                long joinedClassesCount = classMemberRepository.countByUserId(studentId);
+                long joinedClassesCount = classMemberRepository.countActiveClassesByUserId(studentId);
                 if (joinedClassesCount >= 3) {
                     throw new PremiumLimitExceededException(
                             "Bạn đã tham gia tối đa 3 lớp học của gói Học viên Miễn phí (Free). " +
