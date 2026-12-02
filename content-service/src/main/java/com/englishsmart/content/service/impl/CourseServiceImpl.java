@@ -1,5 +1,6 @@
 package com.englishsmart.content.service.impl;
 
+import com.englishsmart.content.client.AuthUserClient;
 import com.englishsmart.content.dto.request.CourseRequestDTO;
 import com.englishsmart.content.dto.response.CourseResponseDTO;
 import com.englishsmart.content.dto.response.CourseTreeDTO;
@@ -31,6 +32,7 @@ public class CourseServiceImpl implements CourseService {
     private final CourseRepository courseRepository;
     private final LessonRepository lessonRepository;
     private final ModelMapper modelMapper;
+    private final AuthUserClient authUserClient;
 
     @Override
     @Transactional(readOnly = true)
@@ -152,6 +154,13 @@ public class CourseServiceImpl implements CourseService {
         String source = (dto.getCreatedBy() != null && dto.getCreatedBy() > 1L) ? "TEACHER" : "SYSTEM";
         dto.setSource(source);
         dto.setOwnership(source);
+        if ("TEACHER".equals(source)) {
+            AuthUserClient.UserInfo author = authUserClient.getUser(dto.getCreatedBy());
+            if (author != null) {
+                dto.setAuthorName(author.name());
+                dto.setAuthorEmail(author.email());
+            }
+        }
         return dto;
     }
 
