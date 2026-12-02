@@ -32,6 +32,13 @@ public interface ClassService {
     /** @return true nếu đã xoá ngay, false nếu chỉ gửi yêu cầu xoá chờ quản trị viên duyệt. */
     boolean deleteClass(Long classId, Long teacherId, boolean isAdmin);
 
+    /** Lớp trong thùng rác: quản trị viên thấy tất cả, giáo viên thấy lớp của mình. */
+    List<ClassResponse> getTrashedClasses(Long teacherId, boolean isAdmin);
+
+    ClassResponse restoreClass(Long classId, Long teacherId, boolean isAdmin);
+
+    void deleteClassPermanently(Long classId, Long teacherId, boolean isAdmin);
+
     /** Lớp mới và thay đổi lớp đang chờ quản trị viên duyệt. */
     List<ClassResponse> getPendingClassReviews();
 

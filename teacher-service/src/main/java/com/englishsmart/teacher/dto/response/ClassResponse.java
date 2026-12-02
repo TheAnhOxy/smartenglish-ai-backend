@@ -32,6 +32,7 @@ public class ClassResponse {
     private java.util.Map<String, Object> requestedChanges;
     private String reviewNote;
     private java.time.OffsetDateTime pendingSince;
+    private java.time.OffsetDateTime deletedAt;
     /** true: thao tác vừa gửi chưa được áp dụng, đang chờ quản trị viên duyệt. */
     private boolean pendingReview;
 }
