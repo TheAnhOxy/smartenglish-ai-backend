@@ -43,6 +43,8 @@ class Config:
         "gemma-4-26b-a4b-it,gemma-4-31b-it",
     )
     GEMINI_MODELS: list[str] = [m.strip() for m in _models_env.split(",") if m.strip()]
+    # Lớp luật ngữ pháp (LanguageTool self-host). Để trống = tắt lớp này, pipeline vẫn chạy LLM + ERRANT.
+    LANGUAGETOOL_URL: str = os.getenv("LANGUAGETOOL_URL", "").strip()
     # Tác vụ có audio / hình ảnh / gọi công cụ: bỏ Gemma (không chắc hỗ trợ)
     GEMINI_MULTIMODAL_MODELS: list[str] = [m for m in GEMINI_MODELS if not m.startswith("gemma")]
 

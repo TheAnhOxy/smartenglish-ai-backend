@@ -1,0 +1,134 @@
+{
+  "_comment": "Bảng nhãn lỗi ERRANT (Bryant et al., 2017) → nhãn tiếng Việt, nhóm hiển thị trên app và mẫu giải thích khi LLM không có lời giải thích.",
+  "operations": {
+    "M": "Thiếu",
+    "R": "Dùng sai",
+    "U": "Thừa"
+  },
+  "categories": {
+    "ADJ": {
+      "label_vi": "tính từ",
+      "group": "word_choice"
+    },
+    "ADJ:FORM": {
+      "label_vi": "dạng so sánh của tính từ",
+      "group": "grammar"
+    },
+    "ADV": {
+      "label_vi": "trạng từ",
+      "group": "word_choice"
+    },
+    "CONJ": {
+      "label_vi": "liên từ",
+      "group": "grammar"
+    },
+    "CONTR": {
+      "label_vi": "dạng viết tắt",
+      "group": "grammar"
+    },
+    "DET": {
+      "label_vi": "mạo từ / từ hạn định",
+      "group": "grammar"
+    },
+    "MORPH": {
+      "label_vi": "dạng từ (từ loại)",
+      "group": "grammar"
+    },
+    "NOUN": {
+      "label_vi": "danh từ",
+      "group": "word_choice"
+    },
+    "NOUN:INFL": {
+      "label_vi": "biến đổi danh từ",
+      "group": "grammar"
+    },
+    "NOUN:NUM": {
+      "label_vi": "số ít / số nhiều của danh từ",
+      "group": "grammar"
+    },
+    "NOUN:POSS": {
+      "label_vi": "sở hữu cách",
+      "group": "grammar"
+    },
+    "ORTH": {
+      "label_vi": "viết hoa / khoảng trắng",
+      "group": "spelling"
+    },
+    "OTHER": {
+      "label_vi": "diễn đạt",
+      "group": "word_choice"
+    },
+    "PART": {
+      "label_vi": "tiểu từ (cụm động từ)",
+      "group": "grammar"
+    },
+    "PREP": {
+      "label_vi": "giới từ",
+      "group": "grammar"
+    },
+    "PRON": {
+      "label_vi": "đại từ",
+      "group": "grammar"
+    },
+    "PUNCT": {
+      "label_vi": "dấu câu",
+      "group": "grammar"
+    },
+    "SPELL": {
+      "label_vi": "chính tả",
+      "group": "spelling"
+    },
+    "UNK": {
+      "label_vi": "lỗi chưa phân loại",
+      "group": "grammar"
+    },
+    "VERB": {
+      "label_vi": "động từ (chọn từ)",
+      "group": "word_choice"
+    },
+    "VERB:FORM": {
+      "label_vi": "dạng động từ (to V / V-ing / V3)",
+      "group": "grammar"
+    },
+    "VERB:INFL": {
+      "label_vi": "chia động từ bất quy tắc",
+      "group": "grammar"
+    },
+    "VERB:SVA": {
+      "label_vi": "hoà hợp chủ ngữ – động từ",
+      "group": "grammar"
+    },
+    "VERB:TENSE": {
+      "label_vi": "thì của động từ",
+      "group": "grammar"
+    },
+    "WO": {
+      "label_vi": "trật tự từ",
+      "group": "grammar"
+    }
+  },
+  "languagetool_categories": {
+    "TYPOS": "SPELL",
+    "CASING": "ORTH",
+    "PUNCTUATION": "PUNCT",
+    "GRAMMAR": "UNK",
+    "CONFUSED_WORDS": "OTHER",
+    "COLLOCATIONS": "OTHER",
+    "SEMANTICS": "OTHER",
+    "MISC": "UNK"
+  },
+  "explanation_template_vi": "{operation} {label}: \"{original}\" → \"{suggestion}\".",
+  "major_categories": [
+    "VERB:TENSE",
+    "VERB:SVA",
+    "VERB:FORM",
+    "VERB:INFL",
+    "WO",
+    "NOUN",
+    "VERB",
+    "OTHER",
+    "MORPH",
+    "CONJ"
+  ],
+  "_major_comment": "Lỗi thuộc các loại này mặc định là 'major' (ảnh hưởng nghĩa hoặc cấu trúc cơ bản) khi LLM không ghi mức độ."
+}

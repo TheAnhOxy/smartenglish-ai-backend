@@ -14,6 +14,9 @@ from typing import Any, List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from agents import coach_agent
+from assessment import comprehension, learner_errors, learner_model
+from assessment.settings import param
 from database import execute_query
 from middleware.auth_middleware import CurrentIdentity, get_current_identity
 from services import redis_service
@@ -48,15 +51,21 @@ SESSION_SYSTEM_PROMPT = (
     '  "advice_vi": ["lời khuyên cụ thể, làm được ngay", exactly 3]\n'
     "}\n"
     "Use null for a dimension the session gives no evidence about (e.g. pronunciation in a reading test). "
+    "When a measured subskill breakdown is given, explain the wrong answers by subskill (cause + evidence from the question) "
+    "and base advice on the weakest subskill. "
     "Base every comment on the evidence; never invent mistakes. Write all *_vi fields in Vietnamese."
 )
 
-OVERVIEW_SYSTEM_PROMPT = (
-    "You are an English learning coach. You receive per-skill statistics and recent AI feedback of ONE "
-    "Vietnamese learner. Reply ONLY with JSON: "
-    '{"summary_vi": "2-3 câu tổng quan", "focus_vi": ["ưu tiên luyện tập", max 3], '
-    '"plan_vi": ["việc nên làm trong tuần tới", exactly 3]}. Write in Vietnamese, be specific and encouraging.'
-)
+COMPREHENSION_SKILLS = {"LISTENING", "READING"}
+
+
+class ItemResult(BaseModel):
+    """Kết quả một câu hỏi (Nghe/Đọc) để chẩn đoán kỹ năng con và cập nhật năng lực Elo/Rasch."""
+    itemId: str = Field(min_length=1, max_length=60)
+    part: Optional[str] = Field(default=None, max_length=20)
+    question: Optional[str] = Field(default=None, max_length=500)
+    correct: Optional[bool] = None  # None = bỏ trống
+    cefrLevel: Optional[str] = Field(default=None, max_length=5)
 
 
 class SessionFeedbackRequest(BaseModel):
@@ -66,6 +75,7 @@ class SessionFeedbackRequest(BaseModel):
     cefrLevel: Optional[str] = Field(default=None, max_length=5)
     sourceId: Optional[str] = Field(default=None, max_length=80)
     details: str = Field(min_length=10, max_length=8000)
+    items: Optional[List[ItemResult]] = Field(default=None, max_length=250)
 
 
 # ---------------------------------------------------------------------------
@@ -127,6 +137,50 @@ def normalize_session_feedback(raw: Any, fallback_score: Optional[float]) -> Opt
         "improvements_vi": _text_list(raw.get("improvements_vi"), 3),
         "advice_vi": advice,
     }
+
+
+def apply_measured_score(feedback: dict, measured: Optional[float]) -> dict:
+    """Điểm đo được (đúng/sai trắc nghiệm, điểm phát âm, band viết quy đổi) luôn thắng điểm LLM tự cho.
+
+    LLM chỉ chấm điểm tổng khi buổi luyện không có điểm đo (vd. hội thoại tự do) — chấm theo rubric."""
+    measured_score = _clamp_score(measured)
+    if measured_score is not None:
+        feedback["llm_overall_score"] = feedback.get("overall_score")
+        feedback["overall_score"] = measured_score
+        feedback["score_source"] = "measured"
+    else:
+        feedback["score_source"] = "llm_rubric"
+    return feedback
+
+
+def subskill_breakdown(items: List[dict]) -> List[dict]:
+    """Thống kê đúng/sai theo kỹ năng con (phân loại bằng luật), chưa đụng tới CSDL."""
+    skipped_wrong = param("comprehension.skipped_counts_as_wrong")
+    stats: dict = {}
+    for it in items:
+        if it.get("correct") is None and not skipped_wrong:
+            continue
+        sub, _ = comprehension.classify(it.get("question"), it.get("part"))
+        s = stats.setdefault(sub, {"subskill": sub, "label_vi": comprehension.label(sub), "correct": 0, "total": 0})
+        s["total"] += 1
+        s["correct"] += int(bool(it.get("correct")))
+    out = [{**s, "accuracy": round(100 * s["correct"] / s["total"])} for s in stats.values()]
+    return sorted(out, key=lambda s: s["accuracy"])
+
+
+def dedupe_rows(rows: List[dict]) -> List[dict]:
+    """Giữ bản mới nhất cho mỗi (kỹ năng, sourceId); dòng không có sourceId giữ nguyên. rows: mới nhất trước."""
+    seen = set()
+    out = []
+    for row in rows:
+        source = row.get("source_id")
+        if source:
+            key = (row.get("skill"), source)
+            if key in seen:
+                continue
+            seen.add(key)
+        out.append(row)
+    return out
 
 
 def aggregate_skills(rows: List[dict]) -> List[dict]:
@@ -204,6 +258,21 @@ def _row_to_item(row: dict) -> dict:
 @router.post("/session")
 async def create_session_feedback(request: SessionFeedbackRequest,
                                   identity: CurrentIdentity = Depends(get_current_identity)):
+    # Cùng một bài (cùng sourceId) đã được nhận xét: trả lại kết quả cũ, không gọi AI, không lưu thêm dòng trùng
+    if request.sourceId:
+        ensure_schema()
+        existing = await asyncio.to_thread(
+            execute_query,
+            """SELECT id, skill, title, overall_score, feedback, created_at
+               FROM ai_practice.practice_feedback
+               WHERE user_id = %s AND skill = %s AND source_id = %s
+               ORDER BY created_at DESC LIMIT 1""",
+            (identity.user_id, request.skill, request.sourceId),
+            True,
+        )
+        if existing:
+            return {"status": 200, "message": "Buổi luyện này đã được nhận xét", "data": _row_to_item(existing)}
+
     reservation = None
     if not identity.is_premium:
         try:
@@ -214,19 +283,30 @@ async def create_session_feedback(request: SessionFeedbackRequest,
             raise HTTPException(429, f"Bạn đã dùng hết {FREE_DAILY_FEEDBACK_LIMIT} lượt AI nhận xét miễn phí hôm nay. "
                                      "Nâng cấp Premium để được nhận xét không giới hạn.")
 
+    items = [i.model_dump() for i in request.items or []]
+    subskills = subskill_breakdown(items) if request.skill in COMPREHENSION_SKILLS and items else []
+
     succeeded = False
     try:
+        evidence = ""
+        if subskills:
+            evidence = "Measured subskill breakdown (rule-based tagging): " + json.dumps(
+                [{k: s[k] for k in ("label_vi", "correct", "total")} for s in subskills], ensure_ascii=False) + "\n"
         prompt = (
             f"Skill: {request.skill} ({SKILL_LABEL[request.skill]})\n"
             f"Session: {request.title or 'practice'}\n"
             f"Learner CEFR level: {request.cefrLevel or 'unknown'}\n"
             f"Score (0-100): {request.score if request.score is not None else 'n/a'}\n"
+            f"{evidence}"
             f"Session details:\n\"\"\"\n{request.details}\n\"\"\""
         )
         raw = await asyncio.to_thread(gemini_service.generate_json, prompt, SESSION_SYSTEM_PROMPT, 2048)
         feedback = normalize_session_feedback(raw, request.score)
         if feedback is None:
             raise HTTPException(503, "AI chưa nhận xét được buổi luyện này. Vui lòng thử lại.")
+        apply_measured_score(feedback, request.score)
+        if subskills:
+            feedback["subskills"] = subskills
         ensure_schema()
         row = await asyncio.to_thread(
             execute_query,
@@ -243,6 +323,25 @@ async def create_session_feedback(request: SessionFeedbackRequest,
         if reservation and not succeeded:
             await asyncio.shield(redis_service.refund_daily_chat_message(reservation))
 
+    # Chỉ cập nhật năng lực Elo / kho lỗi SAU khi lưu thành công → thử lại sau lỗi AI không bị đếm hai lần
+    if subskills and row:
+        comp = await comprehension.process(identity.user_id, request.skill, items, request.cefrLevel)
+        if comp:
+            feedback["subskills"] = comp["subskills"]
+            feedback["ability"] = comp["overall"]
+            try:
+                await asyncio.to_thread(
+                    execute_query, "UPDATE ai_practice.practice_feedback SET feedback = %s::jsonb WHERE id = %s",
+                    (json.dumps(feedback, ensure_ascii=False), row["id"]))
+                row = {**row, "feedback": feedback}
+            except Exception as error:
+                logger.warning("feedback ability update failed: %s", type(error).__name__)
+        await learner_errors.record(identity.user_id, request.skill, request.sourceId, [
+            {"code": f"SUB:{t['subskill']}", "label_vi": comprehension.label(t["subskill"]),
+             "original": next((i.get("question") or "" for i in items if str(i["itemId"]) == t["itemId"]), "")}
+            for t in (comp["items"] if comp else []) if not t["correct"]
+        ])
+
     return {"status": 201, "message": "Đã nhận xét buổi luyện tập", "data": _row_to_item(row)}
 
 
@@ -252,12 +351,12 @@ async def recent_feedback(limit: int = Query(default=10, ge=1, le=50),
     ensure_schema()
     rows = await asyncio.to_thread(
         execute_query,
-        """SELECT id, skill, title, overall_score, feedback, created_at
+        """SELECT id, skill, title, source_id, overall_score, feedback, created_at
            FROM ai_practice.practice_feedback WHERE user_id = %s
            ORDER BY created_at DESC LIMIT %s""",
-        (identity.user_id, limit), False, True,
+        (identity.user_id, limit * 3), False, True,
     )
-    return {"status": 200, "message": "OK", "data": [_row_to_item(r) for r in rows or []]}
+    return {"status": 200, "message": "OK", "data": [_row_to_item(r) for r in dedupe_rows(rows or [])[:limit]]}
 
 
 @router.get("/overview")
@@ -265,38 +364,33 @@ async def feedback_overview(identity: CurrentIdentity = Depends(get_current_iden
     ensure_schema()
     rows = await asyncio.to_thread(
         execute_query,
-        """SELECT id, skill, title, overall_score, feedback, created_at
+        """SELECT id, skill, title, source_id, overall_score, feedback, created_at
            FROM ai_practice.practice_feedback WHERE user_id = %s
-           ORDER BY created_at DESC LIMIT 60""",
+           ORDER BY created_at DESC LIMIT 120""",
         (identity.user_id,), False, True,
     ) or []
+    # Bỏ bản trùng của cùng một bài (dữ liệu cũ trước khi chặn lưu trùng) → điểm trung bình không bị lệch
+    rows = dedupe_rows(rows)[:param("learner_model.history_limit")]
     skills = aggregate_skills(rows)
+    enrich_skills(skills, rows)
     for entry in skills:
         last = entry.get("last_practiced_at")
         entry["last_practiced_at"] = last.isoformat() if hasattr(last, "isoformat") else last
 
+    top_errors, abilities = await asyncio.gather(
+        learner_errors.top_errors(identity.user_id, param("learner_model.top_errors_days"), param("learner_model.top_errors_limit")),
+        comprehension.abilities(identity.user_id),
+    )
+
     coach = None
     if rows:
         # Nhận xét tổng quan chỉ tạo lại khi có buổi luyện mới (khoá cache theo id buổi mới nhất)
-        cache_key = f"feedback:overview:{identity.user_id}:{rows[0]['id']}"
+        cache_key = f"feedback:coach:v2:{identity.user_id}:{rows[0]['id']}"
         coach = await redis_service.get_json(cache_key)
         if coach is None:
-            digest = {
-                "skills": [{k: e[k] for k in ("label", "sessions", "average_score")} for e in skills],
-                "recent": [{
-                    "skill": SKILL_LABEL.get(r["skill"], r["skill"]),
-                    "score": r.get("overall_score"),
-                    "improvements": (r.get("feedback") or {}).get("improvements_vi", []),
-                } for r in rows[:8]],
-            }
-            raw = await asyncio.to_thread(
-                gemini_service.generate_json, json.dumps(digest, ensure_ascii=False), OVERVIEW_SYSTEM_PROMPT, 1024)
-            if isinstance(raw, dict) and _text(raw.get("summary_vi")):
-                coach = {
-                    "summary_vi": _text(raw.get("summary_vi")),
-                    "focus_vi": _text_list(raw.get("focus_vi"), 3),
-                    "plan_vi": _text_list(raw.get("plan_vi"), 3),
-                }
+            snapshot = coach_snapshot(skills, rows, top_errors, abilities)
+            coach = await coach_agent.coach(snapshot)
+            if coach.get("method", {}).get("kind") == "agent":
                 await redis_service.set_json(cache_key, coach, 7 * 24 * 3600)
 
     return {"status": 200, "message": "OK", "data": {
@@ -304,4 +398,36 @@ async def feedback_overview(identity: CurrentIdentity = Depends(get_current_iden
         "skills": skills,
         "coach": coach,
         "recent": [_row_to_item(r) for r in rows[:5]],
+        "topErrors": top_errors,
+        "abilities": abilities,
+        "method": learner_model.method_description(),
     }}
+
+
+def enrich_skills(skills: List[dict], rows: List[dict]) -> List[dict]:
+    """Gắn mô hình người học (EWMA, CI, xu hướng, độ tin cậy) vào từng kỹ năng. rows: mới nhất trước."""
+    for entry in skills:
+        points = [{"score": r.get("overall_score"), "created_at": r.get("created_at")}
+                  for r in reversed(rows) if r["skill"] == entry["skill"]]
+        entry.update(learner_model.skill_model(points))
+        entry["trend_direction"] = entry["trend"]["direction"]
+        entry["slope_per_week"] = entry["trend"]["slope_per_week"]
+    return skills
+
+
+def coach_snapshot(skills: List[dict], rows: List[dict], top_errors: List[dict], abilities: dict) -> dict:
+    """Dữ liệu (đã tính bằng thuật toán) mà các công cụ của Coach Agent được phép đọc."""
+    return {
+        "skills": [{
+            "skill": e["skill"], "label": e["label"], "sessions": e["sessions"],
+            "ewma_score": e.get("ewma_score"), "ci95": e.get("ci95"), "confidence": e.get("confidence"),
+            "trend": {k: e["trend"][k] for k in ("direction", "slope_per_week")} if e.get("trend") else None,
+        } for e in skills],
+        "top_errors": [{k: e[k] for k in ("skill", "code", "label_vi", "count")} for e in top_errors],
+        "abilities": {s: [{k: r[k] for k in ("subskill", "label_vi", "ability", "cefr", "attempts")} for r in rs]
+                      for s, rs in abilities.items()},
+        "recent": [{
+            "skill": SKILL_LABEL.get(r["skill"], r["skill"]), "score": r.get("overall_score"),
+            "improvements": (r.get("feedback") or {}).get("improvements_vi", [])[:2],
+        } for r in rows[:8]],
+    }

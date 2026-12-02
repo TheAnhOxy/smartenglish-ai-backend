@@ -21,6 +21,8 @@ from typing import Any, Optional
 
 from google.genai import types
 
+from assessment import audio_fluency, learner_errors, speech_metrics
+from assessment.settings import param
 from config import config
 from services.gemini_service import gemini_service
 from services import model_health
@@ -115,27 +117,39 @@ def _str_list(value: Any, limit: int) -> list:
     return [item.strip() for item in value if isinstance(item, str) and item.strip()][:limit]
 
 
-def normalize_assessment(raw: Any, transcript: str, target_text: str) -> dict:
-    """Ghép độ chính xác (tính bằng code) với điểm AI; thiếu điểm → PronunciationError 503."""
+def normalize_assessment(raw: Any, transcript: str, target_text: str,
+                         analysis: Optional[dict] = None, fluency: Optional[dict] = None) -> dict:
+    """Ghép điểm tính bằng thuật toán (độ chính xác, trôi chảy) với điểm AI (trọng âm, ngữ điệu).
+
+    analysis: kết quả căn chỉnh từ/âm vị (assessment.speech_metrics); fluency: số đo VAD (assessment.audio_fluency).
+    Thiếu điểm AI → PronunciationError 503 (không bịa điểm)."""
     if not isinstance(raw, dict):
         raise PronunciationError("AI chưa chấm được bản ghi này. Hãy thử lại.", 503)
     scores = {key: _score(raw.get(key)) for key in ("stress", "intonation", "fluency")}
     if any(value is None for value in scores.values()):
         raise PronunciationError("AI chưa chấm được bản ghi này. Hãy thử lại.", 503)
-    accuracy = word_accuracy(transcript, target_text)
+    accuracy = analysis["accuracy"] if analysis else word_accuracy(transcript, target_text)
+    llm_fluency = scores["fluency"]
+    if fluency:
+        blend = param("speaking.fluency_llm_blend")
+        scores["fluency"] = round(fluency["fluency_score"] * (1 - blend) + llm_fluency * blend, 1)
     # Nói sai/thiếu từ thì trọng âm, ngữ điệu, trôi chảy không thể cao hơn nhiều so với độ chính xác
-    ceiling = min(100.0, accuracy + 25)
+    ceiling = min(100.0, accuracy + param("speaking.delivery_ceiling_margin"))
     scores = {key: min(value, ceiling) for key, value in scores.items()}
-    overall = round(accuracy * 0.5 + sum(scores.values()) / 3 * 0.5, 1)
-    phonemes = []
+    w_acc, w_del = param("speaking.accuracy_weight"), param("speaking.delivery_weight")
+    overall = round(accuracy * w_acc + sum(scores.values()) / 3 * w_del, 1)
+    phonemes = speech_metrics.to_feedback(analysis) if analysis else []
+    seen = {p["phoneme"] for p in phonemes}
     for item in raw.get("phonemeErrors") or []:
-        if isinstance(item, dict) and isinstance(item.get("phoneme"), str):
+        if isinstance(item, dict) and isinstance(item.get("phoneme"), str) and item["phoneme"][:20] not in seen:
             phonemes.append({
                 "phoneme": item["phoneme"][:20],
                 "issue": str(item.get("issue") or "")[:300],
                 "correction": str(item.get("correction") or "")[:300],
+                "source": "llm",
             })
     return {
+        "llmFluencyScore": llm_fluency,
         "transcript": transcript.strip()[:1000],
         "overallScore": overall,
         "accuracyScore": accuracy,
@@ -203,15 +217,38 @@ class PronunciationAgent:
             f"Independent transcript of what the learner actually said: {transcript}\n"
             "Assess how the attached recording was pronounced."
         )
-        raw = await asyncio.to_thread(_ask_gemini, audio, mime, prompt)
-        result = normalize_assessment(raw, transcript, target_text)
-        if (session_type or "").upper() == "SINGLE_WORD":
+        single = (session_type or "").upper() == "SINGLE_WORD"
+        # Bước 3 (thuật toán, chạy song song với LLM): căn chỉnh từ/âm vị + đo trôi chảy từ tín hiệu âm thanh
+        analysis_task = asyncio.to_thread(speech_metrics.analyze, target_text, transcript, single)
+        fluency_task = asyncio.to_thread(audio_fluency.measure, audio, len(speech_metrics.norm_words(transcript))) \
+            if not single else asyncio.sleep(0, result=None)
+        raw, analysis, fluency = await asyncio.gather(
+            asyncio.to_thread(_ask_gemini, audio, mime, prompt), analysis_task, fluency_task)
+        result = normalize_assessment(raw, transcript, target_text, analysis, fluency)
+        if single:
             # Đọc một từ đơn: ngữ điệu, trôi chảy không có ý nghĩa → điểm tổng chỉ lấy độ chính xác
             result["overallScore"] = result["accuracyScore"]
         logger.info("[Pronunciation] user=%s target=%r heard=%r overall=%s",
                     user_id, target_text[:40], transcript[:40], result["overallScore"])
 
         await self._record_activity(user_id, "PRONUNCIATION", result["overallScore"])
+        await learner_errors.record(user_id, "SPEAKING", None, speech_metrics.word_level_errors(analysis))
+        w_acc, w_del = param("speaking.accuracy_weight"), param("speaking.delivery_weight")
+        method = {
+            "pipeline": [
+                {"step": "blind_asr", "label_vi": "Nghe mù: Gemini chép lời KHÔNG biết câu mẫu", "status": "ok"},
+                {"step": "word_alignment", "label_vi": "Căn chỉnh từ bằng Levenshtein có truy vết → WER", "status": "ok"},
+                {"step": "g2p", "label_vi": "G2P bằng CMUdict + căn chỉnh âm vị → PER, lỗi âm điển hình người Việt",
+                 "status": "ok" if analysis["g2p_coverage"] > 0 else "unavailable", "coverage": analysis["g2p_coverage"]},
+                {"step": "vad_fluency", "label_vi": "Đo tốc độ nói và ngắt nghỉ từ tín hiệu âm thanh (VAD năng lượng)",
+                 "status": "ok" if fluency else ("not_applicable" if single else "unavailable")},
+                {"step": "llm_prosody", "label_vi": "LLM nghe audio để chấm trọng âm, ngữ điệu và viết nhận xét", "status": "ok"},
+            ],
+            "formula_vi": (f"Độ chính xác = 100 × (1 − (Σ khoảng cách âm vị các từ sai + thiếu + thừa) / số từ mẫu). "
+                           f"Tổng = {w_acc} × độ chính xác + {w_del} × trung bình(trọng âm, ngữ điệu, trôi chảy)"
+                           + ("; đọc một từ: tổng = độ chính xác." if single else ".")),
+            "fluency_source": "audio_signal" if fluency else "llm",
+        }
 
         return {
             "userId": user_id,
@@ -229,7 +266,12 @@ class PronunciationAgent:
             "improvementTips": result["improvementTips"],
             "encouragement": result["encouragement"],
             "transcribedText": result["transcript"],
-            "audioAnalysis": None,
+            "audioAnalysis": fluency,
+            "wordAlignment": analysis["words"],
+            "wer": analysis["wer"],
+            "per": analysis["per"],
+            "llmFluencyScore": result["llmFluencyScore"],
+            "method": method,
         }
 
     async def _record_activity(self, user_id: int, activity_type: str, score: float = None):

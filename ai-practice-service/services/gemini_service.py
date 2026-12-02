@@ -177,8 +177,13 @@ class GeminiService:
 
     def generate_json(self, prompt: str, system_instruction: str, max_output_tokens: int = 4096) -> Optional[dict]:
         """Gọi Gemini ở chế độ trả JSON; thử lần lượt các model, trả None nếu tất cả lỗi hoặc JSON hỏng."""
+        return self.generate_json_meta(prompt, system_instruction, max_output_tokens)[0]
+
+    def generate_json_meta(self, prompt: str, system_instruction: str, max_output_tokens: int = 4096,
+                           temperature: float = 0.2) -> tuple:
+        """Như generate_json nhưng trả (dict | None, tên model đã trả lời) để ghi vào phần "phương pháp"."""
         gen_config = types.GenerateContentConfig(
-            temperature=0.2,
+            temperature=temperature,
             max_output_tokens=max_output_tokens,
             response_mime_type="application/json",
             system_instruction=system_instruction,
@@ -194,11 +199,11 @@ class GeminiService:
                             model=model,
                             contents=[types.Content(role="user", parts=[types.Part.from_text(
                                 text=f"{system_instruction}\n\n{prompt}\n\nReply ONLY with the JSON object.")])],
-                            config=types.GenerateContentConfig(temperature=0.2, max_output_tokens=max(max_output_tokens, 2048)),
+                            config=types.GenerateContentConfig(temperature=temperature, max_output_tokens=max(max_output_tokens, 2048)),
                         )
                         parsed = _parse_json_text(response.text if response else None)
                         if parsed is not None:
-                            return parsed
+                            return parsed, model
                         continue
                     response = self.client.models.generate_content(
                         model=model,
@@ -206,7 +211,7 @@ class GeminiService:
                         config=gen_config,
                     )
                     if response and response.text:
-                        return json.loads(response.text)
+                        return json.loads(response.text), model
                 except Exception as e:
                     model_health.report_failure(model, e)
                     if model_health.error_code(e) == 503 or "UNAVAILABLE" in str(e):
@@ -215,6 +220,6 @@ class GeminiService:
             if not overloaded or attempt == 1:
                 break
             time.sleep(1.5)
-        return None
+        return None, None
 
 gemini_service = GeminiService()

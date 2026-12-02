@@ -100,6 +100,30 @@ class SessionEndpointTest(unittest.TestCase):
         db.assert_not_called()
         self.assertEqual(sum(redis_service._FALLBACK_COUNTS.values()), 0)
 
+    def test_same_source_returns_existing_without_ai_or_new_row(self):
+        req = pf.SessionFeedbackRequest(skill="WRITING", title="Luyện viết với AI", score=89, sourceId="writing-120-8-3",
+                                        details="Bài viết 120 từ, band 8, 3 lỗi nhỏ")
+        old = {"id": 9, "skill": "WRITING", "title": "Luyện viết với AI", "overall_score": 89,
+               "feedback": pf.normalize_session_feedback(GOOD_AI, 89),
+               "created_at": datetime.datetime(2026, 11, 26, tzinfo=datetime.timezone.utc)}
+        with mock.patch.object(pf.gemini_service, "generate_json") as ai, \
+             mock.patch.object(pf, "execute_query", return_value=old) as db:
+            res = run(pf.create_session_feedback(req, FREE))
+        self.assertEqual(res["data"]["id"], 9)
+        ai.assert_not_called()
+        self.assertEqual(db.call_count, 1)
+        self.assertNotIn("INSERT", db.call_args[0][0])
+
+    def test_dedupe_keeps_latest_per_source(self):
+        rows = [
+            {"id": 5, "skill": "WRITING", "source_id": "w1"},
+            {"id": 4, "skill": "WRITING", "source_id": "w1"},
+            {"id": 3, "skill": "READING", "source_id": "w1"},
+            {"id": 2, "skill": "WRITING", "source_id": None},
+            {"id": 1, "skill": "WRITING", "source_id": None},
+        ]
+        self.assertEqual([r["id"] for r in pf.dedupe_rows(rows)], [5, 3, 2, 1])
+
     def test_free_user_daily_limit(self):
         key = redis_service._feedback_quota_key(FREE.user_id)
         redis_service._FALLBACK_COUNTS[key] = pf.FREE_DAILY_FEEDBACK_LIMIT

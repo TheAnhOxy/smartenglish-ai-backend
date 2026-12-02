@@ -1,0 +1,10 @@
+{
+  "_comment": "Từ/cụm nối dùng đo tính liên kết (cohesion). Phân loại theo chức năng diễn ngôn (Halliday & Hasan, 1976).",
+  "addition": ["and", "also", "moreover", "furthermore", "in addition", "besides", "what is more", "additionally", "as well as"],
+  "contrast": ["but", "however", "although", "though", "even though", "whereas", "while", "on the other hand", "nevertheless", "nonetheless", "in contrast", "yet", "despite", "in spite of", "conversely"],
+  "cause_effect": ["because", "since", "so", "therefore", "thus", "consequently", "as a result", "hence", "due to", "owing to", "as a consequence", "accordingly"],
+  "sequence": ["first", "firstly", "second", "secondly", "third", "thirdly", "then", "next", "after that", "finally", "lastly", "meanwhile", "subsequently", "afterwards"],
+  "example": ["for example", "for instance", "such as", "in particular", "namely", "to illustrate", "specifically"],
+  "conclusion": ["in conclusion", "to conclude", "to sum up", "in summary", "overall", "all in all", "in short"],
+  "opinion": ["in my opinion", "i believe", "i think", "from my point of view", "personally", "it seems to me"]
+}
