@@ -173,13 +173,17 @@ def merge_errors(text: str, edits: List[Dict], llm_items: List[Dict], rule_hits:
         if match:
             match["used"] = True
 
-    # Lỗi LLM liệt kê nhưng không thể hiện trong corrected_text → vẫn giữ, phân loại bằng ERRANT
+    # Lỗi LLM liệt kê nhưng không thể hiện trong corrected_text → chuẩn hoá lại qua ERRANT trước khi giữ.
+    # Cùng một sửa đổi LLM có thể viết theo cách neo khác ("and I" → ", and I" so với "happy" → "happy,");
+    # chuẩn hoá đưa về cùng vị trí nên chỗ trùng bị loại, không sinh ra "happy,, and I".
     for it in llm_located:
-        if it.get("used") or any(_overlaps((it["start"], it["end"]), (m["start"], m["end"])) for m in merged):
+        if it.get("used"):
             continue
-        code = gec_alignment.classify_single(text, it["start"], it["end"], it["suggestion"])
-        merged.append({"start": it["start"], "end": it["end"], "original": it["original"], "suggestion": it["suggestion"],
-                       "code": code, "source": "llm", "explanation_vi": it["explanation_vi"], "severity": it["severity"]})
+        applied = text[:it["start"]] + it["suggestion"] + text[it["end"]:]
+        for c in gec_alignment.align(text, applied):
+            if any(_overlaps((c["start"], c["end"]), (m["start"], m["end"])) for m in merged):
+                continue
+            merged.append({**c, "source": "llm", "explanation_vi": it["explanation_vi"], "severity": it["severity"]})
 
     # Đối chiếu với lớp luật
     for h in rule_hits or []:

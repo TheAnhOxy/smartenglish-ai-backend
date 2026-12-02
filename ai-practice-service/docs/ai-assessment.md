@@ -49,5 +49,5 @@ EC2 hiện có 2 vCPU, 7.6GB RAM (trống ~3.6GB), đĩa trống 22GB → đủ 
 
 ## Kiểm thử
 
-`python -m pytest -q` (115 test): `tests/test_writing_checker.py`, `tests/test_speech_metrics.py`,
+`python -m pytest -q` (118 test): `tests/test_writing_checker.py`, `tests/test_speech_metrics.py`,
 `tests/test_learner_analytics.py` cùng các test cũ. Thực nghiệm: `paper-experiments/ai_eval/`.
