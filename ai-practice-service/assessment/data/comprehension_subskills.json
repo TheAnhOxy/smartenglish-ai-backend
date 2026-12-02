@@ -1,0 +1,41 @@
+{
+  "_comment": "Phân loại kỹ năng con cho câu hỏi Nghe/Đọc. Bước 1: luật theo từ khoá trong câu hỏi (ưu tiên theo thứ tự). Bước 2: không khớp luật nào thì dùng mặc định theo Part TOEIC. Taxonomy dựa trên đặc tả kỹ năng TOEIC Listening & Reading của ETS.",
+  "labels_vi": {
+    "PHOTO_DESCRIPTION": "Mô tả tranh",
+    "QUESTION_RESPONSE": "Hỏi – đáp",
+    "GIST": "Nắm ý chính / mục đích",
+    "DETAIL": "Thông tin chi tiết",
+    "INFERENCE": "Suy luận",
+    "SPEAKER_INTENT": "Hiểu hàm ý người nói",
+    "PREDICTION": "Dự đoán hành động tiếp theo",
+    "GRAPHIC": "Đọc kết hợp biểu đồ / bảng",
+    "SENTENCE_COMPLETION": "Hoàn thành câu (ngữ pháp – từ vựng)",
+    "TEXT_COMPLETION": "Hoàn thành đoạn văn",
+    "VOCAB_IN_CONTEXT": "Từ vựng trong ngữ cảnh",
+    "NOT_TRUE": "Tìm thông tin KHÔNG đúng",
+    "SENTENCE_INSERTION": "Chèn câu vào đoạn",
+    "OTHER": "Khác"
+  },
+  "keyword_rules": [
+    {"subskill": "SENTENCE_INSERTION", "patterns": ["best belongs", "\\[1\\]", "position marked"]},
+    {"subskill": "VOCAB_IN_CONTEXT", "patterns": ["closest in meaning", "most nearly means", "the word .* in paragraph", "the phrase .* in line"]},
+    {"subskill": "NOT_TRUE", "patterns": ["\\bnot\\b.*(true|mentioned|stated|indicated|included)", "\\bexcept\\b"]},
+    {"subskill": "GRAPHIC", "patterns": ["look at the graphic", "\\bgraphic\\b", "refer to the (chart|table|map|schedule)"]},
+    {"subskill": "SPEAKER_INTENT", "patterns": ["what does the (man|woman|speaker) mean", "why does the (man|woman|speaker) say", "imply when", "mean when"]},
+    {"subskill": "PREDICTION", "patterns": ["what will .* (do|happen) next", "\\bnext\\b", "what (is|are) .* (likely|going) to do", "plan(s)? to"]},
+    {"subskill": "INFERENCE", "patterns": ["\\bimpl(y|ied)\\b", "\\binfer", "\\bsuggest(ed)?\\b", "most likely", "\\bprobably\\b", "who most likely", "where .* most likely"]},
+    {"subskill": "GIST", "patterns": ["main (purpose|idea|topic)", "mainly (about|discussing)", "\\bpurpose of\\b", "what is the (talk|conversation|article|email|letter|notice) (mainly )?about", "why is .* (writing|calling)"]},
+    {"subskill": "DETAIL", "patterns": ["\\bwhat\\b", "\\bwhen\\b", "\\bwhere\\b", "\\bwho\\b", "\\bhow (much|many|long|often)\\b", "according to"]}
+  ],
+  "part_defaults": {
+    "PART_1": "PHOTO_DESCRIPTION",
+    "PART_2": "QUESTION_RESPONSE",
+    "PART_3": "DETAIL",
+    "PART_4": "DETAIL",
+    "PART_5": "SENTENCE_COMPLETION",
+    "PART_6": "TEXT_COMPLETION",
+    "PART_7": "DETAIL"
+  },
+  "parts_without_keyword_rules": ["PART_1", "PART_2", "PART_5", "PART_6"],
+  "fallback": "OTHER"
+}

@@ -158,8 +158,9 @@ class ModelHealthTest(unittest.TestCase):
     def test_quota_and_missing_models_are_skipped(self):
         self.mh.report_failure("a", self._err(429))
         self.mh.report_failure("b", self._err(404))
-        self.mh.report_failure("c", self._err(504))
-        self.assertEqual(self.mh.available(["a", "b", "c", "d"]), ["c", "d"])
+        self.mh.report_failure("c", self._err(500))
+        self.mh.report_failure("e", self._err(503))  # quá tải: tạm bỏ qua 1 phút
+        self.assertEqual(self.mh.available(["a", "b", "c", "d", "e"]), ["c", "d"])
 
     def test_all_blocked_still_returns_list(self):
         self.mh.report_failure("a", self._err(429))
@@ -189,12 +190,12 @@ class TranscribeDetailedTest(unittest.TestCase):
     def test_falls_back_to_next_model(self):
         err = Exception("quota"); err.code = 429
         agent = self._agent_with([err, "Hello there"])
-        with mock.patch("agents.chat_agent.config.GEMINI_MODELS", ["m1", "m2"]):
+        with mock.patch("agents.chat_agent.config.GEMINI_MULTIMODAL_MODELS", ["m1", "m2"]):
             self.assertEqual(run(agent.transcribe_audio_detailed(b"x", "audio/mp4")), ("Hello there", False))
 
     def test_no_speech_vs_ai_failure(self):
         from agents.chat_agent import NO_SPEECH
-        with mock.patch("agents.chat_agent.config.GEMINI_MODELS", ["m1"]):
+        with mock.patch("agents.chat_agent.config.GEMINI_MULTIMODAL_MODELS", ["m1"]):
             self.assertEqual(run(self._agent_with([NO_SPEECH]).transcribe_audio_detailed(b"x", "audio/mp4")), (None, False))
             self.assertEqual(run(self._agent_with([Exception("down")]).transcribe_audio_detailed(b"x", "audio/mp4")), (None, True))
 

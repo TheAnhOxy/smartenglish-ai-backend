@@ -1,0 +1,42 @@
+{
+  "_comment": "Lỗi phát âm điển hình của người Việt học tiếng Anh, theo ký hiệu ARPAbet (CMUdict). Nguồn tổng hợp: Avery & Ehrlich (1992) Teaching American English Pronunciation; Honey (1987) về người học gốc Việt; Nguyễn Thị Thu Hà (2007). Mỗi mục: âm mục tiêu → âm hay bị thay, kèm giải thích và cách sửa.",
+  "ipa": {
+    "AA": "ɑ", "AE": "æ", "AH": "ʌ", "AO": "ɔ", "AW": "aʊ", "AY": "aɪ", "B": "b", "CH": "tʃ", "D": "d", "DH": "ð",
+    "EH": "ɛ", "ER": "ɝ", "EY": "eɪ", "F": "f", "G": "ɡ", "HH": "h", "IH": "ɪ", "IY": "i", "JH": "dʒ", "K": "k",
+    "L": "l", "M": "m", "N": "n", "NG": "ŋ", "OW": "oʊ", "OY": "ɔɪ", "P": "p", "R": "r", "S": "s", "SH": "ʃ",
+    "T": "t", "TH": "θ", "UH": "ʊ", "UW": "u", "V": "v", "W": "w", "Y": "j", "Z": "z", "ZH": "ʒ"
+  },
+  "substitutions": [
+    {"target": "TH", "heard": ["T", "S", "F"], "code": "TH_STOPPING", "issue_vi": "Âm /θ/ bị đọc thành /t/ hoặc /s/ (tiếng Việt không có âm này).", "tip_vi": "Đặt đầu lưỡi giữa hai hàm răng, thổi hơi nhẹ, không rung dây thanh."},
+    {"target": "DH", "heard": ["D", "Z", "V"], "code": "DH_STOPPING", "issue_vi": "Âm /ð/ bị đọc thành /d/ hoặc /z/.", "tip_vi": "Đầu lưỡi giữa hai răng như /θ/ nhưng rung dây thanh (đặt tay lên cổ thấy rung)."},
+    {"target": "SH", "heard": ["S"], "code": "SH_TO_S", "issue_vi": "Âm /ʃ/ bị đọc thành /s/.", "tip_vi": "Tròn môi, lưỡi lùi về sau hơn so với /s/, như khi nói \"suỵt\"."},
+    {"target": "ZH", "heard": ["Z", "JH", "SH"], "code": "ZH_SUBSTITUTION", "issue_vi": "Âm /ʒ/ bị thay bằng /z/ hoặc /dʒ/.", "tip_vi": "Khẩu hình như /ʃ/ nhưng rung dây thanh."},
+    {"target": "Z", "heard": ["S"], "code": "Z_DEVOICING", "issue_vi": "Âm /z/ bị đọc thành /s/ (mất rung).", "tip_vi": "Giữ nguyên khẩu hình /s/ và rung dây thanh như tiếng ong \"zzz\"."},
+    {"target": "V", "heard": ["W", "B", "F"], "code": "V_SUBSTITUTION", "issue_vi": "Âm /v/ bị đọc thành /w/ hoặc /b/.", "tip_vi": "Răng trên chạm nhẹ môi dưới, đẩy hơi và rung dây thanh."},
+    {"target": "R", "heard": ["Z", "L", "D"], "code": "R_SUBSTITUTION", "issue_vi": "Âm /r/ tiếng Anh bị đọc như \"r/d/gi\" tiếng Việt.", "tip_vi": "Cong lưỡi về sau, không chạm vòm miệng, môi hơi tròn."},
+    {"target": "L", "heard": ["N"], "code": "L_N_CONFUSION", "issue_vi": "Nhầm /l/ và /n/.", "tip_vi": "/l/: đầu lưỡi chạm lợi trên, hơi đi hai bên lưỡi, không qua mũi."},
+    {"target": "N", "heard": ["L"], "code": "L_N_CONFUSION", "issue_vi": "Nhầm /n/ và /l/.", "tip_vi": "/n/: hơi đi qua mũi, đầu lưỡi chạm lợi trên."},
+    {"target": "P", "heard": ["B"], "code": "P_B_CONFUSION", "issue_vi": "Âm /p/ đầu từ thiếu bật hơi nên nghe như /b/.", "tip_vi": "Bật hơi mạnh ở /p/ đầu từ (thử đặt tờ giấy trước miệng)."},
+    {"target": "IY", "heard": ["IH"], "code": "VOWEL_LENGTH_I", "issue_vi": "Nhầm nguyên âm dài /i:/ với ngắn /ɪ/.", "tip_vi": "/i:/ kéo dài, căng môi như cười; /ɪ/ ngắn và thả lỏng."},
+    {"target": "IH", "heard": ["IY"], "code": "VOWEL_LENGTH_I", "issue_vi": "Nhầm nguyên âm ngắn /ɪ/ với dài /i:/.", "tip_vi": "/ɪ/ ngắn, lưỡi thấp hơn một chút, môi thả lỏng."},
+    {"target": "UW", "heard": ["UH"], "code": "VOWEL_LENGTH_U", "issue_vi": "Nhầm /u:/ dài với /ʊ/ ngắn.", "tip_vi": "/u:/ tròn môi và kéo dài; /ʊ/ ngắn, môi thả lỏng."},
+    {"target": "UH", "heard": ["UW"], "code": "VOWEL_LENGTH_U", "issue_vi": "Nhầm /ʊ/ ngắn với /u:/ dài.", "tip_vi": "/ʊ/ ngắn, môi hơi tròn và lỏng."},
+    {"target": "AE", "heard": ["EH", "AH"], "code": "AE_SUBSTITUTION", "issue_vi": "Âm /æ/ bị đọc thành /e/.", "tip_vi": "Mở miệng rộng hơn /e/, hạ hàm, lưỡi thấp và phía trước."},
+    {"target": "AH", "heard": ["AA", "AE"], "code": "AH_SUBSTITUTION", "issue_vi": "Âm /ʌ/ bị đọc thành /a/.", "tip_vi": "/ʌ/ ngắn, miệng mở vừa, như \"ơ\" ngắn mạnh."}
+  ],
+  "deletions": {
+    "final_consonant": {"code": "FINAL_CONSONANT_DROP", "issue_vi": "Bỏ phụ âm cuối (tiếng Việt ít phụ âm cuối nên hay nuốt âm).", "tip_vi": "Nói chậm và bật rõ âm cuối; luyện nối âm cuối với nguyên âm của từ sau."},
+    "final_s": {"phonemes": ["S", "Z"], "code": "FINAL_S_DROP", "issue_vi": "Thiếu âm -s/-es cuối (số nhiều, ngôi thứ ba).", "tip_vi": "Nhấn rõ /s/ hoặc /z/ ở cuối từ; kiểm tra lại số nhiều và động từ ngôi thứ ba."},
+    "final_ed": {"phonemes": ["T", "D"], "code": "FINAL_ED_DROP", "issue_vi": "Thiếu âm -ed cuối (quá khứ).", "tip_vi": "-ed đọc /t/ sau âm vô thanh, /d/ sau âm hữu thanh, /ɪd/ sau t và d."},
+    "consonant_cluster": {"code": "CLUSTER_REDUCTION", "issue_vi": "Rút gọn cụm phụ âm (tiếng Việt không có cụm phụ âm).", "tip_vi": "Phát âm đủ từng phụ âm trong cụm, không chèn nguyên âm ở giữa."}
+  },
+  "insertions": {
+    "code": "EPENTHESIS", "issue_vi": "Chèn thêm âm (thường là nguyên âm) vào giữa cụm phụ âm hoặc cuối từ.", "tip_vi": "Giữ các phụ âm liền nhau, không thêm \"ơ\" vào giữa."
+  },
+  "word_level": {
+    "WORD_MISSING": {"issue_vi": "Bỏ sót từ", "tip_vi": "Đọc chậm hơn, nhìn theo từng cụm từ."},
+    "WORD_EXTRA": {"issue_vi": "Thêm từ không có trong câu mẫu", "tip_vi": "Bám sát câu mẫu, không lặp hay chêm từ."},
+    "WORD_SUBSTITUTED": {"issue_vi": "Từ bị nghe thành từ khác", "tip_vi": "Nghe lại mẫu và tập riêng từ này."}
+  },
+  "vowels": ["AA", "AE", "AH", "AO", "AW", "AY", "EH", "ER", "EY", "IH", "IY", "OW", "OY", "UH", "UW"]
+}

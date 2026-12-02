@@ -36,6 +36,24 @@ class ImageVisionResponse(BaseModel):
     detectedObjects: List[DetectedObjectItem] = Field(description="Comprehensive list of 4 to 6 distinct objects detected in the image")
 
 
+def _is_gemma(model: str) -> bool:
+    return model.startswith("gemma")
+
+
+def _parse_json_text(text: Optional[str]) -> Optional[dict]:
+    """Tách object JSON từ câu trả lời dạng chữ (có thể bọc ```json)."""
+    if not text:
+        return None
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        value = json.loads(text[start:end + 1])
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
 class GeminiService:
     def __init__(self):
         self.api_key = config.GEMINI_API_KEY
@@ -77,7 +95,7 @@ class GeminiService:
             "and a quick practical usage tip (contextualUsage) in Vietnamese explaining how native speakers use this word in this specific environment."
         )
 
-        for model in config.GEMINI_MODELS:
+        for model in config.GEMINI_MULTIMODAL_MODELS:
             try:
                 logger.info(f"🔍 Sending image vision request to Gemini model '{model}'...")
                 response = self.client.models.generate_content(
@@ -134,25 +152,38 @@ class GeminiService:
         if system_instruction:
             gen_config.system_instruction = system_instruction
 
-        for model in config.GEMINI_MODELS:
+        for model in model_health.available(config.GEMINI_MODELS):
             try:
-                response = self.client.models.generate_content(
-                    model=model,
-                    contents=contents,
-                    config=gen_config
-                )
+                if _is_gemma(model):
+                    # Gemma: không nhận system_instruction → đưa hướng dẫn vào lượt người dùng cuối
+                    g_contents = list(contents)
+                    if system_instruction:
+                        g_contents[-1] = types.Content(role="user", parts=[types.Part.from_text(
+                            text=f"{system_instruction}\n\n{user_message}")])
+                    response = self.client.models.generate_content(
+                        model=model, contents=g_contents,
+                        config=types.GenerateContentConfig(temperature=0.7, top_p=0.95, max_output_tokens=2048))
+                else:
+                    response = self.client.models.generate_content(model=model, contents=contents, config=gen_config)
                 if response and response.text:
                     logger.info(f"✨ Model '{model}' replied successfully.")
                     return response.text.strip()
             except Exception as e:
-                logger.warning(f"⚠️ Model '{model}' chat failed: {e}")
+                model_health.report_failure(model, e)
+                logger.warning(f"⚠️ Model '{model}' chat failed: {str(e)[:160]}")
 
-        return "Hello! I am Loxera AI, your 24/7 English companion. How can I help you improve your English today?"
+        # Mọi model đều lỗi (hết quota / quá tải): câu tự nhiên trong hội thoại thay vì lời chào chatbot
+        return "Sorry, I didn't quite catch that. Could you say it again?"
 
     def generate_json(self, prompt: str, system_instruction: str, max_output_tokens: int = 4096) -> Optional[dict]:
         """Gọi Gemini ở chế độ trả JSON; thử lần lượt các model, trả None nếu tất cả lỗi hoặc JSON hỏng."""
+        return self.generate_json_meta(prompt, system_instruction, max_output_tokens)[0]
+
+    def generate_json_meta(self, prompt: str, system_instruction: str, max_output_tokens: int = 4096,
+                           temperature: float = 0.2) -> tuple:
+        """Như generate_json nhưng trả (dict | None, tên model đã trả lời) để ghi vào phần "phương pháp"."""
         gen_config = types.GenerateContentConfig(
-            temperature=0.2,
+            temperature=temperature,
             max_output_tokens=max_output_tokens,
             response_mime_type="application/json",
             system_instruction=system_instruction,
@@ -162,13 +193,25 @@ class GeminiService:
             overloaded = False
             for model in model_health.available(config.GEMINI_MODELS):
                 try:
+                    if _is_gemma(model):
+                        # Gemma: không có JSON mode / system_instruction → hướng dẫn trong prompt, tự tách JSON
+                        response = self.client.models.generate_content(
+                            model=model,
+                            contents=[types.Content(role="user", parts=[types.Part.from_text(
+                                text=f"{system_instruction}\n\n{prompt}\n\nReply ONLY with the JSON object.")])],
+                            config=types.GenerateContentConfig(temperature=temperature, max_output_tokens=max(max_output_tokens, 2048)),
+                        )
+                        parsed = _parse_json_text(response.text if response else None)
+                        if parsed is not None:
+                            return parsed, model
+                        continue
                     response = self.client.models.generate_content(
                         model=model,
                         contents=[types.Content(role="user", parts=[types.Part.from_text(text=prompt)])],
                         config=gen_config,
                     )
                     if response and response.text:
-                        return json.loads(response.text)
+                        return json.loads(response.text), model
                 except Exception as e:
                     model_health.report_failure(model, e)
                     if model_health.error_code(e) == 503 or "UNAVAILABLE" in str(e):
@@ -177,6 +220,6 @@ class GeminiService:
             if not overloaded or attempt == 1:
                 break
             time.sleep(1.5)
-        return None
+        return None, None
 
 gemini_service = GeminiService()

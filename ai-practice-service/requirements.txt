@@ -12,5 +12,11 @@ python-jose[cryptography]>=3.3.0
 httpx>=0.27.2
 python-multipart>=0.0.9
 
-# Phase 2 (uncomment khi tích hợp audio pronunciation thật)
-# google-cloud-speech>=2.27.0
+# Pipeline đánh giá lai (assessment/): xem docs/ai-assessment.md
+errant>=3.0.0            # căn chỉnh & phân loại lỗi ngữ pháp (kéo theo spaCy)
+spacy>=3.7,<3.9
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+cmudict>=1.0.13          # từ điển phát âm CMU cho G2P
+wordfreq>=3.0            # tần suất từ (hồ sơ từ vựng)
+av>=12.0                 # giải mã audio (FFmpeg) để đo trôi chảy
+numpy>=1.26

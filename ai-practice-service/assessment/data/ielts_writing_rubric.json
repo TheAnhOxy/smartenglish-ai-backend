@@ -1,0 +1,37 @@
+{
+  "_comment": "Tóm tắt bảng mô tả band IELTS Writing công khai (IELTS Writing Band Descriptors, British Council/IDP/Cambridge) — đưa vào prompt để LLM chấm theo tiêu chí thay vì cảm tính.",
+  "criteria": {
+    "task_achievement": {
+      "name": "Task Achievement / Task Response",
+      "9": "Fully addresses all parts; fully developed position with relevant, extended, well-supported ideas.",
+      "7": "Addresses all parts; clear position throughout; main ideas extended and supported but may over-generalise.",
+      "6": "Addresses all parts though some more fully than others; relevant position; some ideas inadequately developed.",
+      "5": "Addresses the task only partially; position unclear at times; limited development; may be under length.",
+      "4": "Responds only minimally or tangentially; position unclear; few ideas, poorly supported."
+    },
+    "coherence_cohesion": {
+      "name": "Coherence and Cohesion",
+      "9": "Cohesion attracts no attention; skilful paragraphing.",
+      "7": "Logically organised with clear progression; range of cohesive devices with some under/over-use; clear central topic per paragraph.",
+      "6": "Coherent arrangement; cohesive devices used effectively but cohesion within/between sentences may be faulty or mechanical; paragraphing not always logical.",
+      "5": "Some organisation but lacks overall progression; inadequate, inaccurate or over-used cohesive devices; may be repetitive; inadequate paragraphing.",
+      "4": "Information not arranged coherently; basic, inaccurate or repetitive cohesive devices."
+    },
+    "lexical_resource": {
+      "name": "Lexical Resource",
+      "9": "Wide range used naturally and with full flexibility; rare minor slips.",
+      "7": "Sufficient range for flexibility and precision; some less common items; occasional errors in word choice, spelling or collocation.",
+      "6": "Adequate range; attempts less common vocabulary with some inaccuracy; some errors in spelling/word formation that do not impede communication.",
+      "5": "Limited range, minimally adequate; noticeable errors in spelling/word formation that may cause difficulty for the reader.",
+      "4": "Only basic vocabulary, used repetitively; limited control of word formation and spelling; errors may strain the reader."
+    },
+    "grammatical_range": {
+      "name": "Grammatical Range and Accuracy",
+      "9": "Wide range of structures with full flexibility and accuracy; rare minor slips.",
+      "7": "Variety of complex structures; frequent error-free sentences; good control with a few errors.",
+      "6": "Mix of simple and complex sentence forms; some errors in grammar and punctuation that rarely reduce communication.",
+      "5": "Limited range; attempts complex sentences but less accurate than simple ones; frequent grammatical errors; punctuation may be faulty.",
+      "4": "Very limited range; rare subordinate clauses; some accurate structures but errors predominate."
+    }
+  }
+}

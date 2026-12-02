@@ -1,0 +1,20 @@
+{
+  "_comment": "Mẫu câu cho Coach dự phòng (tất định) khi LLM lỗi hoặc không vượt qua bộ kiểm chứng số liệu. {placeholders} được điền từ số liệu thật.",
+  "summary_with_weak": "Bạn đã có {sessions} buổi được chấm. Kỹ năng tốt nhất hiện là {strong} ({strong_score} điểm), cần ưu tiên {weak} ({weak_score} điểm).",
+  "summary_single": "Bạn đã có {sessions} buổi được chấm; mức hiện tại của {strong} là {strong_score} điểm.",
+  "summary_empty": "Chưa có buổi luyện nào được chấm. Hãy làm một bài nghe, đọc, nói hoặc viết để AI bắt đầu đánh giá.",
+  "focus_error": "Lỗi lặp lại nhiều nhất: {label} ({count} lần).",
+  "focus_trend_down": "{skill} đang giảm khoảng {slope} điểm/tuần — nên ôn lại.",
+  "focus_subskill": "{skill}: kỹ năng con yếu nhất là {label} (năng lực {ability} điểm).",
+  "plan_by_skill": {
+    "LISTENING": "Mỗi ngày nghe 1 đoạn ngắn, chép chính tả 3–5 câu rồi đối chiếu transcript.",
+    "READING": "Mỗi ngày đọc 1 bài ngắn, tóm tắt ý chính trong 1 câu trước khi làm câu hỏi.",
+    "WRITING": "Viết 1 đoạn 120–150 từ, tự soát đúng loại lỗi bạn hay mắc trước khi nộp chấm.",
+    "SPEAKING": "Luyện 10 phút phát âm: nghe mẫu, ghi âm, so sánh — tập trung vào âm bị chấm sai.",
+    "ROLEPLAY": "Làm 1 đoạn hội thoại đóng vai, dùng lại 3 cụm từ AI gợi ý.",
+    "GRAMMAR": "Ôn 1 chủ điểm ngữ pháp bạn hay sai và làm 10 câu luyện tập.",
+    "VOCABULARY": "Ôn thẻ từ vựng đến hạn mỗi ngày và đặt câu với 5 từ mới.",
+    "QUIZ": "Làm 1 quiz từ vựng ngắn mỗi ngày để củng cố trí nhớ."
+  },
+  "plan_default": "Duy trì luyện tập đều đặn mỗi ngày ít nhất 15 phút."
+}

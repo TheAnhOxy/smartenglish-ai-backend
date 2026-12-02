@@ -7,3 +7,7 @@ target/
 !.env.example
 __pycache__
 neon_backup_temp/
+# Python virtualenv (ai-practice-service local dev)
+.venv/
+venv/
+.pytest_cache/

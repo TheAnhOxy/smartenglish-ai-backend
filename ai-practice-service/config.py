@@ -33,9 +33,20 @@ class Config:
     # Không dùng gemini-2.5-flash-lite: Google đã ngừng cho tài khoản mới (404).
     _models_env = os.getenv(
         "GEMINI_MODELS",
-        "gemini-3.5-flash-lite,gemini-2.5-flash,gemini-3.5-flash",
+        # Xếp theo hạn mức gói free (bảng AI Studio) + độ ổn định đo trên prod:
+        #  1) Khỏe & nhiều lượt: 3.5 / 3.1 Flash Lite — 500 lượt/ngày, 250K token/phút
+        #  2) Mạnh nhưng ít lượt: 3.8 / 3.5 / 2.5 Flash — 20 lượt/ngày
+        #  3) Lưới an toàn: Gemma 4 — 14.4K lượt/ngày nhưng chỉ 16K token/phút, chỉ dùng cho tác vụ chữ
+        # Model hết lượt (429) tự bị bỏ qua 15 phút → tự chuyển sang model kế tiếp (services/model_health.py).
+        "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-flash-lite-latest,"
+        "gemini-3.8-flash,gemini-3.5-flash,gemini-2.5-flash,gemini-3.7-flash,gemini-flash-latest,"
+        "gemma-4-26b-a4b-it,gemma-4-31b-it",
     )
     GEMINI_MODELS: list[str] = [m.strip() for m in _models_env.split(",") if m.strip()]
+    # Lớp luật ngữ pháp (LanguageTool self-host). Để trống = tắt lớp này, pipeline vẫn chạy LLM + ERRANT.
+    LANGUAGETOOL_URL: str = os.getenv("LANGUAGETOOL_URL", "").strip()
+    # Tác vụ có audio / hình ảnh / gọi công cụ: bỏ Gemma (không chắc hỗ trợ)
+    GEMINI_MULTIMODAL_MODELS: list[str] = [m for m in GEMINI_MODELS if not m.startswith("gemma")]
 
 
 config = Config()

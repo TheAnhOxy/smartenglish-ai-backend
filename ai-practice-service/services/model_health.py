@@ -8,8 +8,9 @@ tốn thời gian tới mức model còn sống không kịp chạy. Ghi nhớ l
 import time
 from typing import Iterable, List
 
-# 429 hết quota: thử lại sau 15 phút; 404 model không còn: bỏ qua 24 giờ
-_COOLDOWN_SECONDS = {429: 15 * 60, 404: 24 * 60 * 60}
+# 429 hết quota: thử lại sau 15 phút; 404 model không còn: bỏ qua 24 giờ;
+# 503/504 quá tải tạm thời: bỏ qua 1 phút để lượt sau không mất 10-20s chờ model đang nghẽn
+_COOLDOWN_SECONDS = {429: 15 * 60, 404: 24 * 60 * 60, 503: 60, 504: 60}
 _cooldown_until: dict = {}
 
 

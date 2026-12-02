@@ -12,6 +12,7 @@ API structure:
   /ai-practice/admin/scenarios → ScenarioGeneratorAgent + DB CRUD
 """
 
+import asyncio
 import uvicorn
 import logging
 import time
@@ -53,8 +54,16 @@ async def lifespan(app: FastAPI):
     init_db()
     await redis_svc.init_redis(config.REDIS_URL)
 
+    # Nạp sẵn spaCy/ERRANT và CMUdict ở luồng nền để lượt chấm đầu tiên không phải chờ (~3-5 giây)
+    def _warm_assessment_models():
+        from assessment import gec_alignment, phonetics
+        gec_alignment.available()
+        phonetics.available()
+    warmup = asyncio.get_running_loop().run_in_executor(None, _warm_assessment_models)
+
     logger.info("✅ All services initialized. Ready to serve requests.")
     yield
+    warmup.cancel()
 
     await redis_svc.close_redis()
     logger.info("🛑 AI Practice Service shutdown complete.")

@@ -1,0 +1,133 @@
+{
+  "_comment": "Tham số của toàn bộ pipeline đánh giá. Đổi file khác bằng biến môi trường ASSESSMENT_PARAMS_PATH. Mỗi khoá có giải thích trong docs/ai-assessment.md.",
+
+  "writing": {
+    "score_samples": 3,
+    "score_sample_temperature": 0.7,
+    "gec_temperature": 0.1,
+    "max_errors": 30,
+    "min_words": 20,
+    "max_output_tokens": 4096,
+    "languagetool": {
+      "timeout_seconds": 6,
+      "language": "en-US",
+      "ignored_categories": ["TYPOGRAPHY", "STYLE", "REDUNDANCY", "PLAIN_ENGLISH"],
+      "rule_only_categories": ["TYPOS", "GRAMMAR", "CONFUSED_WORDS"],
+      "ignored_rules": ["WHITESPACE_RULE", "UPPERCASE_SENTENCE_START", "EN_QUOTES", "DASH_RULE", "COMMA_PARENTHESIS_WHITESPACE"]
+    },
+    "confidence": {"both": 0.95, "llm": 0.75, "rule": 0.7},
+    "explanation_min_overlap": 0.6,
+    "major_error_weight": 1.0,
+    "minor_error_weight": 0.5,
+    "band_step": 0.5,
+    "band_min": 0.0,
+    "band_max": 9.0,
+    "consistency_std_high": 0.25,
+    "consistency_std_medium": 0.5,
+    "min_words_by_type": {"essay": 150, "email": 80, "ielts_task1": 150, "ielts_task2": 250},
+    "caps": {
+      "grammatical_range_by_error_density": [
+        {"max_density": 2.0, "cap": 9.0},
+        {"max_density": 4.0, "cap": 7.5},
+        {"max_density": 6.0, "cap": 6.5},
+        {"max_density": 10.0, "cap": 5.5},
+        {"max_density": 1000000, "cap": 4.5}
+      ],
+      "lexical_resource_low_mtld": {"mtld_below": 40, "cap": 5.5},
+      "lexical_resource_spelling_density": {"density_above": 3.0, "cap": 6.0},
+      "coherence_no_connectives": {"min_sentences": 5, "cap": 5.5},
+      "task_achievement_length": [
+        {"ratio_below": 0.67, "cap": 5.0},
+        {"ratio_below": 1.0, "cap": 6.0}
+      ]
+    },
+    "mtld_threshold": 0.72,
+    "frequency_bands": [
+      {"band": "A1-A2", "min_zipf": 5.0},
+      {"band": "B1", "min_zipf": 4.0},
+      {"band": "B2", "min_zipf": 3.0},
+      {"band": "C1+", "min_zipf": -1}
+    ]
+  },
+
+  "speaking": {
+    "accuracy_weight": 0.5,
+    "delivery_weight": 0.5,
+    "delivery_ceiling_margin": 25,
+    "fluency_llm_blend": 0.0,
+    "vad": {
+      "sample_rate": 16000,
+      "frame_ms": 25,
+      "hop_ms": 10,
+      "noise_percentile": 10,
+      "noise_factor_db": 10,
+      "peak_fraction_db": -30,
+      "min_pause_s": 0.25,
+      "long_pause_s": 0.6,
+      "min_speech_s": 0.12
+    },
+    "fluency": {
+      "min_words": 3,
+      "ideal_wpm_low": 90,
+      "ideal_wpm_high": 170,
+      "zero_wpm": 30,
+      "too_fast_wpm": 230,
+      "too_fast_factor": 0.85,
+      "long_pause_penalty_per_10_words": 0.08,
+      "pause_ratio_free": 0.25,
+      "pause_ratio_penalty": 0.5,
+      "max_pause_penalty": 0.5
+    }
+  },
+
+  "comprehension": {
+    "rating_scale": "logit",
+    "initial_item_difficulty_by_cefr": {"A1": -2.0, "A2": -1.0, "B1": 0.0, "B2": 1.0, "C1": 2.0, "C2": 2.5},
+    "initial_ability": 0.0,
+    "learner_k_base": 0.4,
+    "learner_k_min": 0.1,
+    "learner_k_decay_attempts": 20,
+    "item_k_base": 0.3,
+    "item_k_min": 0.05,
+    "item_k_decay_attempts": 30,
+    "skipped_counts_as_wrong": true,
+    "reference_difficulty": 0.0,
+    "cefr_cutoffs": [
+      {"cefr": "A1", "max_theta": -1.5},
+      {"cefr": "A2", "max_theta": -0.5},
+      {"cefr": "B1", "max_theta": 0.5},
+      {"cefr": "B2", "max_theta": 1.5},
+      {"cefr": "C1", "max_theta": 1000000}
+    ]
+  },
+
+  "learner_model": {
+    "ewma_alpha": 0.35,
+    "ci_z": 1.96,
+    "trend_min_points": 3,
+    "trend_t_threshold": 2.0,
+    "trend_flat_points_per_week": 1.0,
+    "confidence_high_min_sessions": 5,
+    "confidence_high_max_ci": 10,
+    "confidence_medium_min_sessions": 3,
+    "history_limit": 120,
+    "top_errors_days": 90,
+    "top_errors_limit": 5,
+    "band_cutoffs": [
+      {"band": "great", "min": 85},
+      {"band": "good", "min": 70},
+      {"band": "fair", "min": 55},
+      {"band": "improve", "min": 40},
+      {"band": "weak", "min": 0}
+    ]
+  },
+
+  "coach": {
+    "max_rounds": 4,
+    "max_calls_per_round": 4,
+    "timeout_seconds": 25,
+    "number_tolerance": 1.0,
+    "max_output_tokens": 1024,
+    "temperature": 0.3
+  }
+}

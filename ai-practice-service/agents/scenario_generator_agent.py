@@ -129,7 +129,7 @@ Generate a complete, production-ready roleplay scenario now.
 
         client = genai.Client(api_key=config.GEMINI_API_KEY, http_options=types.HttpOptions(api_version="v1beta"))
 
-        for model in config.GEMINI_MODELS:
+        for model in config.GEMINI_MULTIMODAL_MODELS:
             try:
                 logger.info(f"🔮 Trying model '{model}' for scenario generation...")
 
