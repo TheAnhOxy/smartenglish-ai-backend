@@ -23,6 +23,8 @@ public class CourseResponseDTO {
     private BigDecimal estimatedHours;
     private Boolean isPremium;
     private Long createdBy;
+    private String authorName;  // tên thật của người tạo (null với khóa hệ thống)
+    private String authorEmail;
     private String source; // SYSTEM or TEACHER
     private String ownership; // SYSTEM or TEACHER
     private Boolean isPublished;
