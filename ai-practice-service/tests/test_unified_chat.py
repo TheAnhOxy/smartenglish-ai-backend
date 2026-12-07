@@ -117,23 +117,22 @@ class UnifiedChatTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(error.exception.status_code, 503)
             llm.assert_not_awaited()
 
-    async def test_fallback_model_trims_history_and_uses_unified_prompt(self):
+    async def test_chat_delegates_to_tutor_agent_with_trimmed_history_and_context(self):
+        from agents import tutor_agent as ta
         agent = ChatAgent()
+        reply = AsyncMock(return_value={'success': True, 'reply': 'Bài tập', 'error': None, 'intent': 'general'})
         with patch.object(agent, '_get_user_context', AsyncMock(return_value={'currentTopic': 'Work'})), patch.object(
             agent, '_record_activity', AsyncMock()
-        ), patch.object(agent, '_run_with_tools', AsyncMock(side_effect=[RuntimeError('first model'), 'Bài tập'])) as run, patch(
-            'agents.chat_agent.config.GEMINI_MODELS', ['primary', 'fallback']
-        ):
+        ), patch.object(ta.tutor_agent, 'reply', reply):
             result = await agent.chat('Hello', 'A2', [
                 {'role': 'user' if i % 2 == 0 else 'model', 'content': str(i)} for i in range(12)
             ], 123)
-            self.assertTrue(result['success'])
-            self.assertEqual(run.await_count, 2)
-            self.assertEqual(len(run.call_args.kwargs['contents']), 7)
-            prompt = run.call_args.kwargs['system_prompt']
-            self.assertIn('Vietnamese by default', prompt)
-            self.assertIn('A2', prompt)
-            self.assertIn('Work', prompt)
+        self.assertTrue(result['success'])
+        self.assertEqual(result['reply'], 'Bài tập')
+        kwargs = reply.call_args.kwargs
+        self.assertEqual(len(kwargs['history']), 6)
+        self.assertEqual(kwargs['cefr_level'], 'A2')
+        self.assertEqual(kwargs['context'], 'Work')
 
     async def test_tools_override_forged_identity_and_clamp_limit(self):
         agent = ChatAgent()
