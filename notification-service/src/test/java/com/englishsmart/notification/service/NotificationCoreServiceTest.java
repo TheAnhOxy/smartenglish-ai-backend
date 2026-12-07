@@ -48,6 +48,9 @@ class NotificationCoreServiceTest {
     @Spy
     private org.modelmapper.ModelMapper modelMapper = new org.modelmapper.ModelMapper();
 
+    @Mock
+    private com.englishsmart.notification.dispatcher.ImmediateDispatchTrigger immediateDispatchTrigger;
+
     @InjectMocks
     private com.englishsmart.notification.service.impl.NotificationCoreServiceImpl coreService;
 

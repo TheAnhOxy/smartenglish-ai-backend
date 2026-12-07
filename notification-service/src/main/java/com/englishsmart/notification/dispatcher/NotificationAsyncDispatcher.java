@@ -44,7 +44,9 @@ public class NotificationAsyncDispatcher {
     /**
      * Dispatcher quét định kỳ các attempts ở trạng thái QUEUED và phân phối theo kênh
      */
-    @Scheduled(fixedDelay = 5000)
+    // Chu kỳ quét chỉnh qua ENV NOTIFICATION_DISPATCHER_POLL_MS (mặc định 5s như cũ).
+    // Thông báo mới được gửi ngay bởi ImmediateDispatchTrigger, vòng quét chỉ để gửi lại / dự phòng.
+    @Scheduled(fixedDelayString = "${notification.dispatcher.poll-ms:5000}")
     @Transactional
     public void dispatchPendingAttempts() {
         OffsetDateTime now = OffsetDateTime.now();
@@ -111,7 +113,7 @@ public class NotificationAsyncDispatcher {
     /**
      * Recovery scheduler giải cứu các công việc bị kẹt ở trạng thái PROCESSING do service restart/crash
      */
-    @Scheduled(fixedDelay = 120000)
+    @Scheduled(fixedDelayString = "${notification.dispatcher.recovery-ms:120000}")
     @Transactional
     public void recoverStuckProcessingJobs() {
         OffsetDateTime threshold = OffsetDateTime.now().minusMinutes(5);

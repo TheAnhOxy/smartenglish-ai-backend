@@ -17,7 +17,8 @@ public class PlanExpiryScheduler {
 
     private final UserRepository userRepository;
 
-    @Scheduled(initialDelay = 60_000, fixedDelay = 15 * 60_000)
+    // Chu kỳ chỉnh qua ENV (mặc định 15 phút như cũ); thưa hơn giúp database Neon được ngủ khi không có người dùng
+    @Scheduled(initialDelay = 60_000, fixedDelayString = "${app.plan-expiry.poll-ms:900000}")
     @Transactional
     @Caching(evict = {
             @CacheEvict(value = "users_detail", allEntries = true),

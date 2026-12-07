@@ -17,7 +17,8 @@ public class SubscriptionExpiryScheduler {
 
     private final SubscriptionRepository subscriptionRepository;
 
-    @Scheduled(initialDelay = 60_000, fixedDelay = 15 * 60_000)
+    // Chu kỳ chỉnh qua ENV (mặc định 15 phút như cũ); thưa hơn giúp database Neon được ngủ khi không có người dùng
+    @Scheduled(initialDelay = 60_000, fixedDelayString = "${app.subscription-expiry.poll-ms:900000}")
     @Transactional
     public void expireOverdueSubscriptions() {
         int changed = subscriptionRepository.expireOverdue(OffsetDateTime.now());
