@@ -19,8 +19,7 @@ def run(coro):
 
 class PlannerTest(unittest.TestCase):
     def _plan(self, message, data):
-        from services.gemini_service import gemini_service
-        with mock.patch.object(gemini_service, "generate_json", return_value=data) as gen:
+        with mock.patch.object(ta, "_planner_json", new=mock.AsyncMock(return_value=data)) as gen:
             intent = run(ta.plan(message, []))
         return intent, gen
 

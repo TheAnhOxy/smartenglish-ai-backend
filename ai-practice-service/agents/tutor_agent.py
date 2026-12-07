@@ -77,16 +77,39 @@ def _valid_terms(raw: Any, message: str) -> List[str]:
     return out[:3]
 
 
-async def plan(message: str, history: List[Dict[str, Any]], timeout: float = 6.0) -> Intent:
-    from services.gemini_service import gemini_service
+async def _planner_json(prompt: str) -> Optional[dict]:
+    """Gọi LLM ở chế độ JSON bằng client async: chỉ model đang khỏe, tổng tối đa 7 giây (model đầu ≤ 6 giây)."""
+    import json
 
+    client = tutor_agent.client
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 7
+    for model in [m for m in model_health.available(config.GEMINI_MODELS) if not m.startswith("gemma")][:2]:
+        cfg = types.GenerateContentConfig(temperature=0, max_output_tokens=160,
+                                          response_mime_type="application/json", system_instruction=PLANNER_SYSTEM)
+        think = _thinking(model)
+        if think is not None:
+            cfg.thinking_config = think
+        remaining = deadline - loop.time()
+        if remaining < 1.5:
+            break
+        try:
+            res = await asyncio.wait_for(client.aio.models.generate_content(
+                model=model, contents=[types.Content(role="user", parts=[types.Part.from_text(text=prompt)])],
+                config=cfg), timeout=min(6, remaining))
+            data = json.loads(res.text or "")
+            if isinstance(data, dict):
+                return data
+        except Exception as error:
+            model_health.report_failure(model, error)
+            logger.warning("Tutor planner model %s failed: %s", model, type(error).__name__)
+    return None
+
+
+async def plan(message: str, history: List[Dict[str, Any]]) -> Intent:
     recent = "\n".join(f"{h.get('role')}: {str(h.get('content', ''))[:300]}" for h in history[-2:])
     prompt = (f"History:\n{recent}\n\n" if recent else "") + f"Latest message: {message[:1500]}"
-    try:
-        data = await asyncio.wait_for(asyncio.to_thread(gemini_service.generate_json, prompt, PLANNER_SYSTEM, 200), timeout)
-    except Exception as error:
-        logger.warning("Tutor planner failed: %s", type(error).__name__)
-        data = None
+    data = await _planner_json(prompt)
     if not isinstance(data, dict):
         return Intent("general")
     kind = data.get("intent") if data.get("intent") in INTENTS else "general"
