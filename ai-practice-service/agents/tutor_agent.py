@@ -78,25 +78,26 @@ def _valid_terms(raw: Any, message: str) -> List[str]:
 
 
 async def _planner_json(prompt: str) -> Optional[dict]:
-    """Gọi LLM ở chế độ JSON bằng client async: chỉ model đang khỏe, tổng tối đa 7 giây (model đầu ≤ 6 giây)."""
+    """Gọi LLM ở chế độ JSON bằng client async: 1 model đang khỏe, tối đa 3 giây.
+    Gemini chậm thì bỏ qua planner (dùng prompt "general" đủ khuôn) để dành thời gian cho câu trả lời."""
     import json
 
     client = tutor_agent.client
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + 7
-    for model in [m for m in model_health.available(config.GEMINI_MODELS) if not m.startswith("gemma")][:2]:
+    deadline = loop.time() + 3
+    for model in [m for m in model_health.available(config.GEMINI_MODELS) if not m.startswith("gemma")][:1]:
         cfg = types.GenerateContentConfig(temperature=0, max_output_tokens=160,
                                           response_mime_type="application/json", system_instruction=PLANNER_SYSTEM)
         think = _thinking(model)
         if think is not None:
             cfg.thinking_config = think
         remaining = deadline - loop.time()
-        if remaining < 1.5:
+        if remaining < 1:
             break
         try:
             res = await asyncio.wait_for(client.aio.models.generate_content(
                 model=model, contents=[types.Content(role="user", parts=[types.Part.from_text(text=prompt)])],
-                config=cfg), timeout=min(6, remaining))
+                config=cfg), timeout=remaining)
             data = json.loads(res.text or "")
             if isinstance(data, dict):
                 return data
@@ -159,8 +160,15 @@ matching the learner's level, then a brief Vietnamese coaching note in [brackets
 and end with one open question in English.""",
     "exam": """TASK: TOEIC/IELTS help. Identify the part/task type; explain the strategy and common traps in Vietnamese;
 give a short template or example; end with one practice item. Never present feedback as an official score.""",
-    "general": """TASK: Answer the learner's English-learning question clearly and correctly,
-using the most fitting structure (explanation, examples, tip), then one short exercise.""",
+    "general": """TASK: Work out what the learner needs and answer with the matching structure:
+- distinguishing words → core difference; for each word **word** `US IPA` (part of speech) + Vietnamese meaning + example; memory tip; common mistake ❌→✅; one fill-in exercise.
+- meaning of a word → **word** `US IPA` (part of speech) — Vietnamese meanings; collocations; 2 examples with translation; one exercise.
+- grammar rule → the rule in one line; the form in **bold**; when to use it; two ❌→✅ examples; one exercise.
+- English sentence to check → **Câu đã sửa:** …; each error ❌→✅ with a short reason; a more natural version; one similar sentence to try. Do not invent errors.
+- pronunciation → US IPA in `code` with stress; lips/tongue in Vietnamese; a minimal pair; practice words (never claim to hear audio).
+- conversation → reply naturally in English (2-4 sentences), a [Vietnamese coaching note] if needed, one open question.
+- TOEIC/IELTS → task type, strategy, traps, a short template, one practice item (never an official score).
+- anything else about learning English → clear explanation, examples, tip, one short exercise.""",
 }
 
 MAX_WORDS = {"conversation": 120, "correction": 200, "general": 220}
@@ -290,7 +298,7 @@ class TutorAgent:
         return clean_reply(text)
 
     async def reply(self, message: str, cefr_level: str, history: List[Dict[str, Any]], context: str = "General English",
-                    budget_seconds: float = 21.0, per_model_seconds: float = 11.0) -> Dict[str, Any]:
+                    budget_seconds: float = 24.0, per_model_seconds: float = 14.0) -> Dict[str, Any]:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + budget_seconds
         intent = await plan(message, history)
