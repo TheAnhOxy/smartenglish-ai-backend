@@ -120,45 +120,18 @@ class ChatAgent:
         Xử lý một lượt chat.
         Trả về {"success": True, "reply": "...", "error": None}
         """
-        deadline = asyncio.get_running_loop().time() + 24
-        # Lấy user context (non-blocking fallback nếu learning-service không khả dụng)
+        # Loxera AI Tutor agent: router ý định → từ điển thật → prompt chuyên biệt → LLM có model dự phòng → kiểm tra
+        from agents.tutor_agent import tutor_agent
         user_context = await self._get_user_context(user_id)
-
-        system_prompt = LOXERA_SYSTEM_PROMPT.format(
+        result = await tutor_agent.reply(
+            message=user_message,
             cefr_level=cefr_level,
-            user_context=str(user_context.get("currentTopic") or "General English")[:500]
+            history=history[-6:],
+            context=str(user_context.get("currentTopic") or "General English"),
         )
-
-        # Build conversation contents
-        contents = self._build_contents(history[-6:], user_message)
-
-        # Thử function calling với từng model
-        for model in config.GEMINI_MULTIMODAL_MODELS:
-            try:
-                remaining = deadline - asyncio.get_running_loop().time()
-                if remaining <= 0:
-                    break
-                reply = await asyncio.wait_for(self._run_with_tools(
-                    model=model,
-                    system_prompt=system_prompt,
-                    contents=contents,
-                    user_id=user_id,
-                    cefr_level=cefr_level
-                ), timeout=remaining)
-                if reply:
-                    # Fire-and-forget activity record
-                    await self._record_activity(user_id, "AI_CHAT")
-                    return {"success": True, "reply": reply, "error": None}
-            except Exception as e:
-                logger.warning(f"⚠️ ChatAgent model '{model}' failed: {e}")
-                continue
-
-        # Fallback nếu tất cả model thất bại
-        return {
-            "success": False,
-            "reply": "Loxera AI đang bận, vui lòng thử lại sau nhé!",
-            "error": "Không thể kết nối với Loxera AI lúc này. Vui lòng thử lại sau."
-        }
+        if result.get("success"):
+            asyncio.create_task(self._record_activity(user_id, "AI_CHAT"))
+        return {"success": bool(result.get("success")), "reply": result.get("reply"), "error": result.get("error")}
 
     @staticmethod
     def _thinking_config(model: str):

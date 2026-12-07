@@ -49,8 +49,11 @@ def main():
         aws_secret_access_key=env['CLOUDFLARE_R2_SECRET_ACCESS_KEY'],
         region_name='auto',
     )
-    db = psycopg2.connect(host=env['DB_HOST'], port=env.get('DB_PORT') or 5432, dbname='content_db',
-                          user=env['DB_USERNAME'], password=env['DB_PASSWORD'], sslmode='require')
+    # content_db nằm ở Neon project riêng của content-service (CONTENT_DB_*); chưa có thì dùng DB_* chung
+    db = psycopg2.connect(host=env.get('CONTENT_DB_HOST') or env['DB_HOST'], port=env.get('DB_PORT') or 5432,
+                          dbname=env.get('CONTENT_DB_NAME') or 'content_db',
+                          user=env.get('CONTENT_DB_USERNAME') or env['DB_USERNAME'],
+                          password=env.get('CONTENT_DB_PASSWORD') or env['DB_PASSWORD'], sslmode='require')
     backup = root / '_backup'
     backup.mkdir(exist_ok=True)
 

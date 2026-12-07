@@ -75,7 +75,8 @@ class NotificationE2ETest {
                 templateRepository,
                 activityLogRepository,
                 objectMapper,
-                modelMapper
+                modelMapper,
+                org.mockito.Mockito.mock(com.englishsmart.notification.dispatcher.ImmediateDispatchTrigger.class)
         );
 
         lenient().when(inAppWorker.getChannel()).thenReturn(NotificationChannel.IN_APP);

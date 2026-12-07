@@ -1,5 +1,6 @@
 package com.englishsmart.notification.service.impl;
 
+import com.englishsmart.notification.dispatcher.ImmediateDispatchTrigger;
 import com.englishsmart.notification.dto.request.CanonicalNotificationIntent;
 import com.englishsmart.notification.dto.request.UpdateUserSettingsRequest;
 import com.englishsmart.notification.dto.response.DeliveryAttemptResponse;
@@ -37,6 +38,7 @@ public class NotificationCoreServiceImpl implements NotificationCoreService {
     private final UserActivityLogRepository activityLogRepository;
     private final ObjectMapper objectMapper;
     private final ModelMapper modelMapper;
+    private final ImmediateDispatchTrigger immediateDispatchTrigger;
 
     @Override
     @Transactional
@@ -196,6 +198,9 @@ public class NotificationCoreServiceImpl implements NotificationCoreService {
         }
 
         List<DeliveryAttempt> savedAttempts = deliveryRepository.saveAll(attempts);
+        if (savedAttempts.stream().anyMatch(x -> x.getStatus() == DeliveryStatus.QUEUED)) {
+            immediateDispatchTrigger.dispatchAfterCommit();
+        }
         return savedAttempts.stream()
                 .map(this::mapToDeliveryResponse)
                 .collect(Collectors.toList());

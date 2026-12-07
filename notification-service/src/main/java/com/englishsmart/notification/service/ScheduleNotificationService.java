@@ -73,7 +73,7 @@ public class ScheduleNotificationService {
     /**
      * Tự động quét các thông báo đến hạn mỗi 60 giây và kích hoạt gửi
      */
-    @Scheduled(fixedRate = 60000)
+    @Scheduled(fixedRateString = "${notification.schedule.poll-ms:60000}")
     @Transactional
     public void processDueSchedules() {
         OffsetDateTime now = OffsetDateTime.now();
