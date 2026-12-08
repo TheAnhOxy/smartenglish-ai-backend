@@ -89,6 +89,10 @@ public class WordServiceImpl implements WordService {
                 if (wordsCache != null) wordsCache.clear();
                 var topicsCache = cacheManager.getCache("topics_list");
                 if (topicsCache != null) topicsCache.clear();
+                var publicTopicsCache = cacheManager.getCache("public_topics");
+                if (publicTopicsCache != null) publicTopicsCache.clear();
+                var exploreCache = cacheManager.getCache("public_words_explore");
+                if (exploreCache != null) exploreCache.clear();
                 var trashCache = cacheManager.getCache("words_trash_count");
                 if (trashCache != null) trashCache.clear();
             } catch (Exception e) {
@@ -155,7 +159,7 @@ public class WordServiceImpl implements WordService {
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
             @CacheEvict(value = "public_words_explore", allEntries = true),
-            @CacheEvict(value = "topics_list", allEntries = true)
+            @CacheEvict(value = {"topics_list", "public_topics"}, allEntries = true)
     })
     public WordResponseDTO createWord(WordRequestDTO request) {
         log.info("Thêm từ vựng mới: '{}' -> Xóa cache 'words_page' và 'topics_list'", request.getWord());
@@ -243,7 +247,7 @@ public class WordServiceImpl implements WordService {
             @CacheEvict(value = "words_page", allEntries = true),
             @CacheEvict(value = "public_words_explore", allEntries = true),
             @CacheEvict(value = "words_detail", key = "#id"),
-            @CacheEvict(value = "topics_list", allEntries = true)
+            @CacheEvict(value = {"topics_list", "public_topics"}, allEntries = true)
     })
     public WordResponseDTO updateWord(Long id, WordRequestDTO request) {
         log.info("Cập nhật từ vựng id={} -> Xóa cache 'words_page', 'words_detail', 'topics_list'", id);
@@ -346,7 +350,7 @@ public class WordServiceImpl implements WordService {
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
             @CacheEvict(value = "public_words_explore", allEntries = true),
-            @CacheEvict(value = "topics_list", allEntries = true)
+            @CacheEvict(value = {"topics_list", "public_topics"}, allEntries = true)
     })
     public List<WordResponseDTO> importWords(List<WordRequestDTO> requests) {
         if (requests == null || requests.isEmpty()) {
@@ -452,7 +456,7 @@ public class WordServiceImpl implements WordService {
             @CacheEvict(value = "words_page", allEntries = true),
             @CacheEvict(value = "public_words_explore", allEntries = true),
             @CacheEvict(value = "words_detail", key = "#id"),
-            @CacheEvict(value = "topics_list", allEntries = true),
+            @CacheEvict(value = {"topics_list", "public_topics"}, allEntries = true),
             @CacheEvict(value = "words_trash_count", allEntries = true)
     })
     public void deleteWord(Long id) {
@@ -473,7 +477,7 @@ public class WordServiceImpl implements WordService {
             @CacheEvict(value = "words_page", allEntries = true),
             @CacheEvict(value = "public_words_explore", allEntries = true),
             @CacheEvict(value = "words_detail", key = "#id"),
-            @CacheEvict(value = "topics_list", allEntries = true),
+            @CacheEvict(value = {"topics_list", "public_topics"}, allEntries = true),
             @CacheEvict(value = "words_trash_count", allEntries = true)
     })
     public WordResponseDTO restoreWord(Long id) {
@@ -495,7 +499,7 @@ public class WordServiceImpl implements WordService {
             @CacheEvict(value = "words_page", allEntries = true),
             @CacheEvict(value = "public_words_explore", allEntries = true),
             @CacheEvict(value = "words_detail", key = "#id"),
-            @CacheEvict(value = "topics_list", allEntries = true),
+            @CacheEvict(value = {"topics_list", "public_topics"}, allEntries = true),
             @CacheEvict(value = "words_trash_count", allEntries = true)
     })
     public void permanentDeleteWord(Long id) {
@@ -536,7 +540,7 @@ public class WordServiceImpl implements WordService {
 
     @Override
     @Transactional
-    @CacheEvict(value = "topics_list", allEntries = true)
+    @CacheEvict(value = {"topics_list", "public_topics"}, allEntries = true)
     public void syncTopicWordCounts() {
         log.info("Yêu cầu đồng bộ lại toàn bộ word_count của topics...");
         topicRepository.updateAllWordCounts();
@@ -739,7 +743,7 @@ public class WordServiceImpl implements WordService {
     @Caching(evict = {
             @CacheEvict(value = "words_page", allEntries = true),
             @CacheEvict(value = "public_words_explore", allEntries = true),
-            @CacheEvict(value = "topics_list", allEntries = true)
+            @CacheEvict(value = {"topics_list", "public_topics"}, allEntries = true)
     })
     public WordResponseDTO autoLookupAndSave(String word) {
         if (word == null || word.isBlank()) {
