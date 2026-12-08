@@ -44,7 +44,10 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
         if (redisTemplate == null || userId == null) return;
         try {
             redisTemplate.delete("srs:due:" + userId + ":all");
-            if (deckId != null) redisTemplate.delete("srs:due:" + userId + ":" + deckId);
+            if (deckId != null) {
+                redisTemplate.delete("srs:due:" + userId + ":" + deckId);
+                redisTemplate.delete(com.englishsmart.learning.service.SystemDeckSyncService.CARDS_KEY + deckId);
+            }
         } catch (Exception e) {
             log.warn("Không xóa được cache thẻ đến hạn của userId {}: {}", userId, e.getMessage());
         }

@@ -23,7 +23,10 @@ import java.text.Normalizer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
 
@@ -39,8 +42,11 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class SystemDeckSyncService {
 
-    static final String SYNCED_KEY = "learning:sysdeck:synced:";
+    static final String SYNCED_KEY = "learning:sysdeck:v2:synced:";
     static final String LOCK_KEY = "learning:sysdeck:lock:";
+    /** Danh sách thẻ của bộ thẻ hệ thống (SrsPracticeServiceImpl), xóa khi bộ thẻ thay đổi. */
+    public static final String CARDS_KEY = "learning:sysdeck:cards:";
+    public static final Duration CARDS_TTL = Duration.ofMinutes(30);
     static final Duration SYNCED_TTL = Duration.ofMinutes(30);
     static final Duration LOCK_TTL = Duration.ofSeconds(60);
     static final int PAGE_SIZE = 200;
@@ -95,38 +101,84 @@ public class SystemDeckSyncService {
         TopicClientDTO topic = findTopic(deck.getName());
         if (topic == null) return 0;
 
-        Set<Long> existing = new HashSet<>(deckCardRepository.findWordIdsByDeckId(deckId));
-        Number maxPos = deckCardRepository.findMaxPositionByDeckId(deckId);
-        int position = maxPos != null ? maxPos.intValue() : 0;
-
-        List<DeckCard> toAdd = new ArrayList<>();
+        // Từ vựng của chủ đề, mỗi chữ chỉ lấy một lần (content có thể có hai bản ghi cùng chữ)
+        Map<String, WordExploreClientDTO> topicWords = new LinkedHashMap<>();
         for (int page = 1; page <= MAX_PAGES; page++) {
             ClientApiResponse<PageClientDTO<WordExploreClientDTO>> res =
                     contentServiceClient.exploreWordsPage(topic.getId(), page, PAGE_SIZE);
             PageClientDTO<WordExploreClientDTO> data = res != null ? res.getData() : null;
             if (data == null || data.getItems() == null || data.getItems().isEmpty()) break;
             for (WordExploreClientDTO w : data.getItems()) {
-                if (w.getId() == null || w.getWord() == null || !existing.add(w.getId())) continue;
-                position = Math.min(position + 1, Short.MAX_VALUE);
-                toAdd.add(DeckCard.builder()
-                        .deck(deck)
-                        .wordId(w.getId())
-                        .customFront(front(w))
-                        .customBack(back(w))
-                        .position((short) position)
-                        .isSuspended(false)
-                        .build());
+                String key = wordKey(w.getWord());
+                if (w.getId() == null || key.isEmpty()) continue;
+                topicWords.putIfAbsent(key, w);
             }
             if (page >= data.getTotalPages()) break;
         }
-        if (toAdd.isEmpty()) return 0;
+        if (topicWords.isEmpty()) return 0;
 
-        deckCardRepository.saveAll(toAdd);
-        deck.setCardCount((int) deckCardRepository.countByDeckId(deckId));
+        // Đối chiếu thẻ đang có: thẻ đã có người học được ưu tiên giữ khi trùng chữ.
+        // Thẻ seed cũ có wordId lệch (dữ liệu từ vựng đã seed lại) nên so theo chữ ở mặt trước.
+        List<DeckCard> cards = new ArrayList<>(deckCardRepository.findAllByDeckIdOrdered(deckId));
+        Set<Long> studied = deckCardRepository.findStudiedCardIdsByDeckId(deckId);
+        cards.sort(Comparator.comparing((DeckCard c) -> !studied.contains(c.getId())));
+        Set<String> claimed = new HashSet<>();
+        List<DeckCard> changed = new ArrayList<>();
+        for (DeckCard c : cards) {
+            String key = wordKey(frontWord(c.getCustomFront()));
+            WordExploreClientDTO w = topicWords.get(key);
+            boolean keep = w != null && claimed.add(key);
+            boolean suspended = Boolean.TRUE.equals(c.getIsSuspended());
+            if (keep) {
+                if (suspended || !w.getId().equals(c.getWordId())) {
+                    c.setIsSuspended(false);
+                    c.setWordId(w.getId());
+                    changed.add(c);
+                }
+            } else if (!suspended) {
+                c.setIsSuspended(true);
+                changed.add(c);
+            }
+        }
+
+        Number maxPos = deckCardRepository.findMaxPositionByDeckId(deckId);
+        int position = maxPos != null ? maxPos.intValue() : 0;
+        List<DeckCard> toAdd = new ArrayList<>();
+        for (Map.Entry<String, WordExploreClientDTO> e : topicWords.entrySet()) {
+            if (claimed.contains(e.getKey())) continue;
+            WordExploreClientDTO w = e.getValue();
+            position = Math.min(position + 1, Short.MAX_VALUE);
+            toAdd.add(DeckCard.builder()
+                    .deck(deck)
+                    .wordId(w.getId())
+                    .customFront(front(w))
+                    .customBack(back(w))
+                    .position((short) position)
+                    .isSuspended(false)
+                    .build());
+        }
+        if (toAdd.isEmpty() && changed.isEmpty()) return 0;
+
+        if (!changed.isEmpty()) deckCardRepository.saveAll(changed);
+        if (!toAdd.isEmpty()) deckCardRepository.saveAll(toAdd);
+        deck.setCardCount((int) deckCardRepository.countActiveByDeckId(deckId));
         deckRepository.save(deck);
         evictDeckLists();
-        log.info("Đã bổ sung {} thẻ cho bộ thẻ hệ thống {} ({})", toAdd.size(), deckId, deck.getName());
+        evictDeckCards(deckId);
+        log.info("Đồng bộ bộ thẻ hệ thống {} ({}): thêm {}, cập nhật {} thẻ cũ",
+                deckId, deck.getName(), toAdd.size(), changed.size());
         return toAdd.size();
+    }
+
+    /** Chữ ở mặt trước thẻ, bỏ phần phiên âm ("word  /ipa/"). */
+    static String frontWord(String front) {
+        if (front == null) return "";
+        return front.split("\\s{2,}|\\t|/")[0];
+    }
+
+    static String wordKey(String word) {
+        if (word == null) return "";
+        return Normalizer.normalize(word, Normalizer.Form.NFC).trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
     }
 
     private TopicClientDTO findTopic(String deckName) {
@@ -173,6 +225,14 @@ public class SystemDeckSyncService {
                     .findFirst().orElse(null);
         }
         return example != null ? meaning + "\nVí dụ: " + example : meaning;
+    }
+
+    private void evictDeckCards(Long deckId) {
+        try {
+            redis.delete(CARDS_KEY + deckId);
+        } catch (Exception e) {
+            log.warn("Không xóa được cache thẻ của bộ thẻ {}: {}", deckId, e.getMessage());
+        }
     }
 
     private void evictDeckLists() {

@@ -26,4 +26,14 @@ public interface DeckCardRepository extends JpaRepository<DeckCard, Long> {
     Number findMaxPositionByDeckId(@Param("deckId") Long deckId);
 
     long countByDeckId(Long deckId);
+
+    @Query("select count(c) from DeckCard c where c.deck.id = :deckId and (c.isSuspended is null or c.isSuspended = false)")
+    long countActiveByDeckId(@Param("deckId") Long deckId);
+
+    @Query("select c from DeckCard c where c.deck.id = :deckId order by c.position asc, c.id asc")
+    java.util.List<DeckCard> findAllByDeckIdOrdered(@Param("deckId") Long deckId);
+
+    /** Id các thẻ trong bộ đã có người học (có trạng thái SM-2). */
+    @Query("select distinct s.deckCard.id from SrsState s where s.deckCard.deck.id = :deckId")
+    Set<Long> findStudiedCardIdsByDeckId(@Param("deckId") Long deckId);
 }

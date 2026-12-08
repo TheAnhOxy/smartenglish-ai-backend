@@ -21,6 +21,7 @@ public interface SrsStateRepository extends JpaRepository<SrsState, Long> {
     @Query("SELECT s FROM SrsState s JOIN FETCH s.deckCard c JOIN FETCH c.deck d " +
            "WHERE s.userId = :userId AND (:deckId IS NULL OR d.id = :deckId) " +
            "AND (s.dueDate IS NULL OR s.dueDate <= :today) " +
+           "AND (c.isSuspended IS NULL OR c.isSuspended = false) " +
            "ORDER BY s.dueDate ASC")
     List<SrsState> findDueCardsForUser(@Param("userId") Long userId, @Param("deckId") Long deckId, @Param("today") LocalDate today);
 
@@ -31,7 +32,9 @@ public interface SrsStateRepository extends JpaRepository<SrsState, Long> {
     List<SrsState> findByUserIdAndDeckId(@Param("userId") Long userId, @Param("deckId") Long deckId);
 
     /** Số thẻ đến hạn ôn (dueDate <= hôm nay) theo từng học viên: [userId, count]. */
-    @Query("SELECT s.userId, COUNT(s) FROM SrsState s WHERE s.dueDate IS NULL OR s.dueDate <= :today GROUP BY s.userId")
+    @Query("SELECT s.userId, COUNT(s) FROM SrsState s JOIN s.deckCard c " +
+           "WHERE (s.dueDate IS NULL OR s.dueDate <= :today) " +
+           "AND (c.isSuspended IS NULL OR c.isSuspended = false) GROUP BY s.userId")
     List<Object[]> countDueCardsByUser(@Param("today") LocalDate today);
 
     long countByUserIdAndSrsStage(Long userId, com.englishsmart.learning.enums.SrsStage srsStage);
