@@ -37,6 +37,18 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
     private final SrsStateRepository srsStateRepository;
     private final DeckConverter deckConverter;
     private final ContentServiceClient contentServiceClient;
+    private final org.springframework.data.redis.core.RedisTemplate<String, Object> redisTemplate;
+
+    /** Danh sách thẻ đến hạn được cache 15 phút (SrsPracticeServiceImpl): xóa khi thêm/bớt thẻ của người học. */
+    private void evictDueCache(Long userId, Long deckId) {
+        if (redisTemplate == null || userId == null) return;
+        try {
+            redisTemplate.delete("srs:due:" + userId + ":all");
+            if (deckId != null) redisTemplate.delete("srs:due:" + userId + ":" + deckId);
+        } catch (Exception e) {
+            log.warn("Không xóa được cache thẻ đến hạn của userId {}: {}", userId, e.getMessage());
+        }
+    }
 
     @Override
     @Transactional
@@ -147,6 +159,7 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
 
         targetDeck.setCardCount((targetDeck.getCardCount() != null ? targetDeck.getCardCount() : 0) + 1);
         deckRepository.save(targetDeck);
+        evictDueCache(userId, targetDeck.getId());
 
         return deckConverter.toCardResponse(card);
     }
@@ -208,6 +221,7 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
         log.info("Xóa bộ thẻ ID: {} cho userId: {}", deckId, userId);
         Deck deck = findDeckByIdAndUser(deckId, userId);
         deckRepository.delete(deck);
+        evictDueCache(userId, deckId);
     }
 
     @Override
@@ -233,6 +247,7 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
                 .lapses(0)
                 .build();
         srsStateRepository.save(srsState);
+        evictDueCache(userId, deckId);
 
         // Cập nhật cardCount trong bộ thẻ
         deck.setCardCount((deck.getCardCount() != null ? deck.getCardCount() : 0) + 1);
@@ -281,6 +296,7 @@ public class FlashcardDeckServiceImpl implements FlashcardDeckService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thẻ với ID: " + cardId));
 
         deckCardRepository.delete(card);
+        evictDueCache(userId, deckId);
 
         if (deck.getCardCount() != null && deck.getCardCount() > 0) {
             deck.setCardCount(deck.getCardCount() - 1);
