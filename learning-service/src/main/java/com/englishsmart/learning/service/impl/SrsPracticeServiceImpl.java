@@ -45,6 +45,7 @@ public class SrsPracticeServiceImpl implements SrsPracticeService {
     private final DeckConverter deckConverter;
     private final LearningEventPublisher learningEventPublisher;
     private final RedisTemplate<String, Object> redisTemplate;
+    private final com.englishsmart.learning.service.SystemDeckSyncService systemDeckSyncService;
 
     @Override
     @Transactional(readOnly = true)
@@ -97,7 +98,7 @@ public class SrsPracticeServiceImpl implements SrsPracticeService {
     @Transactional(readOnly = true)
     public com.englishsmart.learning.dto.response.StudyQueueResponseDTO getStudyQueue(Long userId, Long deckId, int newLimit) {
         LocalDate today = LocalDate.now();
-        int limit = Math.max(0, Math.min(newLimit, 100));
+        int limit = Math.max(0, newLimit);
 
         if (deckId == null) {
             List<SrsState> due = srsStateRepository.findDueCardsForUser(userId, null, today);
@@ -117,6 +118,11 @@ public class SrsPracticeServiceImpl implements SrsPracticeService {
         if (!isOwner && !isPublic && !isSystem) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập bộ thẻ này");
+        }
+
+        // Bộ thẻ hệ thống: bổ sung từ còn thiếu so với chủ đề bên content-service (lỗi không chặn việc ôn)
+        if (isSystem && systemDeckSyncService != null) {
+            systemDeckSyncService.syncIfStale(deckId);
         }
 
         List<SrsState> states = srsStateRepository.findByUserIdAndDeckId(userId, deckId);
