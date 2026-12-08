@@ -143,6 +143,7 @@ public class PublicVocabularyServiceImpl implements PublicVocabularyService {
 
     @Override
     @Transactional(readOnly = true)
+    @org.springframework.cache.annotation.Cacheable(value = "public_topics", unless = "#result == null || #result.isEmpty()")
     public List<TopicExploreResponseDTO> getTopics() {
         log.info("Lấy danh sách các chủ đề từ vựng");
         List<Topic> topics = topicRepository.findAll(Sort.by("sortOrder").ascending());

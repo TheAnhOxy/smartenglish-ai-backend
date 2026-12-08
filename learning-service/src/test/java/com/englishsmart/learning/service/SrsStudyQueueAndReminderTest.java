@@ -132,6 +132,46 @@ class SrsStudyQueueAndReminderTest {
         assertThat(q.getCards().get(0).getDueDate()).isNull();
     }
 
+
+    @Test
+    @DisplayName("Bộ thẻ hệ thống: danh sách thẻ lấy từ Redis, lần đầu đọc database rồi ghi vào Redis")
+    @SuppressWarnings("unchecked")
+    void systemDeckCardsCachedInRedis() {
+        org.springframework.data.redis.core.ValueOperations<String, Object> ops = mock(org.springframework.data.redis.core.ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(ops);
+        when(srsStateRepository.findByUserIdAndDeckId(7L, 5L)).thenReturn(List.of());
+        DeckCard c1 = card(1, systemDeck);
+        DeckCard hidden = card(2, systemDeck);
+        hidden.setIsSuspended(true);
+        when(deckCardRepository.findByDeckOrderByPositionAsc(systemDeck)).thenReturn(List.of(c1, hidden));
+
+        assertThat(service.getStudyQueue(7L, 5L, 50).getNewCount()).isEqualTo(1);
+        org.mockito.ArgumentCaptor<Object> saved = org.mockito.ArgumentCaptor.forClass(Object.class);
+        verify(ops).set(org.mockito.ArgumentMatchers.eq("learning:sysdeck:cards:5"), saved.capture(), any(java.time.Duration.class));
+
+        when(ops.get("learning:sysdeck:cards:5")).thenReturn(saved.getValue());
+        clearInvocations(deckCardRepository);
+        assertThat(service.getStudyQueue(7L, 5L, 50).getCards()).extracting(DeckCardResponseDTO::getId).containsExactly(1L);
+        verify(deckCardRepository, never()).findByDeckOrderByPositionAsc(any());
+    }
+
+    @Test
+    @DisplayName("Danh sách thẻ ghi vào Redis đọc lại được đúng kiểu")
+    void systemDeckCardsSurviveRedisSerialization() {
+        com.fasterxml.jackson.databind.ObjectMapper m = new com.fasterxml.jackson.databind.ObjectMapper();
+        m.registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+        m.disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        m.activateDefaultTyping(com.fasterxml.jackson.databind.jsontype.impl.LaissezFaireSubTypeValidator.instance,
+                com.fasterxml.jackson.databind.ObjectMapper.DefaultTyping.NON_FINAL,
+                com.fasterxml.jackson.annotation.JsonTypeInfo.As.PROPERTY);
+        var ser = new org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer(m);
+        var snap = new com.englishsmart.learning.dto.response.SystemDeckCardsDTO(List.of(
+                DeckCardResponseDTO.builder().id(3L).deckId(5L).wordId(9L).customFront("ad  /æd/").position((short) 1).build()));
+        Object back = ser.deserialize(ser.serialize(snap));
+        assertThat(back).isInstanceOf(com.englishsmart.learning.dto.response.SystemDeckCardsDTO.class);
+        assertThat(((com.englishsmart.learning.dto.response.SystemDeckCardsDTO) back).getCards().get(0).getCustomFront()).isEqualTo("ad  /æd/");
+    }
+
     @Test
     @DisplayName("Giới hạn số thẻ mới mỗi lượt")
     void newLimitRespected() {
