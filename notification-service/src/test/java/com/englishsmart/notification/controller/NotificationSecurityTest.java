@@ -241,4 +241,64 @@ class NotificationSecurityTest {
                 notificationController.sendCanonicalIntent(null, "wrong-key", intent)
         );
     }
+
+    private com.englishsmart.notification.dto.request.SendEmailRequest emailRequest(String templateType) {
+        return com.englishsmart.notification.dto.request.SendEmailRequest.builder()
+                .to("someone@example.com")
+                .subject("Test")
+                .htmlContent("<p>test</p>")
+                .templateType(templateType)
+                .build();
+    }
+
+    @Test
+    @DisplayName("Email mẫu mã xác thực: không có token bị từ chối")
+    void sendOtpTemplateEmail_withoutToken_rejected() {
+        ReflectionTestUtils.setField(jwtIdentityService, "internalSecret", "internal-test-key");
+        for (String type : new String[]{"AUTH_OTP", "auth_otp", "PASSWORD_RESET"}) {
+            assertThrows(ResponseStatusException.class,
+                    () -> notificationController.sendEmail(null, null, emailRequest(type)));
+        }
+        verify(emailService, never()).sendEmail(any());
+    }
+
+    @Test
+    @DisplayName("Email mẫu mã xác thực: học viên, giáo viên, quản trị viên đều không tự gửi được")
+    void sendOtpTemplateEmail_withUserToken_forbidden() {
+        ReflectionTestUtils.setField(jwtIdentityService, "internalSecret", "internal-test-key");
+        for (String role : new String[]{"STUDENT", "TEACHER", "ADMIN"}) {
+            String token = createTestToken(7L, role);
+            ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                    () -> notificationController.sendEmail(token, null, emailRequest("AUTH_OTP")));
+            assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode(), role + " must be forbidden");
+        }
+        verify(emailService, never()).sendEmail(any());
+    }
+
+    @Test
+    @DisplayName("Email mẫu mã xác thực: service nội bộ có khóa đúng thì gửi được, sai khóa bị từ chối")
+    void sendOtpTemplateEmail_internalService() {
+        ReflectionTestUtils.setField(jwtIdentityService, "internalSecret", "internal-test-key");
+        assertThrows(ResponseStatusException.class,
+                () -> notificationController.sendEmail(null, "wrong-key", emailRequest("AUTH_OTP")));
+        verify(emailService, never()).sendEmail(any());
+
+        var response = notificationController.sendEmail(null, "internal-test-key", emailRequest("AUTH_OTP"));
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        verify(emailService, times(1)).sendEmail(any());
+    }
+
+    @Test
+    @DisplayName("Email thường (GENERAL): giáo viên, quản trị viên vẫn gửi được; học viên bị chặn")
+    void sendGeneralEmail_rolesUnchanged() {
+        ReflectionTestUtils.setField(jwtIdentityService, "internalSecret", "internal-test-key");
+        assertEquals(HttpStatus.OK, notificationController
+                .sendEmail(createTestToken(2L, "TEACHER"), null, emailRequest("GENERAL")).getStatusCode());
+        assertEquals(HttpStatus.OK, notificationController
+                .sendEmail(createTestToken(1L, "ADMIN"), null, emailRequest(null)).getStatusCode());
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> notificationController
+                .sendEmail(createTestToken(9L, "STUDENT"), null, emailRequest("GENERAL")));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+        verify(emailService, times(2)).sendEmail(any());
+    }
 }
