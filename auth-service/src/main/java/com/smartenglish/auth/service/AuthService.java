@@ -1,8 +1,11 @@
 package com.smartenglish.auth.service;
 
+import com.smartenglish.auth.dto.request.AdminOtpResendRequestDTO;
+import com.smartenglish.auth.dto.request.AdminOtpVerifyRequestDTO;
 import com.smartenglish.auth.dto.request.LoginRequestDTO;
 import com.smartenglish.auth.dto.request.RefreshTokenRequestDTO;
 import com.smartenglish.auth.dto.request.RegisterRequestDTO;
+import com.smartenglish.auth.dto.response.AdminLoginChallengeDTO;
 import com.smartenglish.auth.dto.response.AuthTokenResponseDTO;
 
 import com.smartenglish.auth.dto.request.GoogleLoginRequestDTO;
@@ -24,7 +27,11 @@ public interface AuthService {
 
     AuthTokenResponseDTO login(LoginRequestDTO request);
 
-    AuthTokenResponseDTO adminLogin(LoginRequestDTO request);
+    AdminLoginChallengeDTO adminLogin(LoginRequestDTO request);
+
+    AuthTokenResponseDTO verifyAdminLoginOtp(AdminOtpVerifyRequestDTO request);
+
+    AdminLoginChallengeDTO resendAdminLoginOtp(AdminOtpResendRequestDTO request);
 
     AuthTokenResponseDTO refreshToken(RefreshTokenRequestDTO request);
 

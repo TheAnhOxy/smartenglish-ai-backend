@@ -16,4 +16,6 @@ public interface VerificationTokenRepository extends JpaRepository<VerificationT
 
     Optional<VerificationToken> findTopByUser_EmailAndPurposeAndUsedAtIsNullOrderByCreatedAtDesc(
             String email, VerificationPurpose purpose);
+
+    Optional<VerificationToken> findByTokenHashAndPurpose(String tokenHash, VerificationPurpose purpose);
 }

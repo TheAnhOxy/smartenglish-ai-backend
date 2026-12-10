@@ -103,6 +103,26 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
+    @DisplayName("1b. Admin login OTP steps are public (no token exists before the OTP is verified)")
+    void testAdminLoginOtpRoutesArePublic() {
+        for (String path : new String[]{
+                "/api/v1/auth/admin/login",
+                "/api/v1/auth/admin/login/verify-otp",
+                "/api/v1/auth/admin/login/resend-otp"}) {
+            MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.post(path).build());
+            AtomicBoolean executed = new AtomicBoolean(false);
+
+            filter.filter(exchange, ex -> {
+                executed.set(true);
+                return Mono.empty();
+            }).block();
+
+            assertTrue(executed.get(), path + " must pass through filter chain without a token");
+            assertNull(exchange.getResponse().getStatusCode(), path + " must not be rejected");
+        }
+    }
+
+    @Test
     @DisplayName("2. Protected routes without token must return 401 Unauthorized")
     void testProtectedRoutesWithoutToken() {
         MockServerHttpRequest request = MockServerHttpRequest.get("/api/v1/learning/progress").build();
