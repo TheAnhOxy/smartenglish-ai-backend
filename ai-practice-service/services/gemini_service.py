@@ -5,6 +5,7 @@ import json
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 from google import genai
+from services import llm_router
 from google.genai import types
 from config import config
 from services import model_health
@@ -58,7 +59,7 @@ class GeminiService:
     def __init__(self):
         self.api_key = config.GEMINI_API_KEY
         # 12s timeout per call to avoid hanging
-        self.client = genai.Client(
+        self.client = llm_router.make_client(
             api_key=self.api_key,
             http_options=types.HttpOptions(timeout=12000, api_version="v1beta")
         )
@@ -95,7 +96,7 @@ class GeminiService:
             "and a quick practical usage tip (contextualUsage) in Vietnamese explaining how native speakers use this word in this specific environment."
         )
 
-        for model in config.GEMINI_MULTIMODAL_MODELS:
+        for model in model_health.available(config.GEMINI_MULTIMODAL_MODELS):
             try:
                 logger.info(f"🔍 Sending image vision request to Gemini model '{model}'...")
                 response = self.client.models.generate_content(

@@ -13,6 +13,7 @@ import asyncio
 import logging
 from typing import List, Dict, Any, Optional, Tuple
 from google import genai
+from services import llm_router
 from google.genai import types
 
 from config import config
@@ -105,7 +106,7 @@ class ChatAgent:
     """
 
     def __init__(self):
-        self.client = genai.Client(api_key=config.GEMINI_API_KEY,
+        self.client = llm_router.make_client(api_key=config.GEMINI_API_KEY,
                                    http_options=types.HttpOptions(timeout=20000, api_version="v1beta"))
 
     async def chat(

@@ -43,6 +43,21 @@ async def get_current_identity(
         )
 
 
+STAFF_ROLES = {"ADMIN", "TEACHER"}
+
+
+def is_student_request(authorization: Optional[str], path: str) -> bool:
+    """Request của học viên (app mobile)? FE web của admin/teacher và đường dẫn /admin/ → False.
+    Chỉ đọc vai trò từ JWT hợp lệ; token hỏng/thiếu → False (endpoint vẫn tự trả 401 như cũ)."""
+    if "/admin/" in path or not authorization or not authorization.startswith("Bearer "):
+        return False
+    try:
+        claims = jwt.decode(authorization[7:].strip(), config.JWT_SECRET, algorithms=["HS256", "HS384", "HS512"])
+    except (JWTError, TypeError, ValueError):
+        return False
+    return str(claims.get("role", "STUDENT")).upper() not in STAFF_ROLES
+
+
 async def require_admin_role(
     identity: CurrentIdentity = Depends(get_current_identity),
 ) -> CurrentIdentity:

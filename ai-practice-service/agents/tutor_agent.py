@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 from google import genai
+from services import llm_router
 from google.genai import types
 
 from config import config
@@ -266,7 +267,7 @@ def _thinking(model: str) -> Optional[types.ThinkingConfig]:
 
 class TutorAgent:
     def __init__(self) -> None:
-        self.client = genai.Client(api_key=config.GEMINI_API_KEY,
+        self.client = llm_router.make_client(api_key=config.GEMINI_API_KEY,
                                    http_options=types.HttpOptions(timeout=15000, api_version="v1beta"))
 
     def _contents(self, history: List[Dict[str, Any]], message: str, inline_system: Optional[str] = None) -> list:
