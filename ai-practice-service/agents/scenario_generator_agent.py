@@ -124,12 +124,14 @@ Generate a complete, production-ready roleplay scenario now.
         # Thử từng Gemini model theo thứ tự ưu tiên trong config
         from config import config
         from google import genai
+        from services import llm_router
+        from services import model_health
         from google.genai import types
         import json
 
-        client = genai.Client(api_key=config.GEMINI_API_KEY, http_options=types.HttpOptions(api_version="v1beta"))
+        client = llm_router.make_client(api_key=config.GEMINI_API_KEY, http_options=types.HttpOptions(api_version="v1beta"))
 
-        for model in config.GEMINI_MULTIMODAL_MODELS:
+        for model in model_health.available(config.GEMINI_MULTIMODAL_MODELS):
             try:
                 logger.info(f"🔮 Trying model '{model}' for scenario generation...")
 

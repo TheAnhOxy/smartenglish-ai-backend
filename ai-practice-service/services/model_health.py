@@ -10,7 +10,8 @@ from typing import Iterable, List
 
 # 429 hết quota: thử lại sau 15 phút; 404 model không còn: bỏ qua 24 giờ;
 # 503/504 quá tải tạm thời: bỏ qua 1 phút để lượt sau không mất 10-20s chờ model đang nghẽn
-_COOLDOWN_SECONDS = {429: 15 * 60, 404: 24 * 60 * 60, 503: 60, 504: 60}
+# 401/402 (OpenRouter: key sai / hết tiền): bỏ qua 10 phút → lùi ngay về Google AI Studio
+_COOLDOWN_SECONDS = {429: 15 * 60, 404: 24 * 60 * 60, 503: 60, 504: 60, 401: 10 * 60, 402: 10 * 60}
 _cooldown_until: dict = {}
 
 
@@ -30,7 +31,11 @@ def report_failure(model: str, error: BaseException) -> None:
 
 def available(models: Iterable[str]) -> List[str]:
     """Model chưa bị tạm khoá (giữ thứ tự); nếu tất cả đều đang khoá thì trả nguyên danh sách để vẫn thử."""
+    from services import llm_router
     models = list(models)
+    if not llm_router.openrouter_enabled():
+        # OpenRouter chỉ dành cho request của học viên (mobile); FE admin/teacher và tác vụ nền dùng key Google
+        models = [m for m in models if not llm_router.is_openrouter(m)]
     now = time.monotonic()
     usable = [m for m in models if _cooldown_until.get(m, 0) <= now]
     return usable or models

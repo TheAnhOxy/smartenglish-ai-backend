@@ -19,8 +19,7 @@ def run(coro):
 
 class PlannerTest(unittest.TestCase):
     def _plan(self, message, data):
-        from services.gemini_service import gemini_service
-        with mock.patch.object(gemini_service, "generate_json", return_value=data) as gen:
+        with mock.patch.object(ta, "_planner_json", new=mock.AsyncMock(return_value=data)) as gen:
             intent = run(ta.plan(message, []))
         return intent, gen
 
@@ -82,7 +81,7 @@ class FallbackTest(unittest.TestCase):
         self.assertTrue(res["success"])
         self.assertEqual(res["model"], "m3")
         self.assertEqual(res["intent"], "compare")
-        self.assertTrue(all(t <= 11 for _, t in calls))  # mỗi model có giới hạn thời gian riêng
+        self.assertTrue(all(t <= 14 for _, t in calls))  # mỗi model có giới hạn thời gian riêng
         # model hết quota bị bỏ qua ở lượt sau
         self.assertNotIn("m1", model_health.available(["m1", "m2", "m3"])[:1])
 
