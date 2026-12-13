@@ -8,6 +8,14 @@
     "max_errors": 30,
     "min_words": 20,
     "max_output_tokens": 4096,
+    "llm_split": {
+      "enabled": true,
+      "parts": {
+        "gec": ["corrected_text", "errors"],
+        "review": ["scores", "criteria_comments_vi", "rewritten_text", "summary_vi", "strengths_vi", "improvements_vi"]
+      },
+      "max_output_tokens": {"gec": 3072, "review": 3072}
+    },
     "languagetool": {
       "timeout_seconds": 6,
       "language": "en-US",
