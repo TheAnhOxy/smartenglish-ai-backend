@@ -109,16 +109,16 @@ app.add_middleware(
 
 @app.middleware("http")
 async def llm_provider_middleware(request: Request, call_next):
-    """AI của app mobile (học viên) dùng key OpenRouter; FE admin/teacher giữ key Gemini (Google AI Studio)."""
+    """AI của app mobile (học viên) dùng key mobile; FE admin/teacher giữ key Gemini (Google AI Studio)."""
     from middleware.auth_middleware import is_student_request
     from services import llm_router
 
-    token = llm_router.set_openrouter_enabled(
-        bool(config.OPENROUTER_API_KEY) and is_student_request(request.headers.get("authorization"), request.url.path))
+    token = llm_router.set_mobile_key_enabled(
+        bool(config.GEMINI_MOBILE_API_KEY) and is_student_request(request.headers.get("authorization"), request.url.path))
     try:
         return await call_next(request)
     finally:
-        llm_router.reset_openrouter_enabled(token)
+        llm_router.reset_mobile_key_enabled(token)
 
 
 @app.middleware("http")

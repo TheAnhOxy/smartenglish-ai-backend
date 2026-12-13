@@ -42,13 +42,13 @@ class Config:
         "gemini-3.8-flash,gemini-3.5-flash,gemini-2.5-flash,gemini-3.7-flash,gemini-flash-latest,"
         "gemma-4-26b-a4b-it,gemma-4-31b-it",
     )
-    # OpenRouter (trả phí theo lượt, vẫn là Gemini do Google phục vụ): có key thì các model này đứng đầu danh sách,
+    # Key mobile — gateway Gemini (trả phí theo lượt, vẫn là Gemini do Google phục vụ): có key thì các model này đứng đầu danh sách,
     # model Google AI Studio (gói free) phía sau làm dự phòng. Không có key = hành vi cũ.
-    OPENROUTER_API_KEY: str = os.getenv("OPENROUTER_API_KEY", "").strip()
-    _openrouter_models = [
-        "or:" + m.strip() for m in os.getenv("OPENROUTER_MODELS", "google/gemini-3.5-flash-lite").split(",") if m.strip()
-    ] if OPENROUTER_API_KEY else []
-    GEMINI_MODELS: list[str] = _openrouter_models + [m.strip() for m in _models_env.split(",") if m.strip()]
+    GEMINI_MOBILE_API_KEY: str = os.getenv("GEMINI_MOBILE_API_KEY", "").strip()
+    _mobile_models = [
+        "mobile:" + m.strip() for m in os.getenv("GEMINI_MOBILE_MODELS", "google/gemini-3.5-flash-lite").split(",") if m.strip()
+    ] if GEMINI_MOBILE_API_KEY else []
+    GEMINI_MODELS: list[str] = _mobile_models + [m.strip() for m in _models_env.split(",") if m.strip()]
     # Lớp luật ngữ pháp (LanguageTool self-host). Để trống = tắt lớp này, pipeline vẫn chạy LLM + ERRANT.
     LANGUAGETOOL_URL: str = os.getenv("LANGUAGETOOL_URL", "").strip()
     # Tác vụ có audio / hình ảnh / gọi công cụ: bỏ Gemma (không chắc hỗ trợ)

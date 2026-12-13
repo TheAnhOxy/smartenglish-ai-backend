@@ -1,13 +1,13 @@
 """
 services/llm_router.py — Định tuyến lời gọi LLM theo tên model, giữ nguyên giao diện google-genai.
 
-- Model có tiền tố "or:" (vd "or:google/gemini-3.5-flash-lite") → gọi qua OpenRouter (trả phí theo lượt,
+- Model có tiền tố "mobile:" (vd "mobile:google/gemini-3.5-flash-lite") → gọi qua gateway Gemini trả phí theo lượt (
   vẫn là Gemini do Google phục vụ — ghim nhà cung cấp Google AI Studio / Vertex).
 - Model còn lại → gọi thẳng Google AI Studio bằng google-genai như cũ.
 
 Các agent vẫn gọi `client.models.generate_content(...)` / `client.aio.models.generate_content(...)` và nhận về
-`types.GenerateContentResponse`, nên vòng lặp model dự phòng (services/model_health.py) tự lùi từ OpenRouter
-về Google khi OpenRouter lỗi (hết tiền 402, quá tải 429/5xx...).
+`types.GenerateContentResponse`, nên vòng lặp model dự phòng (services/model_health.py) tự lùi từ gateway
+về Google khi gateway lỗi (hết tiền 402, quá tải 429/5xx...).
 """
 
 import asyncio
@@ -25,25 +25,25 @@ from google.genai import types
 
 logger = logging.getLogger(__name__)
 
-PREFIX = "or:"
+PREFIX = "mobile:"
 _URL = "https://openrouter.ai/api/v1/chat/completions"
 
-# OpenRouter chỉ dành cho AI của app mobile (học viên). Mặc định TẮT: request của admin/teacher (FE web),
+# Key mobile chỉ dành cho AI của app mobile (học viên). Mặc định TẮT: request của admin/teacher (FE web),
 # tác vụ nền… luôn dùng key Google AI Studio. main.py bật cờ này cho từng request của học viên.
-_openrouter_enabled: ContextVar[bool] = ContextVar("openrouter_enabled", default=False)
+_mobile_key_enabled: ContextVar[bool] = ContextVar("mobile_key_enabled", default=False)
 
 
-def openrouter_enabled() -> bool:
-    return _openrouter_enabled.get()
+def mobile_key_enabled() -> bool:
+    return _mobile_key_enabled.get()
 
 
-def set_openrouter_enabled(enabled: bool):
+def set_mobile_key_enabled(enabled: bool):
     """Trả token để reset sau request."""
-    return _openrouter_enabled.set(enabled)
+    return _mobile_key_enabled.set(enabled)
 
 
-def reset_openrouter_enabled(token) -> None:
-    _openrouter_enabled.reset(token)
+def reset_mobile_key_enabled(token) -> None:
+    _mobile_key_enabled.reset(token)
 
 _AUDIO_FORMATS = {
     "audio/mp4": "m4a", "audio/m4a": "m4a", "audio/x-m4a": "m4a", "audio/aac": "aac",
@@ -52,12 +52,12 @@ _AUDIO_FORMATS = {
 }
 
 
-def is_openrouter(model: str) -> bool:
+def is_mobile_model(model: str) -> bool:
     return isinstance(model, str) and model.startswith(PREFIX)
 
 
-class OpenRouterError(Exception):
-    """Lỗi từ OpenRouter; `code` = mã HTTP để model_health tạm bỏ qua model (429, 402, 5xx...)."""
+class GatewayError(Exception):
+    """Lỗi từ gateway; `code` = mã HTTP để model_health tạm bỏ qua model (429, 402, 5xx...)."""
 
     def __init__(self, code: int, message: str):
         super().__init__(f"{code} {message}")
@@ -214,7 +214,7 @@ def build_payload(model: str, contents: Any, config: Optional[types.GenerateCont
 
 
 def _provider_order() -> List[str]:
-    raw = os.getenv("OPENROUTER_PROVIDER_ORDER", "google-ai-studio,google-vertex")
+    raw = os.getenv("GEMINI_MOBILE_PROVIDER_ORDER", "google-ai-studio,google-vertex")
     return [p.strip() for p in raw.split(",") if p.strip()]
 
 
@@ -257,7 +257,7 @@ def _drop_trailing_commas(text: str) -> str:
 
 
 def _repair_json(text: str) -> str:
-    """Chế độ json_object qua OpenRouter không ép cú pháp chặt như Gemini gốc: đo thực tế ~1/2 câu trả lời
+    """Chế độ json_object qua gateway không ép cú pháp chặt như Gemini gốc: đo thực tế ~1/2 câu trả lời
     có dấu phẩy thừa trước } hoặc ]. Sửa rồi trả JSON chuẩn; không sửa được thì giữ nguyên để caller xử lý."""
     text = _strip_fences(text)
     try:
@@ -278,16 +278,16 @@ def _repair_json(text: str) -> str:
 def to_response(data: Dict[str, Any], json_mode: bool = False) -> types.GenerateContentResponse:
     if data.get("error"):
         err = data["error"]
-        raise OpenRouterError(int(err.get("code") or 502) if str(err.get("code") or "").isdigit() else 502,
+        raise GatewayError(int(err.get("code") or 502) if str(err.get("code") or "").isdigit() else 502,
                               str(err.get("message") or err)[:300])
     choices = data.get("choices") or []
     if not choices:
-        raise OpenRouterError(502, "empty choices")
+        raise GatewayError(502, "empty choices")
     choice = choices[0]
     if choice.get("error"):
         err = choice["error"]
         code = err.get("code")
-        raise OpenRouterError(int(code) if str(code or "").isdigit() else 502, str(err.get("message") or err)[:300])
+        raise GatewayError(int(code) if str(code or "").isdigit() else 502, str(err.get("message") or err)[:300])
     msg = choice.get("message") or {}
     parts: List[types.Part] = []
     content = msg.get("content")
@@ -327,19 +327,19 @@ def _check_status(response: httpx.Response) -> Dict[str, Any]:
     if response.status_code >= 400:
         err = data.get("error") if isinstance(data, dict) else None
         message = (err or {}).get("message") if isinstance(err, dict) else response.text[:300]
-        raise OpenRouterError(response.status_code, str(message)[:300])
+        raise GatewayError(response.status_code, str(message)[:300])
     return data
 
 
 def _headers() -> Dict[str, str]:
     return {
-        "Authorization": f"Bearer {os.getenv('OPENROUTER_API_KEY', '').strip()}",
+        "Authorization": f"Bearer {os.getenv('GEMINI_MOBILE_API_KEY', '').strip()}",
         "Content-Type": "application/json",
         "X-Title": "SmartEnglish AI",
     }
 
 
-class _OpenRouterTransport:
+class _GatewayTransport:
     def __init__(self, timeout_seconds: float):
         self.timeout = timeout_seconds
         self._sync: Optional[httpx.Client] = None
@@ -362,35 +362,35 @@ class _OpenRouterTransport:
         return to_response(_check_status(res), json_mode="response_format" in payload)
 
 
-class OpenRouterNotAllowed(Exception):
-    """Model OpenRouter bị gọi ngoài request của học viên (code 0 → model_health không khoá model)."""
+class MobileKeyNotAllowed(Exception):
+    """Model của key mobile bị gọi ngoài request của học viên (code 0 → model_health không khoá model)."""
     code = 0
 
 
 def _guard() -> None:
-    if not openrouter_enabled():
-        raise OpenRouterNotAllowed("OpenRouter is reserved for mobile (student) requests")
+    if not mobile_key_enabled():
+        raise MobileKeyNotAllowed("The mobile key is reserved for mobile (student) requests")
 
 
 class _Models:
-    def __init__(self, google_models, transport: _OpenRouterTransport):
+    def __init__(self, google_models, transport: _GatewayTransport):
         self._google = google_models
         self._transport = transport
 
     def generate_content(self, *, model: str, contents: Any, config: Optional[types.GenerateContentConfig] = None):
-        if is_openrouter(model):
+        if is_mobile_model(model):
             _guard()
             return self._transport.generate(model, contents, config)
         return self._google.generate_content(model=model, contents=contents, config=config)
 
 
 class _AsyncModels:
-    def __init__(self, google_models, transport: _OpenRouterTransport):
+    def __init__(self, google_models, transport: _GatewayTransport):
         self._google = google_models
         self._transport = transport
 
     async def generate_content(self, *, model: str, contents: Any, config: Optional[types.GenerateContentConfig] = None):
-        if is_openrouter(model):
+        if is_mobile_model(model):
             _guard()
             return await self._transport.agenerate(model, contents, config)
         return await self._google.generate_content(model=model, contents=contents, config=config)
@@ -402,7 +402,7 @@ class RoutingClient:
     def __init__(self, api_key: str, http_options: Optional[types.HttpOptions] = None):
         self._google = genai.Client(api_key=api_key, http_options=http_options)
         timeout_ms = getattr(http_options, "timeout", None) or 30000
-        transport = _OpenRouterTransport(timeout_seconds=max(timeout_ms / 1000, 5))
+        transport = _GatewayTransport(timeout_seconds=max(timeout_ms / 1000, 5))
         self.models = _Models(self._google.models, transport)
         self.aio = SimpleNamespace(models=_AsyncModels(self._google.aio.models, transport))
 

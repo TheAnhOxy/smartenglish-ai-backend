@@ -1,4 +1,4 @@
-"""Lớp định tuyến OpenRouter: dịch google-genai ↔ OpenAI chat format (hàm thuần, không gọi mạng)."""
+"""Lớp định tuyến gateway: dịch google-genai ↔ OpenAI chat format (hàm thuần, không gọi mạng)."""
 import asyncio
 import json
 import unittest
@@ -8,7 +8,7 @@ from google.genai import types
 from pydantic import BaseModel
 
 from services import llm_router, model_health
-from services.llm_router import OpenRouterError, build_payload, to_messages, to_response
+from services.llm_router import GatewayError, build_payload, to_messages, to_response
 
 
 class ToMessagesTest(unittest.TestCase):
@@ -55,7 +55,7 @@ class BuildPayloadTest(unittest.TestCase):
     def test_json_mode_limits_and_model_prefix(self):
         cfg = types.GenerateContentConfig(temperature=0.2, max_output_tokens=300,
                                           response_mime_type="application/json", system_instruction="SYS")
-        p = build_payload("or:google/gemini-3.5-flash-lite", "x", cfg)
+        p = build_payload("mobile:google/gemini-3.5-flash-lite", "x", cfg)
         self.assertEqual(p["model"], "google/gemini-3.5-flash-lite")
         self.assertEqual(p["response_format"], {"type": "json_object"})
         self.assertEqual((p["temperature"], p["max_tokens"]), (0.2, 300))
@@ -66,7 +66,7 @@ class BuildPayloadTest(unittest.TestCase):
         class Out(BaseModel):
             word: str
 
-        p = build_payload("or:m", "x", types.GenerateContentConfig(response_mime_type="application/json", response_schema=Out))
+        p = build_payload("mobile:m", "x", types.GenerateContentConfig(response_mime_type="application/json", response_schema=Out))
         self.assertIn('"word"', p["messages"][0]["content"])
         self.assertEqual(p["response_format"], {"type": "json_object"})
 
@@ -74,7 +74,7 @@ class BuildPayloadTest(unittest.TestCase):
         tools = [types.Tool(function_declarations=[types.FunctionDeclaration(
             name="get_skill_summary", description="d", parameters={"type": "object", "properties": {}})])]
         none = types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="NONE"))
-        p = build_payload("or:m", "x", types.GenerateContentConfig(tools=tools, tool_config=none))
+        p = build_payload("mobile:m", "x", types.GenerateContentConfig(tools=tools, tool_config=none))
         self.assertEqual(p["tools"][0]["function"]["name"], "get_skill_summary")
         self.assertEqual(p["tools"][0]["function"]["parameters"]["type"], "object")
         self.assertEqual(p["tool_choice"], "none")
@@ -94,7 +94,7 @@ class ToResponseTest(unittest.TestCase):
         self.assertEqual(json.loads(r.text), {"a": 1})
 
     def test_json_trailing_commas_repaired(self):
-        """Đo thực tế qua OpenRouter: ~1/2 câu trả lời JSON có dấu phẩy thừa trước ] hoặc }."""
+        """Đo thực tế qua gateway: ~1/2 câu trả lời JSON có dấu phẩy thừa trước ] hoặc }."""
         raw = '{\n  "advice_vi": [\n    "Đọc lại bài, nhất là \'focus on\'",\n  ],\n  "score": 61,\n}'
         r = to_response({"choices": [{"message": {"content": raw}}]}, json_mode=True)
         self.assertEqual(json.loads(r.text), {"advice_vi": ["Đọc lại bài, nhất là 'focus on'"], "score": 61})
@@ -111,7 +111,7 @@ class ToResponseTest(unittest.TestCase):
         self.assertEqual((call.id, call.name, call.args), ("c1", "get_top_errors", {"skill": "SPEAKING"}))
 
     def test_error_body_raises_with_code(self):
-        with self.assertRaises(OpenRouterError) as ctx:
+        with self.assertRaises(GatewayError) as ctx:
             to_response({"error": {"code": 402, "message": "Insufficient credits"}})
         self.assertEqual(model_health.error_code(ctx.exception), 402)
 
@@ -119,20 +119,20 @@ class ToResponseTest(unittest.TestCase):
 class RoutingTest(unittest.TestCase):
     def setUp(self):
         model_health.reset()
-        self._token = llm_router.set_openrouter_enabled(True)
+        self._token = llm_router.set_mobile_key_enabled(True)
 
     def tearDown(self):
-        llm_router.reset_openrouter_enabled(self._token)
+        llm_router.reset_mobile_key_enabled(self._token)
 
-    def test_google_models_go_to_google_and_or_models_to_openrouter(self):
+    def test_google_models_go_to_google_and_mobile_models_to_gateway(self):
         client = llm_router.make_client(api_key="test-key")
         fake = types.GenerateContentResponse(candidates=[types.Candidate(content=types.Content(
-            role="model", parts=[types.Part(text="from-openrouter")]))])
+            role="model", parts=[types.Part(text="from-gateway")]))])
         with mock.patch.object(client._google.models, "generate_content", return_value="from-google") as google, \
-                mock.patch.object(llm_router._OpenRouterTransport, "generate", return_value=fake) as router:
+                mock.patch.object(llm_router._GatewayTransport, "generate", return_value=fake) as router:
             self.assertEqual(client.models.generate_content(model="gemini-3.5-flash-lite", contents="x"), "from-google")
-            self.assertEqual(client.models.generate_content(model="or:google/gemini-3.5-flash-lite", contents="x").text,
-                             "from-openrouter")
+            self.assertEqual(client.models.generate_content(model="mobile:google/gemini-3.5-flash-lite", contents="x").text,
+                             "from-gateway")
         google.assert_called_once()
         router.assert_called_once()
 
@@ -142,47 +142,47 @@ class RoutingTest(unittest.TestCase):
             role="model", parts=[types.Part(text="ok")]))])
 
         async def run():
-            with mock.patch.object(llm_router._OpenRouterTransport, "agenerate", mock.AsyncMock(return_value=fake)):
-                return await client.aio.models.generate_content(model="or:google/gemini-3.5-flash-lite", contents="x")
+            with mock.patch.object(llm_router._GatewayTransport, "agenerate", mock.AsyncMock(return_value=fake)):
+                return await client.aio.models.generate_content(model="mobile:google/gemini-3.5-flash-lite", contents="x")
 
         self.assertEqual(asyncio.run(run()).text, "ok")
 
     def test_out_of_credit_puts_model_on_cooldown(self):
-        model_health.report_failure("or:google/gemini-3.5-flash-lite", OpenRouterError(402, "no credit"))
-        self.assertEqual(model_health.available(["or:google/gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]),
+        model_health.report_failure("mobile:google/gemini-3.5-flash-lite", GatewayError(402, "no credit"))
+        self.assertEqual(model_health.available(["mobile:google/gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]),
                          ["gemini-3.5-flash-lite"])
 
 
 class MobileOnlyTest(unittest.TestCase):
-    """Key OpenRouter chỉ dùng cho AI của mobile (học viên); FE admin/teacher luôn dùng key Gemini."""
+    """Key mobile chỉ dùng cho AI của mobile (học viên); FE admin/teacher luôn dùng key Gemini."""
 
-    MODELS = ["or:google/gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemma-4-31b-it"]
+    MODELS = ["mobile:google/gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemma-4-31b-it"]
 
     def setUp(self):
         model_health.reset()
 
-    def test_default_request_skips_openrouter_models(self):
+    def test_default_request_skips_mobile_models(self):
         self.assertEqual(model_health.available(self.MODELS), ["gemini-3.5-flash-lite", "gemma-4-31b-it"])
 
-    def test_student_request_puts_openrouter_first(self):
-        token = llm_router.set_openrouter_enabled(True)
+    def test_student_request_puts_mobile_model_first(self):
+        token = llm_router.set_mobile_key_enabled(True)
         try:
-            self.assertEqual(model_health.available(self.MODELS)[0], "or:google/gemini-3.5-flash-lite")
+            self.assertEqual(model_health.available(self.MODELS)[0], "mobile:google/gemini-3.5-flash-lite")
         finally:
-            llm_router.reset_openrouter_enabled(token)
+            llm_router.reset_mobile_key_enabled(token)
 
     def test_direct_call_outside_student_request_is_refused(self):
         client = llm_router.make_client(api_key="test-key")
-        with mock.patch.object(llm_router._OpenRouterTransport, "generate") as router:
-            with self.assertRaises(llm_router.OpenRouterNotAllowed) as ctx:
-                client.models.generate_content(model="or:google/gemini-3.5-flash-lite", contents="x")
+        with mock.patch.object(llm_router._GatewayTransport, "generate") as router:
+            with self.assertRaises(llm_router.MobileKeyNotAllowed) as ctx:
+                client.models.generate_content(model="mobile:google/gemini-3.5-flash-lite", contents="x")
         router.assert_not_called()
-        model_health.report_failure("or:google/gemini-3.5-flash-lite", ctx.exception)  # không bị khoá model
-        token = llm_router.set_openrouter_enabled(True)
+        model_health.report_failure("mobile:google/gemini-3.5-flash-lite", ctx.exception)  # không bị khoá model
+        token = llm_router.set_mobile_key_enabled(True)
         try:
-            self.assertIn("or:google/gemini-3.5-flash-lite", model_health.available(self.MODELS))
+            self.assertIn("mobile:google/gemini-3.5-flash-lite", model_health.available(self.MODELS))
         finally:
-            llm_router.reset_openrouter_enabled(token)
+            llm_router.reset_mobile_key_enabled(token)
 
     def test_is_student_request_by_jwt_role(self):
         from jose import jwt
