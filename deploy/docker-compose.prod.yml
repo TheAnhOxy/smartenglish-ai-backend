@@ -309,10 +309,10 @@ services:
       SPRING_DATA_REDIS_HOST: smartenglish-redis
       SPRING_DATA_REDIS_PORT: "6379"
       GEMINI_API_KEY: ${GEMINI_API_KEY}
-      # Key thứ 2 — CHỈ cho AI của app mobile (JWT vai trò học viên): gọi Gemini qua OpenRouter (trả phí theo lượt).
+      # Key thứ 2 — CHỈ cho AI của app mobile (JWT vai trò học viên): gọi Gemini qua gateway trả phí theo lượt.
       # FE admin/teacher và các service khác vẫn dùng GEMINI_API_KEY. Để trống = tắt, mobile dùng lại GEMINI_API_KEY.
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_MODELS: ${OPENROUTER_MODELS:-google/gemini-3.5-flash-lite}
+      GEMINI_MOBILE_API_KEY: ${GEMINI_MOBILE_API_KEY:-}
+      GEMINI_MOBILE_MODELS: ${GEMINI_MOBILE_MODELS:-google/gemini-3.5-flash-lite}
       JWT_SECRET: ${JWT_SECRET}
       # Database riêng của ai-practice-service; chưa đặt thì dùng DB_* chung như cũ
       DB_HOST: ${AI_PRACTICE_DB_HOST:-${DB_HOST}}
