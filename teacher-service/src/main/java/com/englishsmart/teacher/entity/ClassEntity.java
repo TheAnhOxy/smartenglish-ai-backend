@@ -5,10 +5,13 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 @Entity
 @Table(name = "classes", schema = "teacher")
+// Lớp trong thùng rác bị ẩn khỏi mọi truy vấn JPA; thùng rác / khôi phục dùng truy vấn SQL riêng
+@org.hibernate.annotations.SQLRestriction("deleted_at IS NULL")
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -31,6 +34,14 @@ public class ClassEntity {
 
     @Column(length = 200)
     private String courseTitle; // Tên khóa học giáo trình liên kết
+
+    /** Toàn bộ khóa học gắn với lớp theo thứ tự chọn; phần tử đầu trùng courseId. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "class_courses", schema = "teacher", joinColumns = @JoinColumn(name = "class_id"))
+    @OrderColumn(name = "position")
+    @Column(name = "course_id", nullable = false)
+    @Builder.Default
+    private List<Long> linkedCourseIds = new ArrayList<>();
 
     @Column(length = 10, unique = true)
     private String joinCode; // Mã tham gia lớp học
@@ -62,6 +73,10 @@ public class ClassEntity {
 
     @Column(name = "pending_since")
     private java.time.OffsetDateTime pendingSince;
+
+    /** Thời điểm chuyển vào thùng rác; null = lớp đang dùng. */
+    @Column(name = "deleted_at")
+    private java.time.OffsetDateTime deletedAt;
 
     @OneToMany(mappedBy = "clazz", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     private List<ClassMember> members;

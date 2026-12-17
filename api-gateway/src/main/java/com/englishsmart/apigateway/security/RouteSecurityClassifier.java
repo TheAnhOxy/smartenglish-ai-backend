@@ -32,6 +32,8 @@ public class RouteSecurityClassifier {
     private static final List<String> PUBLIC_AUTH_POST_PATTERNS = List.of(
             "/**/auth/login",
             "/**/auth/admin/login",
+            "/**/auth/admin/login/verify-otp",
+            "/**/auth/admin/login/resend-otp",
             "/**/auth/register",
             "/**/auth/register-teacher",
             "/**/auth/verify-otp",

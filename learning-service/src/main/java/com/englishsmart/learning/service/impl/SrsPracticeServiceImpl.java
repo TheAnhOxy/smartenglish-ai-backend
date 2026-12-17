@@ -45,6 +45,7 @@ public class SrsPracticeServiceImpl implements SrsPracticeService {
     private final DeckConverter deckConverter;
     private final LearningEventPublisher learningEventPublisher;
     private final RedisTemplate<String, Object> redisTemplate;
+    private final com.englishsmart.learning.service.SystemDeckSyncService systemDeckSyncService;
 
     @Override
     @Transactional(readOnly = true)
@@ -93,11 +94,43 @@ public class SrsPracticeServiceImpl implements SrsPracticeService {
         return result;
     }
 
+    /**
+     * Thẻ đang dùng của bộ thẻ, theo thứ tự. Bộ thẻ hệ thống giống nhau với mọi người học nên lấy từ
+     * Redis (30 phút, xóa khi đồng bộ hoặc thêm/bớt thẻ); Redis lỗi thì đọc thẳng database.
+     */
+    private List<DeckCardResponseDTO> activeCards(Deck deck, boolean isSystem) {
+        String key = com.englishsmart.learning.service.SystemDeckSyncService.CARDS_KEY + deck.getId();
+        if (isSystem) {
+            try {
+                Object cached = redisTemplate.opsForValue().get(key);
+                if (cached instanceof com.englishsmart.learning.dto.response.SystemDeckCardsDTO snap && snap.getCards() != null) {
+                    return new java.util.ArrayList<>(snap.getCards());
+                }
+            } catch (Exception e) {
+                log.warn("Lỗi đọc Redis thẻ của bộ thẻ {}: {}", deck.getId(), e.getMessage());
+            }
+        }
+        List<DeckCardResponseDTO> cards = deckCardRepository.findByDeckOrderByPositionAsc(deck).stream()
+                .filter(c -> !Boolean.TRUE.equals(c.getIsSuspended()))
+                .map(c -> deckConverter.toCardResponse(c, null))
+                .collect(Collectors.toList());
+        if (isSystem) {
+            try {
+                redisTemplate.opsForValue().set(key,
+                        new com.englishsmart.learning.dto.response.SystemDeckCardsDTO(cards),
+                        com.englishsmart.learning.service.SystemDeckSyncService.CARDS_TTL);
+            } catch (Exception e) {
+                log.warn("Lỗi ghi Redis thẻ của bộ thẻ {}: {}", deck.getId(), e.getMessage());
+            }
+        }
+        return cards;
+    }
+
     @Override
     @Transactional(readOnly = true)
     public com.englishsmart.learning.dto.response.StudyQueueResponseDTO getStudyQueue(Long userId, Long deckId, int newLimit) {
         LocalDate today = LocalDate.now();
-        int limit = Math.max(0, Math.min(newLimit, 100));
+        int limit = Math.max(0, newLimit);
 
         if (deckId == null) {
             List<SrsState> due = srsStateRepository.findDueCardsForUser(userId, null, today);
@@ -119,6 +152,11 @@ public class SrsPracticeServiceImpl implements SrsPracticeService {
                     org.springframework.http.HttpStatus.FORBIDDEN, "Bạn không có quyền truy cập bộ thẻ này");
         }
 
+        // Bộ thẻ hệ thống: bổ sung từ còn thiếu so với chủ đề bên content-service (lỗi không chặn việc ôn)
+        if (isSystem && systemDeckSyncService != null) {
+            systemDeckSyncService.syncIfStale(deckId);
+        }
+
         List<SrsState> states = srsStateRepository.findByUserIdAndDeckId(userId, deckId);
         java.util.Map<Long, SrsState> stateByCard = new java.util.HashMap<>();
         for (SrsState s : states) {
@@ -127,20 +165,20 @@ public class SrsPracticeServiceImpl implements SrsPracticeService {
 
         List<DeckCardResponseDTO> dueCards = states.stream()
                 .filter(s -> s.getDueDate() == null || !s.getDueDate().isAfter(today))
+                .filter(s -> !Boolean.TRUE.equals(s.getDeckCard().getIsSuspended()))
                 .sorted(java.util.Comparator.comparing(SrsState::getDueDate, java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
                 .map(s -> deckConverter.toCardResponse(s.getDeckCard(), s))
                 .peek(c -> c.setIsNew(false))
                 .collect(Collectors.toList());
 
-        List<DeckCardResponseDTO> newCards = deckCardRepository.findByDeckOrderByPositionAsc(deck).stream()
-                .filter(c -> !Boolean.TRUE.equals(c.getIsSuspended()))
+        List<DeckCardResponseDTO> newCards = activeCards(deck, isSystem).stream()
                 .filter(c -> !stateByCard.containsKey(c.getId()))
                 .limit(limit)
-                .map(c -> deckConverter.toCardResponse(c, null))
                 .peek(c -> c.setIsNew(true))
                 .collect(Collectors.toList());
 
         LocalDate nextDue = states.stream()
+                .filter(s -> !Boolean.TRUE.equals(s.getDeckCard().getIsSuspended()))
                 .map(SrsState::getDueDate)
                 .filter(d -> d != null && d.isAfter(today))
                 .min(LocalDate::compareTo)

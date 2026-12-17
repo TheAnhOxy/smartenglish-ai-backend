@@ -142,10 +142,9 @@ public class PublicVocabularyServiceImpl implements PublicVocabularyService {
         return searchWords(null, null, topicId, cefrLevel, page, size);
     }
 
-    @Override
+       @Override
     @Transactional(readOnly = true)
-    // Danh sách chủ đề gần như tĩnh → Redis 15 phút (TTL mặc định); wordCount lệch tối đa 15 phút là chấp nhận được
-    @Cacheable(value = "vocab_topics")
+    @org.springframework.cache.annotation.Cacheable(value = "public_topics", unless = "#result == null || #result.isEmpty()")
     public List<TopicExploreResponseDTO> getTopics() {
         log.info("Lấy danh sách các chủ đề từ vựng");
         List<Topic> topics = topicRepository.findAll(Sort.by("sortOrder").ascending());
@@ -154,4 +153,5 @@ public class PublicVocabularyServiceImpl implements PublicVocabularyService {
                 .map(publicVocabularyConverter::toTopicResponse)
                 .collect(Collectors.toList());
     }
+
 }

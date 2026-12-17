@@ -25,6 +25,8 @@ public class ClassCreateRequest {
 
     private String courseTitle; // Tên khóa học liên kết (nếu có)
 
+    private java.util.List<Long> courseIds; // Toàn bộ khóa học gắn với lớp (phần tử đầu là khóa chính)
+
     @Size(max = 10, message = "Mã tham gia không được vượt quá 10 ký tự")
     private String joinCode;
 

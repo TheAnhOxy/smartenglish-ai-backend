@@ -207,11 +207,14 @@ public class NotificationController {
             @RequestHeader(value = "X-Internal-Service", required = false) String internalKey,
             @RequestBody SendEmailRequest request
     ) {
-        // Miễn xác thực JWT cho luồng gửi mã OTP đăng nhập / quên mật khẩu
-        boolean isOtpAuth = request != null && request.getTemplateType() != null &&
+        // Mẫu email mã xác thực (OTP, đặt lại mật khẩu) chỉ do service nội bộ gửi (auth-service tự sinh mã).
+        // Người dùng không được tự gửi các mẫu này, tránh bị dùng để gửi thư giả mạo "mã xác thực".
+        boolean isOtpTemplate = request != null && request.getTemplateType() != null &&
                 ("AUTH_OTP".equalsIgnoreCase(request.getTemplateType()) || "PASSWORD_RESET".equalsIgnoreCase(request.getTemplateType()));
 
-        if (!isOtpAuth) {
+        if (isOtpTemplate) {
+            jwtIdentityService.requireUserOrInternalService(authorization, internalKey, "SYSTEM");
+        } else {
             jwtIdentityService.requireUserOrInternalService(authorization, internalKey, "ADMIN", "TEACHER", "SYSTEM");
         }
 

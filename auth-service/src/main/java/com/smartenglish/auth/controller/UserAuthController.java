@@ -1,8 +1,11 @@
 package com.smartenglish.auth.controller;
 
+import com.smartenglish.auth.dto.request.AdminOtpResendRequestDTO;
+import com.smartenglish.auth.dto.request.AdminOtpVerifyRequestDTO;
 import com.smartenglish.auth.dto.request.LoginRequestDTO;
 import com.smartenglish.auth.dto.request.RefreshTokenRequestDTO;
 import com.smartenglish.auth.dto.request.RegisterRequestDTO;
+import com.smartenglish.auth.dto.response.AdminLoginChallengeDTO;
 import com.smartenglish.auth.dto.response.ApiResponse;
 import com.smartenglish.auth.dto.response.AuthTokenResponseDTO;
 import com.smartenglish.auth.service.AuthService;
@@ -99,13 +102,35 @@ public class UserAuthController {
                 .build());
     }
 
-    @Operation(summary = "Đăng nhập trang Quản trị (Dành riêng cho Admin và Giáo viên, chặn Học viên)")
+    @Operation(summary = "Đăng nhập trang Quản trị, bước 1: kiểm tra mật khẩu và gửi OTP qua email (chưa cấp token)")
     @PostMapping("/admin/login")
     public ResponseEntity<ApiResponse> adminLogin(@Valid @RequestBody LoginRequestDTO request) {
-        AuthTokenResponseDTO response = authService.adminLogin(request);
+        AdminLoginChallengeDTO response = authService.adminLogin(request);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Mã xác thực đã được gửi tới email của bạn")
+                .data(response)
+                .build());
+    }
+
+    @Operation(summary = "Đăng nhập trang Quản trị, bước 2: kiểm tra OTP và cấp token")
+    @PostMapping("/admin/login/verify-otp")
+    public ResponseEntity<ApiResponse> verifyAdminLoginOtp(@Valid @RequestBody AdminOtpVerifyRequestDTO request) {
+        AuthTokenResponseDTO response = authService.verifyAdminLoginOtp(request);
         return ResponseEntity.ok(ApiResponse.builder()
                 .status(HttpStatus.OK.value())
                 .message("Đăng nhập trang quản trị thành công")
+                .data(response)
+                .build());
+    }
+
+    @Operation(summary = "Đăng nhập trang Quản trị: gửi lại OTP cho phiên xác thực đang chờ")
+    @PostMapping("/admin/login/resend-otp")
+    public ResponseEntity<ApiResponse> resendAdminLoginOtp(@Valid @RequestBody AdminOtpResendRequestDTO request) {
+        AdminLoginChallengeDTO response = authService.resendAdminLoginOtp(request);
+        return ResponseEntity.ok(ApiResponse.builder()
+                .status(HttpStatus.OK.value())
+                .message("Mã xác thực mới đã được gửi tới email của bạn")
                 .data(response)
                 .build());
     }
