@@ -54,6 +54,8 @@ public class RedisConfig {
         return RedisCacheManager.builder(connectionFactory)
                 .cacheDefaults(cacheConfig)
                 .withCacheConfiguration("leaderboard", cacheConfig.entryTtl(Duration.ofSeconds(60)))
+                // Bộ thẻ hệ thống chỉ đổi khi seed/admin sửa → giữ lâu hơn để lần mở Kho thẻ luôn nhanh
+                .withCacheConfiguration("system_decks", cacheConfig.entryTtl(Duration.ofHours(2)))
                 .build();
     }
 

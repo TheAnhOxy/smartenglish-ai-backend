@@ -17,6 +17,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -141,7 +142,7 @@ public class PublicVocabularyServiceImpl implements PublicVocabularyService {
         return searchWords(null, null, topicId, cefrLevel, page, size);
     }
 
-    @Override
+       @Override
     @Transactional(readOnly = true)
     @org.springframework.cache.annotation.Cacheable(value = "public_topics", unless = "#result == null || #result.isEmpty()")
     public List<TopicExploreResponseDTO> getTopics() {
@@ -152,4 +153,5 @@ public class PublicVocabularyServiceImpl implements PublicVocabularyService {
                 .map(publicVocabularyConverter::toTopicResponse)
                 .collect(Collectors.toList());
     }
+
 }

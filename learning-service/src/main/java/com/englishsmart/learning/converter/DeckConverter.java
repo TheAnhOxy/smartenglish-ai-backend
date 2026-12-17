@@ -72,14 +72,26 @@ public class DeckConverter {
         return response;
     }
 
+    /**
+     * Bản tóm tắt (danh sách bộ thẻ): map tay, KHÔNG chạm deck.getCards().
+     * modelMapper sẽ tự đọc trường cards → lazy-load toàn bộ thẻ + SRS của từng bộ (N+1, chậm vài giây).
+     */
     public DeckResponseDTO toDeckSummaryResponse(Deck deck) {
-        DeckResponseDTO response = modelMapper.map(deck, DeckResponseDTO.class);
-        if (deck.getSource() != null) {
-            response.setSource(deck.getSource().name());
-        }
-        response.setIsPremium(deck.getIsPremium() != null ? deck.getIsPremium() : false);
-        response.setCards(Collections.emptyList());
-        return response;
+        return DeckResponseDTO.builder()
+                .id(deck.getId())
+                .userId(deck.getUserId())
+                .name(deck.getName())
+                .description(deck.getDescription())
+                .source(deck.getSource() != null ? deck.getSource().name() : null)
+                .isPublic(deck.getIsPublic())
+                .isPremium(deck.getIsPremium() != null ? deck.getIsPremium() : false)
+                .cardCount(deck.getCardCount())
+                .sharedCode(deck.getSharedCode())
+                .targetExam(deck.getTargetExam())
+                .studyMode(deck.getStudyMode())
+                .createdAt(deck.getCreatedAt())
+                .cards(Collections.emptyList())
+                .build();
     }
 
     public DeckCardResponseDTO toCardResponse(DeckCard card) {
