@@ -25,7 +25,7 @@ from fastapi.exceptions import RequestValidationError
 from config import config
 from database import init_db
 from routers import image_scan, chat, speaking
-from routers import admin_scenarios, writing, practice_feedback
+from routers import admin_scenarios, writing, practice_feedback, tts
 import services.redis_service as redis_svc
 
 # ---------------------------------------------------------------------------
@@ -184,6 +184,7 @@ app.include_router(speaking.router)
 app.include_router(admin_scenarios.router)
 app.include_router(writing.router)
 app.include_router(practice_feedback.router)
+app.include_router(tts.router)
 
 
 
