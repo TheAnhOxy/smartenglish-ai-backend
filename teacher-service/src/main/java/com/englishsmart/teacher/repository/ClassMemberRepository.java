@@ -22,5 +22,9 @@ public interface ClassMemberRepository extends JpaRepository<ClassMember, Object
 
     long countByUserId(Long userId);
 
+    /** Số lớp học viên đang tham gia, không tính lớp đã vào thùng rác. */
+    @org.springframework.data.jpa.repository.Query(value = "SELECT COUNT(*) FROM teacher.class_members m JOIN teacher.classes c ON c.id = m.class_id WHERE m.user_id = :userId AND c.deleted_at IS NULL", nativeQuery = true)
+    long countActiveClassesByUserId(@org.springframework.data.repository.query.Param("userId") Long userId);
+
     void deleteByClassIdAndUserId(Long classId, Long userId);
 }

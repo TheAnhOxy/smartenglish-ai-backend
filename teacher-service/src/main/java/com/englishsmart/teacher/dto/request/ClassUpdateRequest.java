@@ -22,6 +22,8 @@ public class ClassUpdateRequest {
 
     private String courseTitle; // Tên khóa học liên kết
 
+    private java.util.List<Long> courseIds; // null = giữ nguyên danh sách khóa học hiện tại
+
     @Min(value = 1, message = "Sĩ số tối thiểu là 1 học viên")
     @Max(value = 500, message = "Sĩ số tối đa là 500 học viên")
     private Short maxStudents;

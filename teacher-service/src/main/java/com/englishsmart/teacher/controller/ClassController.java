@@ -185,7 +185,7 @@ public class ClassController {
                 .build());
     }
 
-    @Operation(summary = "Xóa lớp học theo ID (kiểm tra ownership)")
+    @Operation(summary = "Chuyển lớp học vào thùng rác (kiểm tra ownership)")
     @DeleteMapping("/{id}")
     public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> deleteClass(
             @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -203,7 +203,51 @@ public class ClassController {
         }
         return ResponseEntity.ok(ApiResponse.<java.util.Map<String, Object>>builder()
                 .status(HttpStatus.OK.value())
-                .message("Xóa lớp học thành công")
+                .message("Đã chuyển lớp học vào thùng rác")
+                .build());
+    }
+
+    @Operation(summary = "Thùng rác lớp học (admin: tất cả, giáo viên: lớp của mình)")
+    @GetMapping("/trash")
+    public ResponseEntity<ApiResponse<List<ClassResponse>>> getTrashedClasses(
+            @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        AuthenticatedUser user = identityService.requireTeacher(authorization);
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(user.role());
+        return ResponseEntity.ok(ApiResponse.<List<ClassResponse>>builder()
+                .status(HttpStatus.OK.value())
+                .message("Lấy thùng rác lớp học thành công")
+                .data(classService.getTrashedClasses(user.id(), isAdmin))
+                .build());
+    }
+
+    @Operation(summary = "Khôi phục lớp học từ thùng rác")
+    @PostMapping("/{id}/restore")
+    public ResponseEntity<ApiResponse<ClassResponse>> restoreClass(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable("id") Long id
+    ) {
+        AuthenticatedUser user = identityService.requireTeacher(authorization);
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(user.role());
+        return ResponseEntity.ok(ApiResponse.<ClassResponse>builder()
+                .status(HttpStatus.OK.value())
+                .message("Khôi phục lớp học thành công")
+                .data(classService.restoreClass(id, user.id(), isAdmin))
+                .build());
+    }
+
+    @Operation(summary = "Xoá vĩnh viễn lớp học đang ở thùng rác")
+    @DeleteMapping("/{id}/permanent")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> deleteClassPermanently(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @PathVariable("id") Long id
+    ) {
+        AuthenticatedUser user = identityService.requireTeacher(authorization);
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(user.role());
+        classService.deleteClassPermanently(id, user.id(), isAdmin);
+        return ResponseEntity.ok(ApiResponse.<java.util.Map<String, Object>>builder()
+                .status(HttpStatus.OK.value())
+                .message("Đã xoá vĩnh viễn lớp học")
                 .build());
     }
 

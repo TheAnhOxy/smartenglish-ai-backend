@@ -26,6 +26,14 @@ public interface ContentServiceClient {
             @RequestParam(value = "size", defaultValue = "100") int size
     );
 
+    /** Từ vựng của một chủ đề theo trang (trang bắt đầu từ 1). */
+    @GetMapping("/content/words/explore")
+    ClientApiResponse<PageClientDTO<WordExploreClientDTO>> exploreWordsPage(
+            @RequestParam("topicId") Long topicId,
+            @RequestParam("page") int page,
+            @RequestParam("size") int size
+    );
+
     /** Danh sách đề đã xuất bản (phân trang từ 1), dùng để giao bài cụ thể trong nhiệm vụ ngày. */
     @GetMapping("/content/exams")
     ClientApiResponse<PageClientDTO<java.util.Map<String, Object>>> listPublishedExams(

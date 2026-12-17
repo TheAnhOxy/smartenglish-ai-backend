@@ -1,6 +1,8 @@
 package com.smartenglish.auth.service.impl;
 
 import com.smartenglish.auth.converter.UserAuthConverter;
+import com.smartenglish.auth.dto.request.AdminOtpResendRequestDTO;
+import com.smartenglish.auth.dto.request.AdminOtpVerifyRequestDTO;
 import com.smartenglish.auth.dto.request.GoogleLoginRequestDTO;
 import com.smartenglish.auth.dto.request.LoginRequestDTO;
 import com.smartenglish.auth.dto.request.RefreshTokenRequestDTO;
@@ -8,6 +10,7 @@ import com.smartenglish.auth.dto.request.RegisterRequestDTO;
 import com.smartenglish.auth.dto.request.ResendOtpRequestDTO;
 import com.smartenglish.auth.dto.request.TeacherRegistrationRequestDTO;
 import com.smartenglish.auth.dto.request.VerifyOtpRequestDTO;
+import com.smartenglish.auth.dto.response.AdminLoginChallengeDTO;
 import com.smartenglish.auth.dto.response.AuthTokenResponseDTO;
 import com.smartenglish.auth.dto.response.RegisterResponseDTO;
 import com.smartenglish.auth.dto.response.TeacherRegistrationResponseDTO;
@@ -50,6 +53,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -81,6 +85,11 @@ public class AuthServiceImpl implements AuthService {
             .build();
 
     private final SecureRandom secureRandom = new SecureRandom();
+
+    private static final long ADMIN_OTP_TTL_SEC = 300;
+    private static final long ADMIN_OTP_RESEND_SEC = 60;
+    private static final long ADMIN_OTP_RESEND_WINDOW_MIN = 15;
+    private static final int ADMIN_OTP_MAX_ATTEMPTS = 5;
 
     @Override
     @Transactional
@@ -409,7 +418,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
-    public AuthTokenResponseDTO adminLogin(LoginRequestDTO request) {
+    public AdminLoginChallengeDTO adminLogin(LoginRequestDTO request) {
         log.info("Xử lý đăng nhập cổng Quản trị (Admin/Teacher) cho email/username: {}", request.getEmailOrUsername());
         String input = request.getEmailOrUsername().trim();
         User user = userRepository.findByEmail(input.toLowerCase())
@@ -434,10 +443,123 @@ public class AuthServiceImpl implements AuthService {
         }
 
         user.setFailedLoginAttempts((short) 0);
+        userRepository.save(user);
+
+        // Bước 1 chỉ xác nhận mật khẩu: chưa cấp token. Token chỉ cấp ở bước 2 khi OTP đúng.
+        verificationTokenRepository
+                .findTopByUserAndPurposeAndUsedAtIsNullOrderByCreatedAtDesc(user, VerificationPurpose.ADMIN_LOGIN)
+                .ifPresent(old -> {
+                    old.setUsedAt(OffsetDateTime.now());
+                    verificationTokenRepository.save(old);
+                });
+        return issueAdminLoginOtp(user);
+    }
+
+    @Override
+    @Transactional
+    public AuthTokenResponseDTO verifyAdminLoginOtp(AdminOtpVerifyRequestDTO request) {
+        VerificationToken token = verificationTokenRepository
+                .findByTokenHashAndPurpose(request.getChallengeId().trim(), VerificationPurpose.ADMIN_LOGIN)
+                .orElseThrow(() -> new InvalidDataException("Phiên xác thực không hợp lệ. Vui lòng đăng nhập lại."));
+
+        if (token.getUsedAt() != null) {
+            throw new InvalidDataException("Mã xác thực đã được dùng hoặc đã được thay bằng mã mới. Vui lòng đăng nhập lại.");
+        }
+        if (token.getExpiresAt().isBefore(OffsetDateTime.now())) {
+            throw new InvalidDataException("Mã xác thực đã hết hạn (hiệu lực 5 phút). Vui lòng nhấn Gửi lại mã.");
+        }
+        if (token.getAttempts() != null && token.getAttempts() >= ADMIN_OTP_MAX_ATTEMPTS) {
+            throw new InvalidDataException("Bạn đã nhập sai quá 5 lần. Vui lòng nhấn Gửi lại mã.");
+        }
+
+        boolean matches = MessageDigest.isEqual(
+                token.getOtpCode().getBytes(StandardCharsets.UTF_8),
+                request.getOtpCode().trim().getBytes(StandardCharsets.UTF_8));
+        if (!matches) {
+            short attempts = (short) ((token.getAttempts() != null ? token.getAttempts() : 0) + 1);
+            token.setAttempts(attempts);
+            verificationTokenRepository.save(token);
+            int remaining = ADMIN_OTP_MAX_ATTEMPTS - attempts;
+            throw new InvalidDataException(remaining > 0
+                    ? "Mã xác thực không chính xác. Bạn còn " + remaining + " lần thử."
+                    : "Bạn đã nhập sai quá 5 lần. Vui lòng nhấn Gửi lại mã.");
+        }
+
+        User user = token.getUser();
+        // Tài khoản có thể bị khóa hoặc đổi vai trò trong lúc chờ nhập mã
+        if (!Boolean.TRUE.equals(user.getIsActive())) {
+            throw new InvalidDataException("Tài khoản đã bị khóa hoặc chưa kích hoạt");
+        }
+        if (user.getRole() == UserRole.STUDENT) {
+            throw new ForBiddenException("Tài khoản học viên không có quyền truy cập trang Quản trị.");
+        }
+
+        token.setUsedAt(OffsetDateTime.now());
+        verificationTokenRepository.save(token);
+
         user.setLastLoginAt(OffsetDateTime.now());
         user = userRepository.save(user);
-
         return buildAuthTokenResponse(user);
+    }
+
+    @Override
+    @Transactional
+    public AdminLoginChallengeDTO resendAdminLoginOtp(AdminOtpResendRequestDTO request) {
+        VerificationToken token = verificationTokenRepository
+                .findByTokenHashAndPurpose(request.getChallengeId().trim(), VerificationPurpose.ADMIN_LOGIN)
+                .orElseThrow(() -> new InvalidDataException("Phiên xác thực không hợp lệ. Vui lòng đăng nhập lại."));
+
+        if (token.getUsedAt() != null) {
+            throw new InvalidDataException("Phiên xác thực đã kết thúc. Vui lòng đăng nhập lại.");
+        }
+        if (token.getCreatedAt() != null
+                && token.getCreatedAt().plusSeconds(ADMIN_OTP_RESEND_SEC).isAfter(OffsetDateTime.now())) {
+            throw new InvalidDataException("Vui lòng đợi 60 giây trước khi yêu cầu gửi lại mã.");
+        }
+        // Chỉ gửi lại trong thời gian ngắn sau khi nhập đúng mật khẩu, tránh dùng mã phiên cũ để gửi mail liên tục
+        if (token.getCreatedAt() != null
+                && token.getCreatedAt().plusMinutes(ADMIN_OTP_RESEND_WINDOW_MIN).isBefore(OffsetDateTime.now())) {
+            throw new InvalidDataException("Phiên xác thực đã quá hạn. Vui lòng đăng nhập lại.");
+        }
+
+        token.setUsedAt(OffsetDateTime.now());
+        verificationTokenRepository.save(token);
+        return issueAdminLoginOtp(token.getUser());
+    }
+
+    /** Sinh OTP 6 số, lưu kèm mã phiên ngẫu nhiên, gửi qua email bằng kênh nội bộ của notification-service. */
+    private AdminLoginChallengeDTO issueAdminLoginOtp(User user) {
+        String otpCode = String.format("%06d", secureRandom.nextInt(1_000_000));
+        String challengeId = UUID.randomUUID().toString();
+
+        VerificationToken token = VerificationToken.builder()
+                .user(user)
+                .purpose(VerificationPurpose.ADMIN_LOGIN)
+                .channel(VerificationChannel.EMAIL)
+                .otpCode(otpCode)
+                .tokenHash(challengeId)
+                .attempts((short) 0)
+                .expiresAt(OffsetDateTime.now().plusSeconds(ADMIN_OTP_TTL_SEC))
+                .build();
+        verificationTokenRepository.save(token);
+
+        notificationProducerClient.sendAuthOtp(user.getId(), user.getEmail(), otpCode);
+
+        return AdminLoginChallengeDTO.builder()
+                .requireOtp(true)
+                .challengeId(challengeId)
+                .maskedEmail(maskEmail(user.getEmail()))
+                .expiresInSec(ADMIN_OTP_TTL_SEC)
+                .resendAfterSec(ADMIN_OTP_RESEND_SEC)
+                .build();
+    }
+
+    private static String maskEmail(String email) {
+        if (email == null || !email.contains("@")) return "";
+        int at = email.indexOf('@');
+        String name = email.substring(0, at);
+        String shown = name.length() <= 2 ? name.substring(0, 1) : name.substring(0, 2);
+        return shown + "***" + email.substring(at);
     }
 
     private void revokeSessions(java.util.List<RefreshToken> sessions) {
