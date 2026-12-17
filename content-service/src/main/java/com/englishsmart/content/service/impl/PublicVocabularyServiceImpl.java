@@ -17,6 +17,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -143,6 +144,8 @@ public class PublicVocabularyServiceImpl implements PublicVocabularyService {
 
     @Override
     @Transactional(readOnly = true)
+    // Danh sách chủ đề gần như tĩnh → Redis 15 phút (TTL mặc định); wordCount lệch tối đa 15 phút là chấp nhận được
+    @Cacheable(value = "vocab_topics")
     public List<TopicExploreResponseDTO> getTopics() {
         log.info("Lấy danh sách các chủ đề từ vựng");
         List<Topic> topics = topicRepository.findAll(Sort.by("sortOrder").ascending());

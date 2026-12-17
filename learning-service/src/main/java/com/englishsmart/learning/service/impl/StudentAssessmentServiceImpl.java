@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -29,6 +30,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
+import java.time.Duration;
 import java.util.*;
 
 @Service
@@ -41,6 +43,11 @@ public class StudentAssessmentServiceImpl implements StudentAssessmentService {
     private final AttemptAnswerRepository attemptAnswerRepository;
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
+    private final RedisTemplate<String, Object> redisTemplate;
+
+    // Kết quả AI giữ lâu (chỉ tạo lại khi dữ liệu học đổi); bản rule-based (AI lỗi) giữ ngắn để lần sau thử lại AI
+    private static final Duration AI_ASSESSMENT_TTL = Duration.ofHours(24);
+    private static final Duration FALLBACK_ASSESSMENT_TTL = Duration.ofMinutes(10);
 
     @Value("${gemini.api-key:${GEMINI_API_KEY:}}")
     private String geminiApiKeysConfig;
@@ -92,21 +99,62 @@ public class StudentAssessmentServiceImpl implements StudentAssessmentService {
             return buildNewUserInitialAssessment();
         }
 
-        // 5. Build prompt for Gemini AI
+        // 5. Cache theo "dấu vân tay" dữ liệu học: chưa học gì mới → trả ngay, không gọi lại Gemini
+        String cacheKey = "assessment:v1:" + userId + ":"
+                + fingerprint(completedLessonsCount, totalSrsWords, weakVocabList, wrongAnswers);
+        StudentAssessmentResponseDTO cached = readCache(cacheKey);
+        if (cached != null) {
+            log.info("Assessment cache hit for userId={}", userId);
+            return cached;
+        }
+
+        // 6. Build prompt for Gemini AI
         String aiPrompt = buildAuditPrompt(completedLessonsCount, totalSrsWords, weakVocabList, wrongAnswers);
 
-        // 6. Call Gemini AI with model fallback
+        // 7. Call Gemini AI with model fallback
         try {
             Map<String, Object> aiResponse = callGeminiTextJson(aiPrompt);
             if (aiResponse != null && !aiResponse.isEmpty()) {
-                return parseAiAssessmentResult(aiResponse, (int) completedLessonsCount, (int) totalSrsWords, wrongAnswers.size(), weakVocabList);
+                StudentAssessmentResponseDTO result = parseAiAssessmentResult(aiResponse, (int) completedLessonsCount, (int) totalSrsWords, wrongAnswers.size(), weakVocabList);
+                writeCache(cacheKey, result, AI_ASSESSMENT_TTL);
+                return result;
             }
         } catch (Exception e) {
             log.warn("Gemini AI assessment call failed: {}. Falling back to rule-based audit parser.", e.getMessage());
         }
 
-        // 7. Fallback to intelligent rule-based audit if AI call is unavailable
-        return buildRuleBasedAssessment((int) completedLessonsCount, (int) totalSrsWords, weakVocabList, wrongAnswers);
+        // 8. Fallback to intelligent rule-based audit if AI call is unavailable
+        StudentAssessmentResponseDTO fallback = buildRuleBasedAssessment((int) completedLessonsCount, (int) totalSrsWords, weakVocabList, wrongAnswers);
+        writeCache(cacheKey, fallback, FALLBACK_ASSESSMENT_TTL);
+        return fallback;
+    }
+
+    /** Đổi khi người học hoàn thành bài, thêm từ, quên từ (lapses) hoặc có câu sai mới. */
+    private String fingerprint(long completedLessons, long totalWords,
+                               List<WeakVocabularyItemDTO> weakVocab, List<AttemptAnswer> wrongAnswers) {
+        StringBuilder sb = new StringBuilder().append(completedLessons).append('|').append(totalWords).append('|');
+        for (WeakVocabularyItemDTO w : weakVocab) sb.append(w.getWord()).append(':').append(w.getLapsesCount()).append(',');
+        sb.append('|');
+        for (AttemptAnswer a : wrongAnswers) sb.append(a.getId()).append(',');
+        return Integer.toHexString(sb.toString().hashCode());
+    }
+
+    private StudentAssessmentResponseDTO readCache(String key) {
+        try {
+            Object v = redisTemplate.opsForValue().get(key);
+            return v instanceof StudentAssessmentResponseDTO dto ? dto : null;
+        } catch (Exception e) {
+            log.warn("Lỗi đọc Redis cache assessment: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private void writeCache(String key, StudentAssessmentResponseDTO value, Duration ttl) {
+        try {
+            redisTemplate.opsForValue().set(key, value, ttl);
+        } catch (Exception e) {
+            log.warn("Lỗi ghi Redis cache assessment: {}", e.getMessage());
+        }
     }
 
     private String buildAuditPrompt(long completedLessons, long totalWords,
